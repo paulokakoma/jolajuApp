@@ -1,0 +1,84 @@
+spring:
+  application:
+    name: jolaju-api
+  datasource:
+    url: ${JOLAJU_DB_URL:jdbc:postgresql://localhost:5432/jolaju}
+    username: ${JOLAJU_DB_USERNAME:jolaju}
+    password: ${JOLAJU_DB_PASSWORD:jolaju}
+    hikari:
+      maximum-pool-size: ${JOLAJU_DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        default_schema: public
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  data:
+    redis:
+      host: ${JOLAJU_REDIS_HOST:localhost}
+      port: ${JOLAJU_REDIS_PORT:6379}
+      password: ${JOLAJU_REDIS_PASSWORD:}
+      timeout: 2s
+      connect-timeout: 2s
+  jackson:
+    time-zone: UTC
+    default-property-inclusion: non_null
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${JOLAJU_API_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    redis:
+      enabled: ${JOLAJU_REDIS_HEALTH_ENABLED:true}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
+jolaju:
+  jwt:
+    secret: ${JOLAJU_JWT_SECRET:dev-only-secret-change-me-please-32-chars-minimum}
+    issuer: ${JOLAJU_JWT_ISSUER:jolaju}
+    access-token-ttl: ${JOLAJU_ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${JOLAJU_REFRESH_TOKEN_TTL:30d}
+  bootstrap-admin:
+    username: ${JOLAJU_ADMIN_USERNAME:admin}
+    password: ${JOLAJU_ADMIN_PASSWORD:admin123}
+    full-name: ${JOLAJU_ADMIN_NAME:Administrador}
+  cors:
+    allowed-origin-patterns: ${JOLAJU_CORS_ORIGINS:*}
+
+logging:
+  level:
+    root: INFO
+    com.jolaju: INFO
+    org.flywaydb: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} - %msg%n"

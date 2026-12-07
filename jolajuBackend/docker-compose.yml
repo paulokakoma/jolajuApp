@@ -1,0 +1,100 @@
+name: jolaju
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${JOLAJU_DB_NAME:-jolaju}
+      POSTGRES_USER: ${JOLAJU_DB_USERNAME:-jolaju}
+      POSTGRES_PASSWORD: ${JOLAJU_DB_PASSWORD:-jolaju}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - backend
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD}"
+    environment:
+      REDIS_PASSWORD: ${JOLAJU_REDIS_PASSWORD:-jolaju}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - backend
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: jolaju/api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      JOLAJU_DB_URL: jdbc:postgresql://postgres:5432/${JOLAJU_DB_NAME:-jolaju}
+      JOLAJU_DB_USERNAME: ${JOLAJU_DB_USERNAME:-jolaju}
+      JOLAJU_DB_PASSWORD: ${JOLAJU_DB_PASSWORD:-jolaju}
+      JOLAJU_DB_POOL_SIZE: ${JOLAJU_DB_POOL_SIZE:-10}
+      JOLAJU_REDIS_HOST: redis
+      JOLAJU_REDIS_PORT: 6379
+      JOLAJU_REDIS_PASSWORD: ${JOLAJU_REDIS_PASSWORD:-jolaju}
+      JOLAJU_JWT_SECRET: ${JOLAJU_JWT_SECRET:?Defina JOLAJU_JWT_SECRET no .env}
+      JOLAJU_JWT_ISSUER: ${JOLAJU_JWT_ISSUER:-jolaju}
+      JOLAJU_ADMIN_USERNAME: ${JOLAJU_ADMIN_USERNAME:-admin}
+      JOLAJU_ADMIN_PASSWORD: ${JOLAJU_ADMIN_PASSWORD:-admin123}
+      JOLAJU_ADMIN_NAME: ${JOLAJU_ADMIN_NAME:-Administrador}
+      JOLAJU_CORS_ORIGINS: ${JOLAJU_CORS_ORIGINS:-*}
+      JOLAJU_API_PORT: 8080
+    expose:
+      - "8080"
+    networks:
+      - backend
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${JOLAJU_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - backend
+
+volumes:
+  postgres-data:
+  redis-data:
+
+networks:
+  backend:
+    driver: bridge

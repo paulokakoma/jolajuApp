@@ -1,0 +1,24 @@
+# Sistema operativo e editores
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+*.iml
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+**/target/
+.mvn/wrapper/maven-wrapper.jar
+
+# Flutter / Dart
+**/.dart_tool/
+**/build/
+**/coverage/
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
