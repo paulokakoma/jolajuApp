@@ -1,0 +1,610 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../app/app_dependencies.dart';
+import '../../core/errors/app_exception.dart';
+import '../../core/theme/jolaju_theme.dart';
+import '../../core/utils/formats.dart';
+import '../../data/models/bottle.dart';
+import '../../data/repositories/bottle_repository.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/kpi_card.dart';
+import '../widgets/section_card.dart';
+import '../widgets/table_scroll.dart';
+import '../widgets/status_chip.dart';
+
+class BottlesScreen extends StatefulWidget {
+  const BottlesScreen({super.key, required this.onDataChanged});
+
+  final VoidCallback onDataChanged;
+
+  @override
+  State<BottlesScreen> createState() => _BottlesScreenState();
+}
+
+class _BottlesScreenState extends State<BottlesScreen> {
+  HolderType? _holderFilter;
+  BottleTotals _totals = const BottleTotals(full: 0, empty: 0, damaged: 0);
+  List<BottleBalance> _balances = const [];
+  List<BottleMovement> _movements = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final repo = context.read<AppDependencies>().bottles;
+      final totals = await repo.totals();
+      final balances = await repo.balances(holderType: _holderFilter);
+      final movements = await repo.movements();
+      if (!mounted) return;
+      setState(() {
+        _totals = totals;
+        _balances = balances;
+        _movements = movements;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _openAddHolderDialog() async {
+    final nameCtrl = TextEditingController();
+    final fullCtrl = TextEditingController(text: '50');
+    final emptyCtrl = TextEditingController(text: '10');
+    var holderType = HolderType.armazem;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          // Em janelas baixas o formulário faz scroll em vez de transbordar.
+          scrollable: true,
+          title: const Text('Registar detentor / stock inicial'),
+          content: SizedBox(
+            width: JolajuSizes.dialogSm,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<HolderType>(
+                  initialValue: holderType,
+                  decoration: const InputDecoration(labelText: 'Tipo'),
+                  items: [
+                    for (final type in HolderType.values)
+                      DropdownMenuItem(value: type, child: Text(type.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => holderType = value);
+                  },
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome do detentor *',
+                    hintText: 'Ex.: Armazém Central ou João Entregador',
+                  ),
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: fullCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Cheios'),
+                      ),
+                    ),
+                    const SizedBox(width: JolajuSpacing.x3),
+                    Expanded(
+                      child: TextField(
+                        controller: emptyCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Vazios'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final name = nameCtrl.text.trim();
+    final full = int.tryParse(fullCtrl.text.trim()) ?? 0;
+    final empty = int.tryParse(emptyCtrl.text.trim()) ?? 0;
+    nameCtrl.dispose();
+    fullCtrl.dispose();
+    emptyCtrl.dispose();
+
+    if (confirmed != true || name.isEmpty || !mounted) return;
+    final deps = context.read<AppDependencies>();
+    final id = const Uuid().v4();
+    await deps.database.db.insert('bottle_balances', {
+      'id': id,
+      'holder_type': holderType.code,
+      'holder_id': id,
+      'holder_name': name,
+      'full_count': full,
+      'empty_count': empty,
+      'damaged_count': 0,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    widget.onDataChanged();
+    await _load();
+  }
+
+  Future<void> _openMovementDialog() async {
+    final allBalances = await context
+        .read<AppDependencies>()
+        .bottles
+        .balances();
+    if (!mounted) return;
+    if (allBalances.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'São necessários pelo menos dois detentores (ex.: Armazém e Entregador) para registar um movimento.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    var from = allBalances.first;
+    var to = allBalances[1];
+    var state = BottleState.cheio;
+    final qtyCtrl = TextEditingController(text: '1');
+    final codeCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    String? dialogError;
+
+    final moved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          // Em janelas baixas o formulário faz scroll em vez de transbordar.
+          scrollable: true,
+          title: const Text('Movimentar garrafões'),
+          content: SizedBox(
+            width: JolajuSizes.dialogMd,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (dialogError != null) ...[
+                  Text(
+                    dialogError!,
+                    style: TextStyle(color: JolajuTokens.of(context).danger),
+                  ),
+                  const SizedBox(height: JolajuSpacing.x3),
+                ],
+                DropdownButtonFormField<BottleBalance>(
+                  initialValue: from,
+                  decoration: const InputDecoration(labelText: 'Origem'),
+                  items: [
+                    for (final b in allBalances)
+                      DropdownMenuItem(
+                        value: b,
+                        child: Text(
+                          '${b.holderName} (${b.holderType.label} · ${b.fullCount}C / ${b.emptyCount}V)',
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => from = value);
+                  },
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                DropdownButtonFormField<BottleBalance>(
+                  initialValue: to,
+                  decoration: const InputDecoration(labelText: 'Destino'),
+                  items: [
+                    for (final b in allBalances)
+                      DropdownMenuItem(
+                        value: b,
+                        child: Text('${b.holderName} (${b.holderType.label})'),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => to = value);
+                  },
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<BottleState>(
+                        initialValue: state,
+                        decoration: const InputDecoration(
+                          labelText: 'Estado físico',
+                        ),
+                        items: [
+                          for (final s in BottleState.values)
+                            DropdownMenuItem(value: s, child: Text(s.label)),
+                        ],
+                        onChanged: (value) {
+                          if (value != null)
+                            setDialogState(() => state = value);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: JolajuSpacing.x3),
+                    Expanded(
+                      child: TextField(
+                        controller: qtyCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Quantidade',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                TextField(
+                  controller: codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Código do garrafão (opcional)',
+                    hintText: 'Ex.: GAR-000012',
+                  ),
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo / notas',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                try {
+                  await context
+                      .read<AppDependencies>()
+                      .bottles
+                      .registerMovement(
+                        from: from,
+                        to: to,
+                        state: state,
+                        quantity: qty,
+                        bottleCode: codeCtrl.text.trim().isEmpty
+                            ? null
+                            : codeCtrl.text.trim(),
+                        notes: notesCtrl.text.trim().isEmpty
+                            ? null
+                            : notesCtrl.text.trim(),
+                      );
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop(true);
+                  }
+                } on AppException catch (exception) {
+                  setDialogState(() => dialogError = exception.message);
+                }
+              },
+              child: const Text('Registar movimento'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    qtyCtrl.dispose();
+    codeCtrl.dispose();
+    notesCtrl.dispose();
+
+    if (moved == true && mounted) {
+      widget.onDataChanged();
+      await context.read<AppDependencies>().sync.refreshCounts();
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Movimento de garrafões registado localmente.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+
+    return DefaultTabController(
+      length: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(JolajuSpacing.x8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // KPIs
+            Row(
+              children: [
+                Expanded(
+                  child: KpiCard(
+                    title: 'Total de garrafões',
+                    value: '${_totals.total}',
+                    icon: Icons.water_drop_outlined,
+                    subtitle: 'Soma de todos os detentores locais',
+                  ),
+                ),
+                const SizedBox(width: JolajuSpacing.x4),
+                Expanded(
+                  child: KpiCard(
+                    title: 'Cheios',
+                    value: '${_totals.full}',
+                    icon: Icons.check_circle_outline,
+                    accentColor: tokens.success,
+                    containerColor: tokens.successContainer,
+                  ),
+                ),
+                const SizedBox(width: JolajuSpacing.x4),
+                Expanded(
+                  child: KpiCard(
+                    title: 'Vazios',
+                    value: '${_totals.empty}',
+                    icon: Icons.opacity_outlined,
+                    accentColor: tokens.aquaInk,
+                    containerColor: tokens.aquaContainer,
+                  ),
+                ),
+                const SizedBox(width: JolajuSpacing.x4),
+                Expanded(
+                  child: KpiCard(
+                    title: 'Danificados',
+                    value: '${_totals.damaged}',
+                    icon: Icons.report_problem_outlined,
+                    accentColor: tokens.warning,
+                    containerColor: tokens.warningContainer,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: JolajuSpacing.x5),
+
+            // Tabs + ações
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: const SizedBox(
+                      width: 340,
+                      child: TabBar(
+                        tabs: [
+                          Tab(text: 'Saldos por detentor'),
+                          Tab(text: 'Histórico de movimentos'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: JolajuSpacing.x3),
+                OutlinedButton.icon(
+                  onPressed: _openAddHolderDialog,
+                  icon: const Icon(Icons.warehouse_outlined, size: 18),
+                  label: const Text('Registar detentor'),
+                ),
+                const SizedBox(width: JolajuSpacing.x3),
+                FilledButton.icon(
+                  onPressed: _openMovementDialog,
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                  label: const Text('Movimentar garrafões'),
+                ),
+              ],
+            ),
+            const SizedBox(height: JolajuSpacing.x4),
+
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'Erro ao carregar garrafões',
+                      message: _error!,
+                      actionLabel: 'Tentar novamente',
+                      onAction: _load,
+                    )
+                  : TabBarView(
+                      children: [
+                        // Tab 1: Saldos
+                        SectionCard(
+                          title: 'Posse derivada por detentor',
+                          trailing: Wrap(
+                            spacing: JolajuSpacing.x2,
+                            children: [
+                              ChoiceChip(
+                                label: const Text('Todos'),
+                                selected: _holderFilter == null,
+                                onSelected: (_) {
+                                  setState(() => _holderFilter = null);
+                                  _load();
+                                },
+                              ),
+                              for (final type in HolderType.values)
+                                ChoiceChip(
+                                  label: Text(type.label),
+                                  selected: _holderFilter == type,
+                                  onSelected: (_) {
+                                    setState(() => _holderFilter = type);
+                                    _load();
+                                  },
+                                ),
+                            ],
+                          ),
+                          padding: EdgeInsets.zero,
+                          child: _balances.isEmpty
+                              ? EmptyState(
+                                  icon: Icons.water_drop_outlined,
+                                  title: 'Sem saldos de garrafões locais',
+                                  message: 'Registe um detentor (ex.: Armazém Central) ou sincronize com o servidor.',
+                                  actionLabel: 'Registar detentor',
+                                  onAction: _openAddHolderDialog,
+                                )
+                              : TableScroll(
+                                  child: DataTable(
+                                    columns: const [
+                                      DataColumn(label: Text('DETENTOR')),
+                                      DataColumn(label: Text('TIPO')),
+                                      DataColumn(
+                                        numeric: true,
+                                        label: Text('CHEIOS'),
+                                      ),
+                                      DataColumn(
+                                        numeric: true,
+                                        label: Text('VAZIOS'),
+                                      ),
+                                      DataColumn(
+                                        numeric: true,
+                                        label: Text('DANIFICADOS'),
+                                      ),
+                                      DataColumn(
+                                        numeric: true,
+                                        label: Text('TOTAL'),
+                                      ),
+                                      DataColumn(label: Text('ATUALIZADO')),
+                                    ],
+                                    rows: [
+                                      for (final b in _balances)
+                                        DataRow(
+                                          cells: [
+                                            DataCell(
+                                              Text(
+                                                b.holderName,
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      color: tokens.textStrong,
+                                                    ),
+                                              ),
+                                            ),
+                                            DataCell(Text(b.holderType.label)),
+                                            DataCell(Text('${b.fullCount}')),
+                                            DataCell(Text('${b.emptyCount}')),
+                                            DataCell(Text('${b.damagedCount}')),
+                                            DataCell(
+                                              Text(
+                                                '${b.total}',
+                                                style:
+                                                    theme.textTheme.titleSmall,
+                                              ),
+                                            ),
+                                            DataCell(
+                                              Text(
+                                                Formats.dateTime(b.updatedAt),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+
+                        // Tab 2: Movimentos imutáveis
+                        SectionCard(
+                          title: 'Movimentos imutáveis',
+                          subtitle:
+                              '${_movements.length} registo(s) de movimentação',
+                          padding: EdgeInsets.zero,
+                          child: _movements.isEmpty
+                              ? const EmptyState(
+                                  icon: Icons.history,
+                                  title: 'Ainda não há movimentos',
+                                  message: 'Os movimentos entre armazém, entregadores e clientes ficam registados aqui de forma imutável.',
+                                )
+                              : TableScroll(
+                                  child: DataTable(
+                                    columns: const [
+                                      DataColumn(label: Text('DATA/HORA')),
+                                      DataColumn(label: Text('ESTADO')),
+                                      DataColumn(
+                                        numeric: true,
+                                        label: Text('QTD'),
+                                      ),
+                                      DataColumn(label: Text('ORIGEM')),
+                                      DataColumn(label: Text('DESTINO')),
+                                      DataColumn(label: Text('CÓDIGO')),
+                                      DataColumn(label: Text('SINCRONIZAÇÃO')),
+                                    ],
+                                    rows: [
+                                      for (final m in _movements)
+                                        DataRow(
+                                          cells: [
+                                            DataCell(
+                                              Text(
+                                                Formats.dateTime(m.occurredAt),
+                                              ),
+                                            ),
+                                            DataCell(Text(m.state.label)),
+                                            DataCell(Text('${m.quantity}')),
+                                            DataCell(
+                                              Text(
+                                                '${m.fromHolderName} (${m.fromHolderType.label})',
+                                              ),
+                                            ),
+                                            DataCell(
+                                              Text(
+                                                '${m.toHolderName} (${m.toHolderType.label})',
+                                              ),
+                                            ),
+                                            DataCell(Text(m.bottleCode ?? '—')),
+                                            DataCell(
+                                              SyncStatusChip(
+                                                syncStatus: m.syncStatus,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,228 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/errors/app_exception.dart';
+import '../local/app_database.dart';
+import '../models/client.dart';
+import '../models/delivery.dart';
+import '../models/order.dart';
+import '../outbox/outbox_service.dart';
+
+class OrderRepository {
+  OrderRepository({required this.database, required this.outbox});
+
+  final AppDatabase database;
+  final OutboxService outbox;
+  final Uuid _uuid = const Uuid();
+
+  Future<List<Order>> list({OrderStatus? status, String? query}) async {
+    final where = <String>[];
+    final args = <Object?>[];
+    if (status != null) {
+      where.add('status = ?');
+      args.add(status.code);
+    }
+    final term = query?.trim();
+    if (term != null && term.isNotEmpty) {
+      where.add('(LOWER(client_name) LIKE ? OR LOWER(code) LIKE ?)');
+      final like = '%${term.toLowerCase()}%';
+      args.addAll([like, like]);
+    }
+    final rows = await database.db.query(
+      'orders',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'created_at DESC',
+      limit: 500,
+    );
+    return rows.map(Order.fromDbMap).toList();
+  }
+
+  Future<Order?> findById(String id) async {
+    final rows = await database.db.query(
+      'orders',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Order.fromDbMap(rows.first);
+  }
+
+  Future<List<Order>> forClient(String clientId) async {
+    final rows = await database.db.query(
+      'orders',
+      where: 'client_id = ?',
+      whereArgs: [clientId],
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(Order.fromDbMap).toList();
+  }
+
+  Future<int> countOpen() async {
+    final result = await database.db.rawQuery(
+      'SELECT COUNT(*) AS total FROM orders WHERE status NOT IN (?, ?)',
+      [OrderStatus.concluida.code, OrderStatus.cancelada.code],
+    );
+    return (result.first['total'] as int?) ?? 0;
+  }
+
+  Future<int> countCreatedToday() async {
+    final start = DateTime.now().toUtc();
+    final startOfDay = DateTime.utc(start.year, start.month, start.day);
+    final result = await database.db.rawQuery(
+      'SELECT COUNT(*) AS total FROM orders WHERE created_at >= ?',
+      [startOfDay.toIso8601String()],
+    );
+    return (result.first['total'] as int?) ?? 0;
+  }
+
+  Future<Order> createLocal({
+    required Client client,
+    required int bottlesFull,
+    required int bottlesEmpty,
+    required double totalAmount,
+    required String description,
+    String? notes,
+    DateTime? scheduledAt,
+    String? courierId,
+    String? courierName,
+  }) async {
+    if (bottlesFull < 1) {
+      throw const AppException('Indique pelo menos um garrafão cheio.',
+          code: 'INVALID_QUANTITY');
+    }
+    if (totalAmount < 0) {
+      throw const AppException('O valor não pode ser negativo.',
+          code: 'INVALID_AMOUNT');
+    }
+    final now = DateTime.now().toUtc();
+    final orderId = _uuid.v4();
+    final deliveryId = _uuid.v4();
+    final schedule = scheduledAt ?? now.add(const Duration(days: 1));
+    final total = await database.count('orders');
+    final orderCode = 'ENC-${(total + 1).toString().padLeft(6, '0')}';
+    final deliveryCode = 'ENT-${(total + 1).toString().padLeft(6, '0')}';
+
+    final order = Order(
+      id: orderId,
+      code: orderCode,
+      clientId: client.id,
+      clientName: client.name,
+      clientPhone: client.phone,
+      status: OrderStatus.nova,
+      description: description.trim(),
+      bottlesFull: bottlesFull,
+      bottlesEmpty: bottlesEmpty,
+      totalAmount: totalAmount,
+      notes: notes,
+      deliveryId: deliveryId,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'PENDENTE',
+    );
+
+    final delivery = Delivery(
+      id: deliveryId,
+      code: deliveryCode,
+      orderId: orderId,
+      clientId: client.id,
+      clientName: client.name,
+      clientPhone: client.phone,
+      courierName: courierName ?? '',
+      courierId: courierId,
+      status: DeliveryStatus.agendada,
+      scheduledAt: schedule,
+      bottlesDelivered: 0,
+      bottlesCollected: 0,
+      amountCollected: 0,
+      notes: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'PENDENTE',
+    );
+
+    await database.db.transaction((txn) async {
+      await txn.insert('orders', order.toDbMap());
+      await txn.insert('deliveries', delivery.toDbMap());
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.orderCreated,
+        aggregateType: 'ORDER',
+        aggregateId: orderId,
+        payload: {
+          'order_id': orderId,
+          'code': orderCode,
+          'client_id': client.id,
+          'status': order.status.code,
+          'description': order.description,
+          'bottles_full': bottlesFull,
+          'bottles_empty': bottlesEmpty,
+          'total_amount': totalAmount,
+          'notes': notes,
+          'delivery': {
+            'delivery_id': deliveryId,
+            'code': deliveryCode,
+            'scheduled_at': schedule.toIso8601String(),
+            if (courierId != null) 'courier_id': courierId,
+          },
+        },
+        occurredAt: now,
+      );
+    });
+    return order;
+  }
+
+  Future<Order> changeStatus(Order order, OrderStatus newStatus) async {
+    if (order.status == OrderStatus.concluida ||
+        order.status == OrderStatus.cancelada) {
+      throw const AppException(
+        'Uma encomenda concluída ou cancelada não pode mudar de estado.',
+        code: 'ORDER_LOCKED',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'orders',
+        {
+          'status': newStatus.code,
+          'updated_at': now.toIso8601String(),
+          'sync_status': 'PENDENTE',
+        },
+        where: 'id = ?',
+        whereArgs: [order.id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: newStatus == OrderStatus.cancelada
+            ? OutboxEvents.orderCancelled
+            : OutboxEvents.orderStatusChanged,
+        aggregateType: 'ORDER',
+        aggregateId: order.id,
+        payload: {
+          'order_id': order.id,
+          'from': order.status.code,
+          'to': newStatus.code,
+        },
+        occurredAt: now,
+      );
+    });
+    return Order(
+      id: order.id,
+      code: order.code,
+      clientId: order.clientId,
+      clientName: order.clientName,
+      clientPhone: order.clientPhone,
+      status: newStatus,
+      description: order.description,
+      bottlesFull: order.bottlesFull,
+      bottlesEmpty: order.bottlesEmpty,
+      totalAmount: order.totalAmount,
+      notes: order.notes,
+      deliveryId: order.deliveryId,
+      createdAt: order.createdAt,
+      updatedAt: now,
+      syncStatus: 'PENDENTE',
+    );
+  }
+}

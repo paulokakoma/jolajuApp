@@ -1,0 +1,425 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// Inicializa o motor SQLite para desktop (Windows/macOS/Linux).
+void initializeDesktopDatabaseFactory() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+}
+
+/// Base de dados local offline-first da aplicação Windows.
+///
+/// Todas as escritas de negócio e a respetiva entrada na outbox são feitas na
+/// mesma transação. O SQLite nunca é fonte de verdade do negócio: é a cópia de
+/// trabalho do dispositivo.
+class AppDatabase {
+  AppDatabase._(this.db);
+
+  final Database db;
+
+  static const int schemaVersion = 5;
+  static const String fileName = 'jolaju_gestao.db';
+  static const String _usersTableSql = '''
+    CREATE TABLE users (
+      id TEXT PRIMARY KEY NOT NULL,
+      username TEXT NOT NULL UNIQUE,
+      email TEXT,
+      full_name TEXT NOT NULL,
+      roles_json TEXT NOT NULL,
+      cached_at TEXT NOT NULL,
+      offline_salt TEXT,
+      offline_hash TEXT,
+      offline_iterations INTEGER,
+      offline_enabled INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'ACTIVE'
+    )
+  ''';
+
+  /// Tabelas de referência preenchidas pelo pull de sincronização.
+  static const List<String> _referenceTablesSql = [
+    '''
+    CREATE TABLE finance_categories (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      movement_type TEXT,
+      updated_at TEXT NOT NULL
+    )
+    ''',
+    '''
+    CREATE TABLE remote_payables (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      payee TEXT NOT NULL,
+      category_id TEXT,
+      payable_type TEXT NOT NULL,
+      recurrence TEXT NOT NULL,
+      notes TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    )
+    ''',
+  ];
+
+  static Future<AppDatabase> open({String? databasePath}) async {
+    final path = databasePath ?? await _defaultPath();
+    final database = await databaseFactory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: schemaVersion,
+        onConfigure: (db) async {
+          await db.execute('PRAGMA foreign_keys = ON');
+        },
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      ),
+    );
+    return AppDatabase._(database);
+  }
+
+  static Future<AppDatabase> openInMemory() async {
+    final database = await databaseFactory.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(version: schemaVersion, onCreate: _onCreate),
+    );
+    return AppDatabase._(database);
+  }
+
+  static Future<String> _defaultPath() async {
+    final directory = await getApplicationSupportDirectory();
+    final folder = Directory(p.join(directory.path, 'JolajuGestao'));
+    if (!await folder.exists()) {
+      await folder.create(recursive: true);
+    }
+    return p.join(folder.path, fileName);
+  }
+
+  static Future<void> _onCreate(Database db, int version) async {
+    final batch = db.batch();
+
+    batch.execute('''
+      CREATE TABLE clients (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        phone_raw TEXT NOT NULL,
+        block TEXT NOT NULL,
+        residence_type TEXT NOT NULL,
+        building TEXT,
+        apartment TEXT,
+        location_reference TEXT NOT NULL,
+        notes TEXT,
+        status TEXT NOT NULL,
+        source TEXT NOT NULL,
+        campaign_id TEXT,
+        registered_by TEXT,
+        consent_operational INTEGER NOT NULL DEFAULT 0,
+        consent_marketing INTEGER NOT NULL DEFAULT 0,
+        consent_version TEXT,
+        inactive_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE'
+      )
+    ''');
+    batch.execute('CREATE UNIQUE INDEX idx_clients_phone ON clients (phone)');
+    batch.execute('CREATE INDEX idx_clients_status ON clients (status)');
+    batch.execute('CREATE INDEX idx_clients_name ON clients (name)');
+
+    batch.execute('''
+      CREATE TABLE orders (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        client_name TEXT,
+        client_phone TEXT,
+        status TEXT NOT NULL,
+        description TEXT NOT NULL,
+        bottles_full INTEGER NOT NULL DEFAULT 0,
+        bottles_empty INTEGER NOT NULL DEFAULT 0,
+        total_amount REAL NOT NULL DEFAULT 0,
+        notes TEXT,
+        delivery_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE'
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_orders_client ON orders (client_id)');
+    batch.execute('CREATE INDEX idx_orders_status ON orders (status)');
+
+    batch.execute('''
+      CREATE TABLE deliveries (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        order_id TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        client_name TEXT,
+        client_phone TEXT,
+        courier_name TEXT,
+        courier_id TEXT,
+        status TEXT NOT NULL,
+        scheduled_at TEXT NOT NULL,
+        completed_at TEXT,
+        bottles_delivered INTEGER NOT NULL DEFAULT 0,
+        bottles_collected INTEGER NOT NULL DEFAULT 0,
+        amount_collected REAL NOT NULL DEFAULT 0,
+        notes TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE'
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_deliveries_status ON deliveries (status)');
+    batch.execute(
+      'CREATE INDEX idx_deliveries_client ON deliveries (client_id)',
+    );
+    batch.execute('CREATE INDEX idx_deliveries_order ON deliveries (order_id)');
+
+    batch.execute('''
+      CREATE TABLE bottle_balances (
+        id TEXT PRIMARY KEY,
+        holder_type TEXT NOT NULL,
+        holder_id TEXT NOT NULL,
+        holder_name TEXT NOT NULL,
+        full_count INTEGER NOT NULL DEFAULT 0,
+        empty_count INTEGER NOT NULL DEFAULT 0,
+        damaged_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX idx_bottle_balances_holder ON bottle_balances (holder_type, holder_id)',
+    );
+
+    batch.execute('''
+      CREATE TABLE bottle_movements (
+        id TEXT PRIMARY KEY,
+        bottle_code TEXT,
+        quantity INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        from_holder_type TEXT NOT NULL,
+        from_holder_name TEXT NOT NULL,
+        to_holder_type TEXT NOT NULL,
+        to_holder_name TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        notes TEXT,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE'
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX idx_bottle_movements_date ON bottle_movements (occurred_at)',
+    );
+
+    batch.execute('''
+      CREATE TABLE finance_movements (
+        id TEXT PRIMARY KEY,
+        movement_type TEXT NOT NULL,
+        amount REAL NOT NULL,
+        occurred_at TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        payment_method TEXT NOT NULL,
+        reference TEXT,
+        responsible TEXT NOT NULL,
+        client_id TEXT,
+        order_id TEXT,
+        payable_id TEXT,
+        notes TEXT,
+        created_offline INTEGER NOT NULL DEFAULT 1,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE',
+        created_at TEXT NOT NULL
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX idx_finance_occurred ON finance_movements (occurred_at)',
+    );
+    batch.execute(
+      'CREATE INDEX idx_finance_type ON finance_movements (movement_type)',
+    );
+
+    batch.execute('''
+      CREATE TABLE payables (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        payee TEXT NOT NULL,
+        category TEXT NOT NULL,
+        payable_type TEXT NOT NULL,
+        estimated_amount REAL NOT NULL,
+        due_date TEXT NOT NULL,
+        alert_date TEXT NOT NULL,
+        status TEXT NOT NULL,
+        paid_amount REAL NOT NULL DEFAULT 0,
+        recurrence TEXT NOT NULL DEFAULT 'NENHUMA',
+        notes TEXT,
+        payable_id TEXT,
+        created_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDENTE'
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_payables_due ON payables (due_date)');
+    batch.execute('CREATE INDEX idx_payables_template ON payables (payable_id)');
+    batch.execute('CREATE INDEX idx_payables_status ON payables (status)');
+
+    batch.execute('''
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        contact_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        status TEXT NOT NULL,
+        last_message TEXT,
+        last_message_at TEXT NOT NULL,
+        unread_count INTEGER NOT NULL DEFAULT 0,
+        assigned_to TEXT,
+        client_id TEXT,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX idx_conversations_last ON conversations (last_message_at)',
+    );
+
+    batch.execute('''
+      CREATE TABLE whatsapp_messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL,
+        wa_message_id TEXT,
+        sent_at TEXT NOT NULL,
+        is_internal_note INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    batch.execute(
+      'CREATE INDEX idx_messages_conversation ON whatsapp_messages (conversation_id, sent_at)',
+    );
+
+    batch.execute('''
+      CREATE TABLE outbox (
+        local_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL UNIQUE,
+        event_type TEXT NOT NULL,
+        aggregate_type TEXT NOT NULL,
+        aggregate_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDENTE',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_outbox_status ON outbox (status)');
+
+    batch.execute('''
+      CREATE TABLE sync_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    batch.execute('''
+      CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+    batch.execute(_usersTableSql);
+    for (final sql in _referenceTablesSql) {
+      batch.execute(sql);
+    }
+
+    await batch.commit(noResult: true);
+  }
+
+  static Future<void> _onUpgrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    // Migrações idempotentes: há bases cujo número de versão não corresponde
+    // às colunas existentes, por isso só se acrescenta o que falta.
+    await db.execute(
+      _usersTableSql.replaceFirst('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
+    );
+    await _addColumnIfMissing(db, 'users', 'offline_salt', 'TEXT');
+    await _addColumnIfMissing(db, 'users', 'offline_hash', 'TEXT');
+    await _addColumnIfMissing(db, 'users', 'offline_iterations', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'users',
+      'offline_enabled',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+
+    await _addColumnIfMissing(
+      db,
+      'users',
+      'status',
+      "TEXT NOT NULL DEFAULT 'ACTIVE'",
+    );
+    await _addColumnIfMissing(db, 'deliveries', 'courier_id', 'TEXT');
+
+    if (await _addColumnIfMissing(db, 'payables', 'payable_id', 'TEXT')) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_payables_template ON payables (payable_id)',
+      );
+    }
+    for (final sql in _referenceTablesSql) {
+      await db.execute(
+        sql.replaceFirst('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
+      );
+    }
+  }
+
+  /// Acrescenta a coluna se a tabela existir e ainda não a tiver.
+  /// Devolve `true` se a coluna foi criada.
+  static Future<bool> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.isEmpty || columns.any((c) => c['name'] == column)) {
+      return false;
+    }
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    return true;
+  }
+
+  Future<int> count(String table) async {
+    final result = await db.rawQuery('SELECT COUNT(*) AS total FROM $table');
+    return (result.first['total'] as int?) ?? 0;
+  }
+
+  Future<void> clearOperationalData() async {
+    const tables = [
+      'clients',
+      'orders',
+      'deliveries',
+      'bottle_balances',
+      'bottle_movements',
+      'finance_movements',
+      'payables',
+      'finance_categories',
+      'remote_payables',
+      'conversations',
+      'whatsapp_messages',
+      'outbox',
+      // Sem o cursor, o próximo pull volta a trazer tudo do servidor.
+      'sync_state',
+    ];
+    final batch = db.batch();
+    for (final table in tables) {
+      batch.delete(table);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> close() => db.close();
+}
