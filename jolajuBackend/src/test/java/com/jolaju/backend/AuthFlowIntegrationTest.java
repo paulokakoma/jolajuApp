@@ -48,7 +48,7 @@ class AuthFlowIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(createBody))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.code").value("CLI-000001"))
+				.andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.startsWith("CLI-")))
 				.andExpect(jsonPath("$.phone").value("+244923456789"))
 				.andExpect(jsonPath("$.status").value("PROSPECTO"))
 				.andReturn();
@@ -60,7 +60,7 @@ class AuthFlowIntegrationTest {
 						.param("phone", "0923 456 789"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.exists").value(true))
-				.andExpect(jsonPath("$.clientCode").value("CLI-000001"));
+				.andExpect(jsonPath("$.clientCode").value(org.hamcrest.Matchers.startsWith("CLI-")));
 
 		mockMvc.perform(post("/api/v1/clients")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)

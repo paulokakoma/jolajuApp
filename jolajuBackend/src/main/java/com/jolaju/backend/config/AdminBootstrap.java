@@ -43,8 +43,16 @@ public class AdminBootstrap implements ApplicationRunner {
 	@Transactional
 	public void run(ApplicationArguments args) {
 		ensureRoles();
-		codeSequenceService.ensure(CodeSequenceService.CLIENT, 1);
+		ensureSequences();
 		ensureAdmin();
+	}
+
+	private void ensureSequences() {
+		codeSequenceService.ensure(CodeSequenceService.CLIENT, 1);
+		codeSequenceService.ensure(CodeSequenceService.BOTTLE, 1);
+		codeSequenceService.ensure(CodeSequenceService.BOTTLE_TMP, 1);
+		codeSequenceService.ensure(CodeSequenceService.ORDER, 1);
+		codeSequenceService.ensure(CodeSequenceService.DELIVERY, 1);
 	}
 
 	private void ensureRoles() {

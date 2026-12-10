@@ -1,0 +1,12 @@
+package com.jolaju.backend.delivery;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSpecificationExecutor<Delivery> {
+	Optional<Delivery> findByOrderId(UUID orderId);
+	List<Delivery> findByCourierIdAndScheduledForBetweenOrderByScheduledForAsc(UUID courierId, Instant from, Instant to);
+	List<Delivery> findByCourierIdAndStatusInOrderByScheduledForAsc(UUID courierId, List<DeliveryStatus> statuses);
+}

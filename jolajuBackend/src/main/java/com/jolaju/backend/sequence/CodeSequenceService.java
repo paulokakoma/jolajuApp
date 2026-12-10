@@ -7,6 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class CodeSequenceService {
 
 	public static final String CLIENT = "client";
+	public static final String BOTTLE = "bottle";
+	public static final String BOTTLE_TMP = "bottle_tmp";
+	public static final String ORDER = "order";
+	public static final String DELIVERY = "delivery";
 
 	private final CodeSequenceRepository repository;
 
@@ -16,9 +20,34 @@ public class CodeSequenceService {
 
 	@Transactional
 	public String nextClientCode() {
-		CodeSequence sequence = repository.findForUpdate(CLIENT)
-				.orElseThrow(() -> new IllegalStateException("Sequência de clientes não inicializada."));
-		return "CLI-%06d".formatted(sequence.takeNext());
+		return nextCode(CLIENT, "CLI-%06d");
+	}
+
+	@Transactional
+	public String nextBottleCode() {
+		return nextCode(BOTTLE, "GAR-%06d");
+	}
+
+	@Transactional
+	public String nextProvisionalBottleCode() {
+		return nextCode(BOTTLE_TMP, "TMP-%06d");
+	}
+
+	@Transactional
+	public String nextOrderCode() {
+		return nextCode(ORDER, "ENC-%06d");
+	}
+
+	@Transactional
+	public String nextDeliveryCode() {
+		return nextCode(DELIVERY, "ENT-%06d");
+	}
+
+	@Transactional
+	public String nextCode(String name, String format) {
+		CodeSequence sequence = repository.findForUpdate(name)
+				.orElseThrow(() -> new IllegalStateException("Sequência não inicializada: " + name));
+		return format.formatted(sequence.takeNext());
 	}
 
 	@Transactional

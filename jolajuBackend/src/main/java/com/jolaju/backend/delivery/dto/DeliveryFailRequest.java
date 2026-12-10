@@ -1,0 +1,5 @@
+package com.jolaju.backend.delivery.dto;
+import java.time.Instant;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+public record DeliveryFailRequest(@NotBlank @Size(max=300) String reason, Instant rescheduleFor) {}

@@ -18,6 +18,8 @@ spring:
         jdbc:
           time_zone: UTC
         default_schema: public
+        
+        #flyway migretion
   flyway:
     enabled: true
     locations: classpath:db/migration

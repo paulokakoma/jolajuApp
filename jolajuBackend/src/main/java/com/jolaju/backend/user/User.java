@@ -127,4 +127,30 @@ public class User {
 		this.updatedAt = Instant.now();
 	}
 
+	public void rename(String fullName) {
+		this.fullName = fullName;
+		touch();
+	}
+
+	public void changeEmail(String email) {
+		this.email = email;
+		touch();
+	}
+
+	public void changePassword(String passwordHash) {
+		this.passwordHash = passwordHash;
+		touch();
+	}
+
+	public void changeStatus(UserStatus status) {
+		this.status = status;
+		touch();
+	}
+
+	public void replaceRoles(Set<Role> roles) {
+		this.roles.clear();
+		this.roles.addAll(roles);
+		touch();
+	}
+
 }

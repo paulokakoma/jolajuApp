@@ -18,6 +18,7 @@ import com.jolaju.backend.common.util.PhoneNormalizer;
 import com.jolaju.backend.event.EventRecorder;
 import com.jolaju.backend.security.AuthenticatedUser;
 import com.jolaju.backend.sequence.CodeSequenceService;
+import com.jolaju.backend.sync.SyncChangeRecorder;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,12 +39,14 @@ public class ClientService {
 	private final ClientRepository repository;
 	private final CodeSequenceService codeSequenceService;
 	private final EventRecorder eventRecorder;
+	private final SyncChangeRecorder changeRecorder;
 
 	public ClientService(ClientRepository repository, CodeSequenceService codeSequenceService,
-			EventRecorder eventRecorder) {
+			EventRecorder eventRecorder, SyncChangeRecorder changeRecorder) {
 		this.repository = repository;
 		this.codeSequenceService = codeSequenceService;
 		this.eventRecorder = eventRecorder;
+		this.changeRecorder = changeRecorder;
 	}
 
 	@Transactional
@@ -100,6 +103,8 @@ public class ClientService {
 		payload.put("consentMarketing", client.isConsentMarketing());
 		payload.put("consentVersion", client.getConsentVersion());
 		eventRecorder.record("CLIENT_CREATED", "CLIENT", client.getId(), actor, deviceId, payload);
+		changeRecorder.record("CLIENT", client.getId(), "CREATED", ClientResponse.from(client),
+				actor.id(), deviceId);
 
 		return ClientResponse.from(client);
 	}
@@ -162,6 +167,8 @@ public class ClientService {
 		payload.put("to", newStatus);
 		payload.put("reason", trimToNull(request.reason()));
 		eventRecorder.record("CLIENT_STATUS_CHANGED", "CLIENT", client.getId(), actor, deviceId, payload);
+		changeRecorder.record("CLIENT", client.getId(), "UPDATED", ClientResponse.from(client),
+				actor.id(), deviceId);
 
 		return ClientResponse.from(client);
 	}
