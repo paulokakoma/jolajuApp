@@ -1,0 +1,152 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/auth/session_controller.dart';
+import '../local/app_database.dart';
+import '../models/outbox_entry.dart';
+import '../outbox/outbox_repository.dart';
+import '../remote/gestao_api.dart';
+
+/// Escritas da gestão com garantia offline: cada ação é gravada na outbox e
+/// enviada de imediato para `/sync/push`; sem rede, fica em fila e é enviada
+/// na próxima sincronização (automática de minuto a minuto). O servidor
+/// aplica cada evento uma só vez (idempotência por `event_id`).
+class OutboxSync extends ChangeNotifier {
+  OutboxSync({
+    required this.database,
+    required this.session,
+    required this.api,
+  });
+
+  final AppDatabase database;
+  final SessionController session;
+  final GestaoApi api;
+  final Uuid _uuid = const Uuid();
+
+  int pending = 0;
+  int problems = 0;
+  bool syncing = false;
+  DateTime? lastSyncAt;
+  String? lastError;
+  Timer? _timer;
+
+  /// Muda sempre que o servidor aceita alterações: os ecrãs recarregam.
+  int revision = 0;
+
+  void start() {
+    refreshCounts();
+    _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => sync());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<OutboxRepository> get _repo async =>
+      OutboxRepository(await database.database);
+
+  Future<void> refreshCounts() async {
+    final repo = await _repo;
+    pending = await repo.pendingCount();
+    problems = await repo.problemCount();
+    notifyListeners();
+  }
+
+  /// Grava o evento e tenta enviá-lo já. Devolve a mensagem de erro do
+  /// servidor se o evento foi recusado; `null` se foi aceite ou ficou em fila.
+  Future<String?> submit({
+    required String eventType,
+    required String aggregateType,
+    required String aggregateId,
+    required Map<String, Object?> payload,
+  }) async {
+    final db = await database.database;
+    final eventId = _uuid.v4();
+    final now = DateTime.now().toUtc();
+    final user = session.user;
+    final envelope = <String, Object?>{
+      'event_id': eventId,
+      'event_type': eventType,
+      'schema_version': 1,
+      'occurred_at': now.toIso8601String(),
+      'actor_id': user?.id,
+      'actor_role': user?.primaryRole,
+      'device_id': session.deviceId,
+      'app_version': session.appVersion,
+      'aggregate_type': aggregateType,
+      'aggregate_id': aggregateId,
+      'correlation_id': _uuid.v4(),
+      'idempotency_key': eventId,
+      'payload': payload,
+    };
+    await db.insert('outbox', {
+      'event_id': eventId,
+      'event_type': eventType,
+      'aggregate_type': aggregateType,
+      'aggregate_id': aggregateId,
+      'payload': jsonEncode(envelope),
+      'status': OutboxStatus.pending.dbValue,
+      'attempts': 0,
+      'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+    });
+    await sync();
+    final rows = await db.query(
+      'outbox',
+      columns: ['status', 'last_error'],
+      where: 'event_id = ?',
+      whereArgs: [eventId],
+    );
+    final status = rows.isEmpty ? null : rows.first['status'];
+    if (status == OutboxStatus.rejected.dbValue ||
+        status == OutboxStatus.conflict.dbValue) {
+      return rows.first['last_error'] as String? ?? 'O servidor recusou a operação.';
+    }
+    return null;
+  }
+
+  /// Envia a fila pendente. Seguro de chamar várias vezes.
+  Future<void> sync() async {
+    if (syncing || !session.isLoggedIn || session.isDemo) return;
+    syncing = true;
+    lastError = null;
+    notifyListeners();
+    try {
+      final repo = await _repo;
+      final entries = await repo.pending();
+      if (entries.isNotEmpty) {
+        await repo.markSent(entries);
+        try {
+          final results = await api.push(
+            session.deviceId ?? 'android-gestao',
+            [for (final e in entries) Map<String, Object?>.from(e.envelope)],
+          );
+          await repo.applyResults(
+            results.map(OutboxPushResult.fromJson).toList(),
+            sentEntries: entries,
+          );
+          revision++;
+        } on ApiException catch (error) {
+          await repo.markAllFailed(error.message);
+          lastError = error.isNetworkError
+              ? 'Sem ligação: as alterações ficam guardadas e seguem depois.'
+              : error.message;
+        }
+      }
+      lastSyncAt = DateTime.now();
+      await refreshCounts();
+    } on DatabaseException catch (error) {
+      lastError = 'Erro na base local: $error';
+    } finally {
+      syncing = false;
+      notifyListeners();
+    }
+  }
+}
