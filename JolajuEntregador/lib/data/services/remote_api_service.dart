@@ -19,7 +19,12 @@ abstract class RemoteApiService {
     required int syncCycle,
   });
 
-  Future<void> pushDeliveryUpdates(List<Delivery> updates);
+  /// Envia as alterações locais. Devolve os ids que o servidor aceitou
+  /// (ou que já não precisam de ser enviados).
+  Future<Set<String>> pushDeliveryUpdates(List<Delivery> updates);
+
+  /// Termina a sessão no servidor e apaga as credenciais guardadas.
+  Future<void> logout();
 }
 
 /// Implementação simulada (mock) enquanto o backend compartilhado não está conectado.
@@ -210,8 +215,11 @@ class MockRemoteApiService implements RemoteApiService {
   }
 
   @override
-  Future<void> pushDeliveryUpdates(List<Delivery> updates) async {
+  Future<void> logout() async {}
+
+  @override
+  Future<Set<String>> pushDeliveryUpdates(List<Delivery> updates) async {
     await Future.delayed(simulatedDelay);
-    // Quando o backend compartilhado existir, enviará os updates via HTTP PATCH/POST.
+    return {for (final update in updates) update.id};
   }
 }

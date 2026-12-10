@@ -28,7 +28,7 @@ class LocalStorageService {
     final db = await dbFactory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
         singleInstance: singleInstance,
@@ -62,6 +62,11 @@ class LocalStorageService {
         data_agendada TEXT,
         atualizado_em TEXT,
         is_synced INTEGER NOT NULL DEFAULT 1,
+        codigo TEXT,
+        descricao TEXT,
+        valor_total REAL NOT NULL DEFAULT 0,
+        valor_recebido REAL,
+        metodo_pagamento TEXT,
         PRIMARY KEY (driver_id, id)
       )
     ''');
@@ -99,6 +104,17 @@ class LocalStorageService {
       await db.execute(
         'ALTER TABLE deliveries ADD COLUMN galaoes_registados_json TEXT',
       );
+    }
+    if (oldVersion < 5) {
+      for (final column in const [
+        'codigo TEXT',
+        'descricao TEXT',
+        'valor_total REAL NOT NULL DEFAULT 0',
+        'valor_recebido REAL',
+        'metodo_pagamento TEXT',
+      ]) {
+        await db.execute('ALTER TABLE deliveries ADD COLUMN $column');
+      }
     }
   }
 
@@ -164,6 +180,11 @@ class LocalStorageService {
         'data_agendada': delivery.dataAgendada?.toIso8601String(),
         'atualizado_em': delivery.atualizadoEm?.toIso8601String(),
         'is_synced': delivery.isSynced ? 1 : 0,
+        'codigo': delivery.codigo,
+        'descricao': delivery.descricao,
+        'valor_total': delivery.valorTotal,
+        'valor_recebido': delivery.valorRecebido,
+        'metodo_pagamento': delivery.metodoPagamento,
       },
       where: 'driver_id = ? AND id = ?',
       whereArgs: [driverId, delivery.id],
@@ -265,6 +286,11 @@ class LocalStorageService {
 
   // --- Helpers ---
 
+  /// Valores genéricos (ex.: tokens da sessão da API).
+  Future<String?> readValue(String key) => _getSetting(key);
+  Future<void> writeValue(String key, String value) => _setSetting(key, value);
+  Future<void> deleteValue(String key) => _deleteSetting(key);
+
   Future<String?> _getSetting(String key) async {
     final rows = await _db.query(
       'app_settings',
@@ -316,6 +342,11 @@ class LocalStorageService {
       'data_agendada': d.dataAgendada?.toIso8601String(),
       'atualizado_em': d.atualizadoEm?.toIso8601String(),
       'is_synced': d.isSynced ? 1 : 0,
+      'codigo': d.codigo,
+      'descricao': d.descricao,
+      'valor_total': d.valorTotal,
+      'valor_recebido': d.valorRecebido,
+      'metodo_pagamento': d.metodoPagamento,
     };
   }
 
@@ -353,6 +384,11 @@ class LocalStorageService {
           : DateTime.tryParse(scheduledRaw),
       atualizadoEm: updatedRaw == null ? null : DateTime.tryParse(updatedRaw),
       isSynced: (row['is_synced'] as int? ?? 1) == 1,
+      codigo: row['codigo'] as String? ?? '',
+      descricao: row['descricao'] as String? ?? '',
+      valorTotal: (row['valor_total'] as num?)?.toDouble() ?? 0,
+      valorRecebido: (row['valor_recebido'] as num?)?.toDouble(),
+      metodoPagamento: row['metodo_pagamento'] as String?,
     );
   }
 }

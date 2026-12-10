@@ -147,6 +147,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await _remoteApi.logout();
     _currentDriver = null;
     _errorMessage = null;
     await _localStorage.saveActiveDriver(null);

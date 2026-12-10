@@ -76,6 +76,11 @@ class Delivery {
     this.dataAgendada,
     this.atualizadoEm,
     this.isSynced = true,
+    this.codigo = '',
+    this.descricao = '',
+    this.valorTotal = 0,
+    this.valorRecebido,
+    this.metodoPagamento,
   });
 
   final String id;
@@ -105,6 +110,21 @@ class Delivery {
   final DateTime? dataAgendada;
   final DateTime? atualizadoEm;
   final bool isSynced;
+
+  /// Código da entrega no servidor (ex.: ENT-000012).
+  final String codigo;
+
+  /// O que entregar (itens da encomenda, ex.: "2× Garrafão 20L").
+  final String descricao;
+
+  /// Valor da encomenda, para sugerir o valor a cobrar.
+  final double valorTotal;
+
+  /// Pagamento recebido na entrega (gera entrada no financeiro da gestão).
+  final double? valorRecebido;
+
+  /// DINHEIRO, MULTICAIXA ou TRANSFERENCIA.
+  final String? metodoPagamento;
 
   List<String> get codigosGalaoesRegistados {
     final registered = galaoesRegistados
@@ -148,6 +168,11 @@ class Delivery {
     DateTime? dataAgendada,
     DateTime? atualizadoEm,
     bool? isSynced,
+    String? codigo,
+    String? descricao,
+    double? valorTotal,
+    double? valorRecebido,
+    String? metodoPagamento,
     bool clearObservacoes = false,
     bool clearMotivoNaoRealizacao = false,
     bool clearDataAgendada = false,
@@ -182,6 +207,11 @@ class Delivery {
           : (dataAgendada ?? this.dataAgendada),
       atualizadoEm: atualizadoEm ?? this.atualizadoEm,
       isSynced: isSynced ?? this.isSynced,
+      codigo: codigo ?? this.codigo,
+      descricao: descricao ?? this.descricao,
+      valorTotal: valorTotal ?? this.valorTotal,
+      valorRecebido: valorRecebido ?? this.valorRecebido,
+      metodoPagamento: metodoPagamento ?? this.metodoPagamento,
     );
   }
 
@@ -220,6 +250,11 @@ class Delivery {
           ? DateTime.tryParse(json['atualizadoEm'] as String)
           : null,
       isSynced: json['isSynced'] as bool? ?? true,
+      codigo: json['codigo'] as String? ?? '',
+      descricao: json['descricao'] as String? ?? '',
+      valorTotal: (json['valorTotal'] as num?)?.toDouble() ?? 0,
+      valorRecebido: (json['valorRecebido'] as num?)?.toDouble(),
+      metodoPagamento: json['metodoPagamento'] as String?,
     );
   }
 
@@ -245,6 +280,11 @@ class Delivery {
       'dataAgendada': dataAgendada?.toIso8601String(),
       'atualizadoEm': atualizadoEm?.toIso8601String(),
       'isSynced': isSynced,
+      'codigo': codigo,
+      'descricao': descricao,
+      'valorTotal': valorTotal,
+      'valorRecebido': valorRecebido,
+      'metodoPagamento': metodoPagamento,
     };
   }
 }

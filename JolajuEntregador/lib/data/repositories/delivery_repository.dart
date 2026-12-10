@@ -47,6 +47,8 @@ class DeliveryRepository {
     String? galaoReceber,
     required List<String> galaoesVaziosRecolhidos,
     String? observacoes,
+    double? valorRecebido,
+    String? metodoPagamento,
   }) async {
     final collectedCodes = galaoesVaziosRecolhidos
         .map((code) => code.trim())
@@ -80,6 +82,8 @@ class DeliveryRepository {
         atualizadoEm: DateTime.now(),
         isSynced: false,
         clearMotivoNaoRealizacao: true,
+        valorRecebido: valorRecebido,
+        metodoPagamento: metodoPagamento,
       );
       return updatedItem!;
     }).toList();
@@ -173,7 +177,16 @@ class DeliveryRepository {
     final pendingUpdates = localList.where((d) => !d.isSynced).toList();
 
     if (pendingUpdates.isNotEmpty) {
-      await _remoteApi.pushDeliveryUpdates(pendingUpdates);
+      // Só as alterações aceites pelo servidor deixam de estar pendentes.
+      final pushed = await _remoteApi.pushDeliveryUpdates(pendingUpdates);
+      for (final item in pendingUpdates) {
+        if (pushed.contains(item.id)) {
+          await _localStorage.updateDelivery(
+            driverId,
+            item.copyWith(isSynced: true),
+          );
+        }
+      }
     }
 
     final nextCycle = await _localStorage.getSyncCycle(driverId) + 1;
@@ -186,24 +199,32 @@ class DeliveryRepository {
     var newCount = 0;
     final merged = <Delivery>[];
 
+    // O servidor é a referência: o que a gestão mudou (remarcação,
+    // cancelamento, troca de entregador) substitui a cópia local. Só se
+    // mantém o estado local das alterações que ainda não foram enviadas.
+    final stillPending = {
+      for (final item in await _localStorage.getDeliveries(driverId))
+        if (!item.isSynced) item.id,
+    };
     for (final remoteItem in remoteList) {
       final existing = localById[remoteItem.id];
-      if (existing != null) {
-        final keepLocalState =
-            !existing.isSynced || existing.status != DeliveryStatus.pendente;
-        merged.add(
-          (keepLocalState ? existing : remoteItem).copyWith(isSynced: true),
-        );
-      } else {
+      if (existing == null) {
         newCount++;
+        merged.add(remoteItem.copyWith(isSynced: true));
+      } else if (stillPending.contains(existing.id)) {
+        merged.add(existing);
+      } else {
         merged.add(remoteItem.copyWith(isSynced: true));
       }
     }
 
+    // Entregas que deixaram de estar atribuídas a este entregador saem da
+    // lista, exceto alterações locais ainda por enviar.
     final remoteIds = remoteList.map((e) => e.id).toSet();
     for (final localItem in localList) {
-      if (!remoteIds.contains(localItem.id)) {
-        merged.add(localItem.copyWith(isSynced: true));
+      if (!remoteIds.contains(localItem.id) &&
+          stillPending.contains(localItem.id)) {
+        merged.add(localItem);
       }
     }
 

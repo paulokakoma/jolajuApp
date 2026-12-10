@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/models/delivery.dart';
@@ -91,11 +93,30 @@ class DeliveryController extends ChangeNotifier {
       _deliveries = await _repository.loadDeliveries(driverId: driverId);
       _lastSyncAt = await _repository.getLastSyncAt(driverId: driverId);
     } catch (_) {
-      _errorMessage = 'Não foi possível carregar as entregas locais.';
+      _errorMessage = 'Não foi possível carregar as entregas. '
+          'Verifique a ligação e sincronize.';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+    _startAutoSync(driverId);
+  }
+
+  Timer? _autoSync;
+
+  /// Sincroniza sozinho de minuto a minuto: novas entregas, remarcações e
+  /// trocas feitas pela gestão chegam sem o entregador ter de puxar a lista.
+  void _startAutoSync(String driverId) {
+    _autoSync?.cancel();
+    _autoSync = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!_isSyncing) sync(driverId: driverId);
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoSync?.cancel();
+    super.dispose();
   }
 
   Future<void> markAsDelivered({
@@ -104,6 +125,8 @@ class DeliveryController extends ChangeNotifier {
     String? galaoReceber,
     required List<String> galaoesVaziosRecolhidos,
     String? observacoes,
+    double? valorRecebido,
+    String? metodoPagamento,
   }) async {
     _deliveries = await _repository.markAsDelivered(
       driverId: _activeDriverId,
@@ -112,6 +135,8 @@ class DeliveryController extends ChangeNotifier {
       galaoReceber: galaoReceber,
       galaoesVaziosRecolhidos: galaoesVaziosRecolhidos,
       observacoes: observacoes,
+      valorRecebido: valorRecebido,
+      metodoPagamento: metodoPagamento,
     );
     notifyListeners();
   }
@@ -163,6 +188,8 @@ class DeliveryController extends ChangeNotifier {
   }
 
   void clear() {
+    _autoSync?.cancel();
+    _autoSync = null;
     _deliveries = [];
     _lastSyncAt = null;
     _errorMessage = null;

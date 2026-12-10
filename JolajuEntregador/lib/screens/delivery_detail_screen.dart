@@ -60,68 +60,121 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         .where(_selectedEmptyBottleCodes.contains)
         .toList();
 
+    final amountCtrl = TextEditingController(
+      text: delivery.valorTotal > 0
+          ? delivery.valorTotal.toStringAsFixed(0)
+          : '',
+    );
+    var method = 'DINHEIRO';
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirmar Entrega'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Cliente: ${delivery.nomeCliente}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Morada (${delivery.tipoMorada.label}): ${delivery.enderecoFormatado}',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.softAqua,
-                borderRadius: BorderRadius.circular(10),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          scrollable: true,
+          title: const Text('Confirmar Entrega'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (delivery.descricao.isNotEmpty) ...[
+                Text(
+                  delivery.descricao,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                'Cliente: ${delivery.nomeCliente}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Galões registados do cliente: '
-                    '${delivery.codigosGalaoesRegistados.join(', ')}',
+              const SizedBox(height: 6),
+              Text(
+                'Morada (${delivery.tipoMorada.label}): ${delivery.enderecoFormatado}',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.softAqua,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Galões registados do cliente: '
+                      '${delivery.codigosGalaoesRegistados.join(', ')}',
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Garrafão entregue: $galaoReceber'),
+                    const SizedBox(height: 6),
+                    Text(
+                      emptyBottleCodes.isEmpty
+                          ? 'Nenhum galão vazio recolhido'
+                          : 'Galões vazios recolhidos: ${emptyBottleCodes.join(', ')}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Valor recebido (Kz)',
+                  helperText: 'Deixe vazio se o cliente não pagou agora.',
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(
+                  labelText: 'Forma de pagamento',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'DINHEIRO', child: Text('Dinheiro')),
+                  DropdownMenuItem(
+                    value: 'MULTICAIXA',
+                    child: Text('Multicaixa'),
                   ),
-                  const SizedBox(height: 4),
-                  Text('Garrafão entregue: $galaoReceber'),
-                  const SizedBox(height: 6),
-                  Text(
-                    emptyBottleCodes.isEmpty
-                        ? 'Nenhum galão vazio recolhido'
-                        : 'Galões vazios recolhidos: ${emptyBottleCodes.join(', ')}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  DropdownMenuItem(
+                    value: 'TRANSFERENCIA',
+                    child: Text('Transferência'),
                   ),
                 ],
+                onChanged: (value) {
+                  if (value != null) setDialogState(() => method = value);
+                },
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Voltar'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.successGreen,
+                minimumSize: const Size(120, 42),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirmar'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Voltar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.successGreen,
-              minimumSize: const Size(120, 42),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirmar'),
-          ),
-        ],
       ),
     );
 
+    final amount = double.tryParse(
+      amountCtrl.text.trim().replaceAll(' ', '').replaceAll(',', '.'),
+    );
+    amountCtrl.dispose();
     if (confirmed != true || !mounted) return;
 
     await context.read<DeliveryController>().markAsDelivered(
@@ -129,6 +182,8 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       galaoReceber: galaoReceber,
       galaoesVaziosRecolhidos: emptyBottleCodes,
       observacoes: obs.isEmpty ? null : obs,
+      valorRecebido: amount != null && amount > 0 ? amount : null,
+      metodoPagamento: method,
     );
 
     if (!mounted) return;

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/delivery_repository.dart';
 import 'data/services/local_storage_service.dart';
+import 'data/services/http_remote_api_service.dart';
 import 'data/services/remote_api_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
@@ -17,7 +18,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final localStorage = await LocalStorageService.create();
-  final remoteApi = MockRemoteApiService();
+  // API real por omissão. Emulador Android: 10.0.2.2 aponta para o computador.
+  // Telemóvel físico: --dart-define=JOLAJU_API_URL=http://<ip-do-pc>:8080
+  // Dados fictícios (sem servidor): --dart-define=JOLAJU_USE_MOCK=true
+  const useMock = bool.fromEnvironment('JOLAJU_USE_MOCK');
+  const apiUrl = String.fromEnvironment(
+    'JOLAJU_API_URL',
+    defaultValue: 'http://10.0.2.2:8080',
+  );
+  final RemoteApiService remoteApi = useMock
+      ? MockRemoteApiService()
+      : HttpRemoteApiService(baseUrl: apiUrl, storage: localStorage);
   final biometricService = DeviceBiometricService();
   final connectivityService = DeviceConnectivityService();
   final deliveryRepository = DeliveryRepository(
