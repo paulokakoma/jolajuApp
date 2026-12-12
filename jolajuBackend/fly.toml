@@ -3,6 +3,8 @@
 # JOLAJU_DB_PASSWORD, JOLAJU_REDIS_HOST, JOLAJU_REDIS_PORT,
 # JOLAJU_REDIS_PASSWORD, JOLAJU_JWT_SECRET, JOLAJU_ADMIN_PASSWORD.
 
+# Domínio: api.jolaju.shop (fly certs add api.jolaju.shop + registos DNS
+# indicados pelo comando).
 app = "jolaju-api"
 primary_region = "jnb"
 
