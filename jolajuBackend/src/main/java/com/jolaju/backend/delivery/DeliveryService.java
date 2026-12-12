@@ -163,7 +163,8 @@ public class DeliveryService {
 			spec = spec.and((root, query, cb) -> root.get("orderId").in(orderIds));
 		}
 		if (dateFrom != null) {
-			spec = spec.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("createdAt"), dateFrom));
+			Instant from = dateFrom;
+			spec = spec.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("createdAt"), from));
 		}
 		if (dateTo != null) {
 			spec = spec.and((root, query, cb) -> cb.lessThan(root.get("createdAt"), dateTo));
