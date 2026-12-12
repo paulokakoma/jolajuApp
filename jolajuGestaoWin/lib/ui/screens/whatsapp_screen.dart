@@ -9,6 +9,7 @@ import '../../core/utils/phone_normalizer.dart';
 import '../../data/models/whatsapp.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/skeleton.dart';
 
 class WhatsAppScreen extends StatefulWidget {
   const WhatsAppScreen({
@@ -48,15 +49,17 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
   }
 
   Future<void> _loadConversations() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     setState(() => _loading = true);
     final repo = context.read<AppDependencies>().whatsapp;
     final items = await repo.conversations(query: _searchController.text);
     Conversation? selected = _selected;
     if (selected != null) {
       selected = items.cast<Conversation?>().firstWhere(
-            (c) => c?.id == selected!.id,
-            orElse: () => items.isEmpty ? null : items.first,
-          );
+        (c) => c?.id == selected!.id,
+        orElse: () => items.isEmpty ? null : items.first,
+      );
     } else if (items.isNotEmpty) {
       selected = items.first;
     }
@@ -124,7 +127,9 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
               TextField(
                 controller: nameCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: 'Nome do contacto *'),
+                decoration: const InputDecoration(
+                  labelText: 'Nome do contacto *',
+                ),
               ),
               const SizedBox(height: JolajuSpacing.x3),
               TextField(
@@ -180,7 +185,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
     final scheme = theme.colorScheme;
 
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const TableSkeleton(rows: 10, columns: 2);
     }
 
     // Janelas estreitas: lista mais estreita e sem o painel de contexto,
@@ -231,8 +236,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                         ? EmptyState(
                             icon: Icons.chat_outlined,
                             title: 'Sem conversas',
-                            message:
-                                'As conversas sincronizadas ou iniciadas manualmente aparecem aqui.',
+                            message: 'As conversas sincronizadas ou iniciadas manualmente aparecem aqui.',
                             actionLabel: 'Nova conversa',
                             onAction: _createLocalConversation,
                           )
@@ -292,8 +296,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                   ? const EmptyState(
                       icon: Icons.forum_outlined,
                       title: 'Selecione uma conversa',
-                      message:
-                          'Escolha uma conversa à esquerda para ver mensagens e notas internas.',
+                      message: 'Escolha uma conversa à esquerda para ver mensagens e notas internas.',
                     )
                   : Column(
                       children: [
@@ -348,13 +351,14 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                                     itemBuilder: (context, index) {
                                       final m = _messages[index];
                                       final outgoing =
-                                          m.direction == MessageDirection.outgoing;
+                                          m.direction ==
+                                          MessageDirection.outgoing;
                                       return Align(
                                         alignment: m.isInternalNote
                                             ? Alignment.center
                                             : outgoing
-                                                ? Alignment.centerRight
-                                                : Alignment.centerLeft,
+                                            ? Alignment.centerRight
+                                            : Alignment.centerLeft,
                                         child: Container(
                                           margin: const EdgeInsets.only(
                                             bottom: JolajuSpacing.x3,
@@ -369,8 +373,8 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                                             color: m.isInternalNote
                                                 ? tokens.warningContainer
                                                 : outgoing
-                                                    ? scheme.primaryContainer
-                                                    : scheme.surface,
+                                                ? scheme.primaryContainer
+                                                : scheme.surface,
                                             borderRadius: JolajuRadius.allMd,
                                             border: Border.all(
                                               color: tokens.borderSubtle,
@@ -384,16 +388,17 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                                                 Padding(
                                                   padding:
                                                       const EdgeInsets.only(
-                                                    bottom: 4,
-                                                  ),
+                                                        bottom: 4,
+                                                      ),
                                                   child: Text(
                                                     'Nota interna',
                                                     style: theme
-                                                        .textTheme.labelSmall
+                                                        .textTheme
+                                                        .labelSmall
                                                         ?.copyWith(
-                                                      color: tokens
-                                                          .onWarningContainer,
-                                                    ),
+                                                          color: tokens
+                                                              .onWarningContainer,
+                                                        ),
                                                   ),
                                                 ),
                                               Text(m.body),
@@ -450,8 +455,10 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                                   const SizedBox(width: JolajuSpacing.x3),
                                   FilledButton.icon(
                                     onPressed: _sendMessage,
-                                    icon: const Icon(Icons.send_rounded,
-                                        size: 18),
+                                    icon: const Icon(
+                                      Icons.send_rounded,
+                                      size: 18,
+                                    ),
                                     label: Text(
                                       _internalNote ? 'Guardar nota' : 'Enviar',
                                     ),
@@ -496,17 +503,11 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                         },
                       ),
                       const SizedBox(height: JolajuSpacing.x5),
-                      Text(
-                        'Contacto',
-                        style: theme.textTheme.titleSmall,
-                      ),
+                      Text('Contacto', style: theme.textTheme.titleSmall),
                       const SizedBox(height: JolajuSpacing.x2),
                       Text(_selected!.contactName),
                       const SizedBox(height: JolajuSpacing.x1),
-                      Text(
-                        _selected!.phone,
-                        style: theme.textTheme.bodySmall,
-                      ),
+                      Text(_selected!.phone, style: theme.textTheme.bodySmall),
                       const SizedBox(height: JolajuSpacing.x2),
                       Text(
                         'Última atividade: ${Formats.relative(_selected!.lastMessageAt)}',

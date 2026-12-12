@@ -77,22 +77,24 @@ class OutboxEntry {
       status: OutboxStatus.fromCode(map['status'] as String?),
       attempts: (map['attempts'] as int?) ?? 0,
       lastError: map['last_error'] as String?,
-      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+      createdAt:
+          DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
-      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
     );
   }
 
   Map<String, dynamic> get eventEnvelope => {
-        'event_id': eventId,
-        'event_type': eventType,
-        'schema_version': 1,
-        'occurred_at': createdAt.toUtc().toIso8601String(),
-        'aggregate_type': aggregateType,
-        'aggregate_id': aggregateId,
-        'idempotency_key': eventId,
-        'local_sequence': localSequence,
-        ...payload,
-      };
+    'event_id': eventId,
+    'event_type': eventType,
+    'schema_version': 1,
+    'occurred_at': createdAt.toUtc().toIso8601String(),
+    'aggregate_type': aggregateType,
+    'aggregate_id': aggregateId,
+    'idempotency_key': eventId,
+    'local_sequence': localSequence,
+    ...payload,
+  };
 }

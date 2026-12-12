@@ -15,12 +15,20 @@ class OrderRepository {
   final OutboxService outbox;
   final Uuid _uuid = const Uuid();
 
-  Future<List<Order>> list({OrderStatus? status, String? query}) async {
+  Future<List<Order>> list({
+    OrderStatus? status,
+    Set<OrderStatus>? statuses,
+    String? query,
+  }) async {
     final where = <String>[];
     final args = <Object?>[];
     if (status != null) {
       where.add('status = ?');
       args.add(status.code);
+    }
+    if (statuses != null && statuses.isNotEmpty) {
+      where.add('status IN (${List.filled(statuses.length, '?').join(', ')})');
+      args.addAll(statuses.map((s) => s.code));
     }
     final term = query?.trim();
     if (term != null && term.isNotEmpty) {
@@ -33,7 +41,7 @@ class OrderRepository {
       where: where.isEmpty ? null : where.join(' AND '),
       whereArgs: args,
       orderBy: 'created_at DESC',
-      limit: 500,
+      limit: 200,
     );
     return rows.map(Order.fromDbMap).toList();
   }
@@ -88,12 +96,16 @@ class OrderRepository {
     String? courierName,
   }) async {
     if (bottlesFull < 1) {
-      throw const AppException('Indique pelo menos um garrafão cheio.',
-          code: 'INVALID_QUANTITY');
+      throw const AppException(
+        'Indique pelo menos um garrafão cheio.',
+        code: 'INVALID_QUANTITY',
+      );
     }
     if (totalAmount < 0) {
-      throw const AppException('O valor não pode ser negativo.',
-          code: 'INVALID_AMOUNT');
+      throw const AppException(
+        'O valor não pode ser negativo.',
+        code: 'INVALID_AMOUNT',
+      );
     }
     final now = DateTime.now().toUtc();
     final orderId = _uuid.v4();

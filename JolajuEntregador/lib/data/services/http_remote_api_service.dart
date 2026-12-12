@@ -245,7 +245,11 @@ class HttpRemoteApiService implements RemoteApiService {
       codigo: d['code']?.toString() ?? '',
       nomeCliente: client['name']?.toString() ?? 'Cliente',
       telefone: client['phone']?.toString() ?? '',
-      tipoMorada: apartment ? TipoMorada.predio : TipoMorada.moradiaSimplex,
+      tipoMorada: apartment
+          ? TipoMorada.predio
+          : residence == 'DUPLEX'
+          ? TipoMorada.duplex
+          : TipoMorada.moradiaSimplex,
       quadra: client['block']?.toString() ?? '-',
       predio: apartment ? client['building']?.toString() : null,
       apartamento: apartment ? client['apartment']?.toString() : null,

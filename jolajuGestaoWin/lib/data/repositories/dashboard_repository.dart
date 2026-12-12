@@ -92,6 +92,9 @@ class DashboardData {
     required this.dueNext7Days,
     required this.dueNext30Days,
     required this.recentMovements,
+    this.monthIncome = 0,
+    this.monthExpense = 0,
+    this.monthPayablesOpen = 0,
   });
 
   /// Entregas de hoje e entregas em aberto de dias anteriores, por hora.
@@ -123,6 +126,16 @@ class DashboardData {
   final double dueNext7Days;
   final double dueNext30Days;
   final List<FinanceMovement> recentMovements;
+
+  /// Entradas e gastos registados no mês corrente.
+  final double monthIncome;
+  final double monthExpense;
+
+  /// Contas a pagar com vencimento neste mês ainda por pagar.
+  final double monthPayablesOpen;
+
+  /// O que resta no mês: entradas menos gastos menos contas a pagar do mês.
+  double get monthAvailable => monthIncome - monthExpense - monthPayablesOpen;
 }
 
 class DashboardRepository {
@@ -173,6 +186,21 @@ class DashboardRepository {
     final payablesFuture = finance.payables(onlyOpen: true);
     final warehouseFuture = bottles.totalsFor(HolderType.armazem);
     final movementsFuture = finance.movements(limit: 6);
+    final luandaToday = Formats.toLuanda(clock);
+    final monthStart = _toUtc(
+      DateTime.utc(luandaToday.year, luandaToday.month),
+    );
+    final monthEnd = _toUtc(
+      DateTime.utc(luandaToday.year, luandaToday.month + 1),
+    );
+    final monthFlowFuture = db.rawQuery(
+      "SELECT COALESCE(SUM(CASE WHEN movement_type = 'ENTRADA' THEN amount "
+      'ELSE 0 END), 0) AS income, '
+      "COALESCE(SUM(CASE WHEN movement_type = 'SAIDA' THEN amount "
+      'ELSE 0 END), 0) AS expense '
+      'FROM finance_movements WHERE occurred_at >= ? AND occurred_at < ?',
+      [monthStart.toIso8601String(), monthEnd.toIso8601String()],
+    );
 
     final deliveries = (await deliveriesFuture)
         .map(Delivery.fromDbMap)
@@ -248,6 +276,16 @@ class DashboardRepository {
       dueNext7Days: dueWithin(7),
       dueNext30Days: dueWithin(30),
       recentMovements: await movementsFuture,
+      monthIncome:
+          ((await monthFlowFuture).first['income'] as num?)?.toDouble() ?? 0,
+      monthExpense:
+          ((await monthFlowFuture).first['expense'] as num?)?.toDouble() ?? 0,
+      monthPayablesOpen: payables
+          .where((p) {
+            final due = p.dueDate.toUtc();
+            return !due.isBefore(monthStart) && due.isBefore(monthEnd);
+          })
+          .fold(0.0, (sum, p) => sum + p.outstanding),
     );
   }
 
@@ -374,5 +412,40 @@ class DashboardRepository {
     final lastDay = DateTime.utc(monthStart.year, monthStart.month + 1, 0).day;
     final day = today.day > lastDay ? lastDay : today.day;
     return DateTime.utc(monthStart.year, monthStart.month, day).add(elapsed);
+  }
+}
+
+/// Contagens da barra lateral: encomendas por confirmar e entregas de hoje
+/// por efetuar.
+class NavCounts {
+  const NavCounts({this.ordersToConfirm = 0, this.deliveriesOpen = 0});
+
+  final int ordersToConfirm;
+  final int deliveriesOpen;
+}
+
+extension DashboardNavCounts on DashboardRepository {
+  Future<NavCounts> navCounts({DateTime? now}) async {
+    final clock = (now ?? DateTime.now()).toUtc();
+    final luanda = Formats.toLuanda(clock);
+    final dayEnd = DateTime.utc(
+      luanda.year,
+      luanda.month,
+      luanda.day + 1,
+    ).subtract(const Duration(hours: 1));
+    final db = database.db;
+    final orders = await db.rawQuery(
+      "SELECT COUNT(*) AS total FROM orders WHERE status = 'NOVA'",
+    );
+    final deliveries = await db.rawQuery(
+      'SELECT COUNT(*) AS total FROM deliveries '
+      "WHERE status IN ('AGENDADA', 'EM_ROTA', 'REMARCADA') "
+      'AND scheduled_at < ?',
+      [dayEnd.toIso8601String()],
+    );
+    return NavCounts(
+      ordersToConfirm: (orders.first['total'] as num?)?.toInt() ?? 0,
+      deliveriesOpen: (deliveries.first['total'] as num?)?.toInt() ?? 0,
+    );
   }
 }

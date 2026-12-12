@@ -38,9 +38,8 @@ class ManagedUser {
 
   bool get isCourier => roles.contains(UserRole.courier.code);
 
-  String get rolesLabel => roles
-      .map((code) => UserRole.fromCode(code)?.label ?? code)
-      .join(', ');
+  String get rolesLabel =>
+      roles.map((code) => UserRole.fromCode(code)?.label ?? code).join(', ');
 
   factory ManagedUser.fromApiJson(Map<String, dynamic> json) {
     return ManagedUser(
@@ -49,7 +48,8 @@ class ManagedUser {
       fullName: json['fullName']?.toString() ?? '',
       email: json['email']?.toString(),
       roles: {
-        for (final role in (json['roles'] as List? ?? const [])) role.toString(),
+        for (final role in (json['roles'] as List? ?? const []))
+          role.toString(),
       },
       active: (json['status']?.toString() ?? 'ACTIVE') == 'ACTIVE',
     );

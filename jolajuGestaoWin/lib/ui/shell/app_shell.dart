@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,9 +9,11 @@ import '../../app/app_dependencies.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../../data/repositories/dashboard_repository.dart';
 import '../../data/sync/sync_service.dart';
 import '../screens/bottles_screen.dart';
 import '../screens/clients_screen.dart';
+import '../screens/couriers_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/deliveries_screen.dart';
 import '../screens/finance_screen.dart';
@@ -17,7 +21,6 @@ import '../screens/orders_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/reports_screen.dart';
 import '../screens/sync_screen.dart';
-import '../screens/users_screen.dart';
 import '../screens/whatsapp_screen.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/notification_bell.dart';
@@ -28,6 +31,7 @@ enum GestaoSection {
   clients('Clientes', Icons.groups_outlined, Icons.groups),
   orders('Encomendas', Icons.receipt_long_outlined, Icons.receipt_long),
   deliveries('Entregas', Icons.local_shipping_outlined, Icons.local_shipping),
+  couriers('Entregadores', Icons.badge_outlined, Icons.badge),
   bottles('Garrafões', Icons.water_drop_outlined, Icons.water_drop),
   finance(
     'Financeiro',
@@ -36,7 +40,6 @@ enum GestaoSection {
   ),
   reports('Relatórios', Icons.insert_chart_outlined, Icons.insert_chart),
   whatsapp('WhatsApp', Icons.chat_outlined, Icons.chat),
-  users('Utilizadores', Icons.badge_outlined, Icons.badge),
   sync('Sincronização', Icons.sync_outlined, Icons.sync),
   settings('Configurações', Icons.settings_outlined, Icons.settings);
 
@@ -64,13 +67,66 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   GestaoSection _current = GestaoSection.dashboard;
+
+  /// Muda quando os dados mudam: recarrega o sino e as contagens.
   int _refreshRevision = 0;
+
+  /// Muda só ao navegar e depois de sincronizar: recria o ecrã atual.
+  int _screenRevision = 0;
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
   String _globalQuery = '';
+  Future<NavCounts>? _navCounts;
+  Object? _navCountsKey;
+
+  /// Recarrega as contagens da barra lateral quando os dados mudam.
+  Future<NavCounts> _countsFor(SyncController sync) {
+    final key = (_refreshRevision, sync.lastSyncedAt, sync.pendingCount);
+    if (_navCounts == null || key != _navCountsKey) {
+      _navCountsKey = key;
+      _navCounts = context.read<AppDependencies>().dashboard.navCounts();
+    }
+    return _navCounts!;
+  }
+
+  Timer? _reconnectTimer;
+  bool _reconnecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Com sessão offline, verifica o servidor a cada minuto e, quando volta,
+    // passa a sessão a online e sincroniza sem pedir nada à pessoa.
+    _reconnectTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _tryReconnect(),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryReconnect());
+  }
+
+  Future<void> _tryReconnect() async {
+    if (!mounted || _reconnecting) return;
+    final auth = context.read<AuthController>();
+    final api = context.read<AppDependencies>().api;
+    final session = auth.session;
+    // Só age sem sessão válida no servidor (offline ou token recusado).
+    if (session == null || (!session.offline && api.hasSession)) return;
+    _reconnecting = true;
+    try {
+      final sync = context.read<SyncController>();
+      if (!await sync.testConnection() || !mounted) return;
+      if (!await auth.tryGoOnline() || !mounted) return;
+      await sync.syncNow();
+      if (!mounted) return;
+      _triggerRefresh();
+    } finally {
+      _reconnecting = false;
+    }
+  }
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -82,12 +138,21 @@ class _AppShellState extends State<AppShell> {
     setState(() {
       _current = next;
       _refreshRevision++;
+      _screenRevision++;
     });
   }
 
+  /// Um ecrã alterou dados: atualiza o sino e as contagens. O próprio ecrã
+  /// já recarrega, por isso não é recriado (evita usar um ecrã destruído).
+  void _onDataChanged() {
+    setState(() => _refreshRevision++);
+  }
+
+  /// Dados vindos de fora (sincronização): recria também o ecrã atual.
   void _triggerRefresh() {
     setState(() {
       _refreshRevision++;
+      _screenRevision++;
     });
   }
 
@@ -100,8 +165,10 @@ class _AppShellState extends State<AppShell> {
   Future<void> _confirmLogout() async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Terminar sessão',
-      message: 'Os registos guardados localmente mantêm-se neste dispositivo. Pretende sair da sua conta?',
+      title: 'Terminar sessão?',
+      message:
+          'Os registos guardados localmente mantêm-se neste dispositivo e são '
+          'sincronizados quando voltar a entrar.',
       confirmLabel: 'Terminar sessão',
     );
     if (!confirmed || !mounted) return;
@@ -121,9 +188,9 @@ class _AppShellState extends State<AppShell> {
     // ao conteúdo; a preferência do utilizador volta a aplicar-se ao alargar.
     final narrow =
         MediaQuery.sizeOf(context).width < JolajuSizes.sidebarAutoCollapse;
-    final collapsed = sidebar.collapsed || narrow;
+    final sidebarCollapsed = sidebar.collapsed || narrow;
 
-    final sidebarWidth = collapsed
+    final sidebarWidth = sidebarCollapsed
         ? JolajuSizes.sidebarCollapsed
         : JolajuSizes.sidebarExpanded;
 
@@ -164,146 +231,174 @@ class _AppShellState extends State<AppShell> {
                   color: theme.colorScheme.surface,
                   border: Border(right: BorderSide(color: tokens.borderSubtle)),
                 ),
-                child: Column(
-                  children: [
-                    // Cabeçalho da sidebar
-                    Container(
-                      height: JolajuSizes.topbar,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: collapsed
-                            ? JolajuSpacing.x2
-                            : JolajuSpacing.x4,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: tokens.borderSubtle),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: collapsed
-                            ? MainAxisAlignment.center
-                            : MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (!collapsed)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: JolajuSpacing.x2,
-                                vertical: JolajuSpacing.x1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: JolajuRadius.allSm,
-                              ),
-                              child: Image.asset(
-                                'assets/images/logo.png',
-                                width: 120,
-                                height: 38,
-                                fit: BoxFit.contain,
-                                semanticLabel: 'Jolaju',
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: narrow
-                                ? 'Alargue a janela para expandir a barra lateral'
-                                : collapsed
-                                ? 'Expandir barra lateral'
-                                : 'Recolher barra lateral',
-                            onPressed: narrow ? null : sidebar.toggle,
-                            icon: Icon(
-                              collapsed
-                                  ? Icons.menu_open_rounded
-                                  : Icons.chevron_left_rounded,
+                // Durante a animação a largura real fica atrás do estado
+                // pedido; o conteúdo expandido só aparece quando cabe.
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final collapsed =
+                        sidebarCollapsed ||
+                        box.maxWidth < JolajuSizes.sidebarExpanded - 1;
+                    return Column(
+                      children: [
+                        // Cabeçalho da sidebar
+                        Container(
+                          height: JolajuSizes.topbar,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: collapsed
+                                ? JolajuSpacing.x2
+                                : JolajuSpacing.x4,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: tokens.borderSubtle),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    // Navegação principal
-                    Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: JolajuSpacing.x2,
-                          vertical: JolajuSpacing.x3,
-                        ),
-                        children: [
-                          for (final section in GestaoSection.values)
-                            _SidebarNavItem(
-                              section: section,
-                              selected: _current == section,
-                              collapsed: collapsed,
-                              badgeCount: section == GestaoSection.sync
-                                  ? badgeCount
-                                  : 0,
-                              onTap: () => _navigate(section),
-                            ),
-                        ],
-                      ),
-                    ),
-                    // Rodapé de perfil
-                    Divider(height: 1, color: tokens.borderSubtle),
-                    Padding(
-                      padding: const EdgeInsets.all(JolajuSpacing.x3),
-                      child: collapsed
-                          ? Tooltip(
-                              message:
-                                  '${auth.displayName} (${auth.roleLabel}) — Terminar sessão',
-                              child: IconButton(
-                                onPressed: _confirmLogout,
-                                icon: const Icon(Icons.logout_rounded),
+                          child: Row(
+                            mainAxisAlignment: collapsed
+                                ? MainAxisAlignment.center
+                                : MainAxisAlignment.spaceBetween,
+                            children: [
+                              if (!collapsed)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: JolajuSpacing.x2,
+                                    vertical: JolajuSpacing.x1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: JolajuRadius.allSm,
+                                  ),
+                                  child: Image.asset(
+                                    'assets/images/logo.png',
+                                    width: 120,
+                                    height: 38,
+                                    fit: BoxFit.contain,
+                                    semanticLabel: 'Jolaju',
+                                  ),
+                                ),
+                              IconButton(
+                                tooltip: narrow
+                                    ? 'Alargue a janela para expandir a barra lateral'
+                                    : collapsed
+                                    ? 'Expandir barra lateral'
+                                    : 'Recolher barra lateral',
+                                onPressed: narrow ? null : sidebar.toggle,
+                                icon: Icon(
+                                  collapsed
+                                      ? Icons.menu_open_rounded
+                                      : Icons.chevron_left_rounded,
+                                ),
                               ),
-                            )
-                          : Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 18,
-                                  backgroundColor:
-                                      theme.colorScheme.primaryContainer,
-                                  child: Text(
-                                    Formats.initials(auth.displayName),
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          color: theme
-                                              .colorScheme
-                                              .onPrimaryContainer,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                            ],
+                          ),
+                        ),
+                        // Navegação principal
+                        Expanded(
+                          child: ListView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: JolajuSpacing.x2,
+                              vertical: JolajuSpacing.x3,
+                            ),
+                            children: [
+                              for (final section in GestaoSection.values) ...[
+                                if (section == GestaoSection.sync)
+                                  _SidebarGroup(
+                                    label: 'Administração',
+                                    collapsed: collapsed,
                                   ),
-                                ),
-                                const SizedBox(width: JolajuSpacing.x3),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        auth.displayName,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelLarge
-                                            ?.copyWith(
-                                              color: tokens.textStrong,
-                                            ),
-                                      ),
-                                      Text(
-                                        auth.roleLabel,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(color: tokens.textMuted),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Terminar sessão',
-                                  onPressed: _confirmLogout,
-                                  icon: const Icon(
-                                    Icons.logout_rounded,
-                                    size: 20,
-                                  ),
+                                FutureBuilder<NavCounts>(
+                                  future: _countsFor(sync),
+                                  builder: (context, counts) {
+                                    final c = counts.data;
+                                    return _SidebarNavItem(
+                                      section: section,
+                                      selected: _current == section,
+                                      collapsed: collapsed,
+                                      badgeCount: switch (section) {
+                                        GestaoSection.sync => badgeCount,
+                                        GestaoSection.orders =>
+                                          c?.ordersToConfirm ?? 0,
+                                        GestaoSection.deliveries =>
+                                          c?.deliveriesOpen ?? 0,
+                                        _ => 0,
+                                      },
+                                      onTap: () => _navigate(section),
+                                    );
+                                  },
                                 ),
                               ],
-                            ),
-                    ),
-                  ],
+                            ],
+                          ),
+                        ),
+                        // Rodapé de perfil
+                        Divider(height: 1, color: tokens.borderSubtle),
+                        Padding(
+                          padding: const EdgeInsets.all(JolajuSpacing.x3),
+                          child: collapsed
+                              ? Tooltip(
+                                  message:
+                                      '${auth.displayName} (${auth.roleLabel}) — Terminar sessão',
+                                  child: IconButton(
+                                    onPressed: _confirmLogout,
+                                    icon: const Icon(Icons.logout_rounded),
+                                  ),
+                                )
+                              : Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 18,
+                                      backgroundColor:
+                                          theme.colorScheme.primaryContainer,
+                                      child: Text(
+                                        Formats.initials(auth.displayName),
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              color: theme
+                                                  .colorScheme
+                                                  .onPrimaryContainer,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: JolajuSpacing.x3),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            auth.displayName,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelLarge
+                                                ?.copyWith(
+                                                  color: tokens.textStrong,
+                                                ),
+                                          ),
+                                          Text(
+                                            auth.roleLabel,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: tokens.textMuted,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Terminar sessão',
+                                      onPressed: _confirmLogout,
+                                      icon: const Icon(
+                                        Icons.logout_rounded,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
               // Área principal
@@ -349,13 +444,14 @@ class _AppShellState extends State<AppShell> {
                                     });
                                   },
                                   decoration: InputDecoration(
-                                    hintText: 'Pesquisar... (Ctrl+F)',
+                                    hintText:
+                                        'Pesquisar em ${_current.label.toLowerCase()}',
                                     prefixIcon: const Icon(
                                       Icons.search_rounded,
                                       size: 18,
                                     ),
                                     suffixIcon: _globalQuery.isEmpty
-                                        ? null
+                                        ? const _Kbd('Ctrl F')
                                         : IconButton(
                                             tooltip: 'Limpar pesquisa',
                                             onPressed: () {
@@ -373,70 +469,21 @@ class _AppShellState extends State<AppShell> {
                             ),
                           ],
                           const Spacer(),
-                          if (auth.session?.offline == true) ...[
-                            Tooltip(
-                              message:
-                                  auth.notice ??
-                                  'Termine a sessão e volte a entrar com '
-                                      'internet para sincronizar.',
-                              child: Container(
-                                height: 36,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: JolajuSpacing.x3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tokens.neutralContainer,
-                                  borderRadius: JolajuRadius.allPill,
-                                  border: Border.all(
-                                    color: tokens.textBody.withValues(
-                                      alpha: 0.25,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.cloud_off_outlined,
-                                      size: 16,
-                                      color: tokens.textBody,
-                                    ),
-                                    const SizedBox(width: JolajuSpacing.x2),
-                                    Text(
-                                      'Sessão offline',
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(color: tokens.textBody),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: JolajuSpacing.x3),
-                          ],
                           SyncStatusPill(
                             onOpenSync: () => _navigate(GestaoSection.sync),
                           ),
                           const SizedBox(width: JolajuSpacing.x3),
-                          Tooltip(
-                            message: switch (themeMode.mode) {
-                              ThemeMode.light => 'Tema: Claro (mudar)',
-                              ThemeMode.dark => 'Tema: Escuro (mudar)',
-                              ThemeMode.system => 'Tema: Sistema (mudar)',
-                            },
-                            child: IconButton(
-                              onPressed: themeMode.cycle,
-                              icon: Icon(switch (themeMode.mode) {
-                                ThemeMode.light => Icons.light_mode_outlined,
-                                ThemeMode.dark => Icons.dark_mode_outlined,
-                                ThemeMode.system =>
-                                  Icons.brightness_auto_outlined,
-                              }),
-                            ),
-                          ),
-                          const SizedBox(width: JolajuSpacing.x1),
                           NotificationBell(
                             refreshKey: _refreshRevision,
                             onNavigate: _navigate,
+                          ),
+                          const SizedBox(width: JolajuSpacing.x2),
+                          _ProfileMenu(
+                            name: auth.displayName,
+                            role: auth.roleLabel,
+                            themeMode: themeMode.mode,
+                            onThemeMode: themeMode.setMode,
+                            onLogout: _confirmLogout,
                           ),
                         ],
                       ),
@@ -450,7 +497,7 @@ class _AppShellState extends State<AppShell> {
                             maxWidth: JolajuSizes.contentMax,
                           ),
                           child: KeyedSubtree(
-                            key: ValueKey('${_current.name}-$_refreshRevision'),
+                            key: ValueKey('${_current.name}-$_screenRevision'),
                             child: _buildCurrentScreen(),
                           ),
                         ),
@@ -470,30 +517,30 @@ class _AppShellState extends State<AppShell> {
     return switch (_current) {
       GestaoSection.dashboard => DashboardScreen(
         onNavigate: _navigate,
-        onDataChanged: _triggerRefresh,
+        onDataChanged: _onDataChanged,
       ),
       GestaoSection.clients => ClientsScreen(
         initialQuery: _globalQuery,
-        onDataChanged: _triggerRefresh,
+        onDataChanged: _onDataChanged,
       ),
       GestaoSection.orders => OrdersScreen(
         initialQuery: _globalQuery,
-        onDataChanged: _triggerRefresh,
+        onDataChanged: _onDataChanged,
       ),
       GestaoSection.deliveries => DeliveriesScreen(
         initialQuery: _globalQuery,
-        onDataChanged: _triggerRefresh,
+        onDataChanged: _onDataChanged,
       ),
-      GestaoSection.users => UsersScreen(onDataChanged: _triggerRefresh),
       GestaoSection.reports => const ReportsScreen(),
-      GestaoSection.bottles => BottlesScreen(onDataChanged: _triggerRefresh),
-      GestaoSection.finance => FinanceScreen(onDataChanged: _triggerRefresh),
+      GestaoSection.couriers => CouriersScreen(onDataChanged: _onDataChanged),
+      GestaoSection.bottles => BottlesScreen(onDataChanged: _onDataChanged),
+      GestaoSection.finance => FinanceScreen(onDataChanged: _onDataChanged),
       GestaoSection.whatsapp => WhatsAppScreen(
         initialQuery: _globalQuery,
-        onDataChanged: _triggerRefresh,
+        onDataChanged: _onDataChanged,
       ),
-      GestaoSection.sync => SyncScreen(onDataChanged: _triggerRefresh),
-      GestaoSection.settings => SettingsScreen(onDataChanged: _triggerRefresh),
+      GestaoSection.sync => SyncScreen(onDataChanged: _onDataChanged),
+      GestaoSection.settings => SettingsScreen(onDataChanged: _onDataChanged),
     };
   }
 }
@@ -587,6 +634,174 @@ class _SidebarNavItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: JolajuSpacing.x1),
       child: wrapped,
+    );
+  }
+}
+
+/// Título de grupo da barra lateral ("Administração").
+class _SidebarGroup extends StatelessWidget {
+  const _SidebarGroup({required this.label, required this.collapsed});
+
+  final String label;
+  final bool collapsed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = JolajuTokens.of(context);
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: JolajuSpacing.x3,
+          vertical: JolajuSpacing.x3,
+        ),
+        child: Divider(height: 1, color: tokens.borderSubtle),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        JolajuSpacing.x3,
+        JolajuSpacing.x5,
+        JolajuSpacing.x3,
+        JolajuSpacing.x2,
+      ),
+      child: Text(
+        label.toUpperCase(),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: tokens.textMuted, letterSpacing: 0.4),
+      ),
+    );
+  }
+}
+
+/// Indicação de atalho de teclado dentro de um campo.
+class _Kbd extends StatelessWidget {
+  const _Kbd(this.keys);
+
+  final String keys;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = JolajuTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: JolajuSpacing.x2),
+      child: Center(
+        widthFactor: 1,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: tokens.surfaceSunken,
+            borderRadius: JolajuRadius.allXs,
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Text(
+            keys,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: tokens.textMuted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Avatar da topbar: nome, papel, tema e terminar sessão.
+class _ProfileMenu extends StatelessWidget {
+  const _ProfileMenu({
+    required this.name,
+    required this.role,
+    required this.themeMode,
+    required this.onThemeMode,
+    required this.onLogout,
+  });
+
+  final String name;
+  final String role;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeMode;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+
+    PopupMenuItem<VoidCallback> themeItem(
+      ThemeMode mode,
+      String label,
+      IconData icon,
+    ) => PopupMenuItem(
+      value: () => onThemeMode(mode),
+      child: Row(
+        children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: JolajuSpacing.x3),
+          Expanded(child: Text(label)),
+          if (themeMode == mode)
+            Icon(
+              Icons.check_rounded,
+              size: 18,
+              color: theme.colorScheme.primary,
+            ),
+        ],
+      ),
+    );
+
+    return PopupMenuButton<VoidCallback>(
+      tooltip: '$name · $role',
+      position: PopupMenuPosition.under,
+      onSelected: (action) => action(),
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          enabled: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: tokens.textStrong,
+                ),
+              ),
+              Text(
+                role,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        themeItem(ThemeMode.light, 'Tema claro', Icons.light_mode_outlined),
+        themeItem(ThemeMode.dark, 'Tema escuro', Icons.dark_mode_outlined),
+        themeItem(
+          ThemeMode.system,
+          'Tema do sistema',
+          Icons.brightness_auto_outlined,
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: onLogout,
+          child: const Row(
+            children: [
+              Icon(Icons.logout_rounded, size: 20),
+              SizedBox(width: JolajuSpacing.x3),
+              Text('Terminar sessão'),
+            ],
+          ),
+        ),
+      ],
+      child: CircleAvatar(
+        radius: 18,
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Text(
+          Formats.initials(name),
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -103,7 +103,7 @@ void main() {
       );
       expect(auth.session?.offline, isTrue);
       expect(api.accessToken, isEmpty);
-      expect(auth.notice, contains('Sessão offline iniciada'));
+      expect(auth.notice, isNull);
 
       final restoredApi = ApiClient(
         baseUrl: 'http://127.0.0.1:1',
@@ -172,7 +172,7 @@ void main() {
       isFalse,
     );
     expect(auth.session, isNull);
-    expect(auth.error, 'Credenciais inválidas.');
+    expect(auth.error, AuthController.wrongCredentials);
   });
 
   test('upgrades a version 2 user table without losing profiles', () async {

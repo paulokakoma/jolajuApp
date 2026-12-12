@@ -18,20 +18,42 @@ class Formats {
 
   static DateTime nowLuanda() => toLuanda(DateTime.now());
 
-  /// `1 250 000,00 Kz`
+  static final NumberFormat _integer = NumberFormat('#,##0', 'pt_PT');
+
+  /// Espaço fino (U+202F) nos milhares, como pede o design system.
+  static String _thin(String value) =>
+      value.replaceAll('\u00A0', '\u202F').replaceAll(' ', '\u202F');
+
+  /// `1 250 000,00 AOA`. Os negativos levam o `−` tipográfico.
   static String money(num value, {bool withSymbol = true}) {
-    final formatted = _money.format(value);
-    return withSymbol ? '$formatted Kz' : formatted;
+    final formatted = _thin(_money.format(value.abs()));
+    final sign = value < 0 ? '−' : '';
+    return withSymbol ? '$sign$formatted AOA' : '$sign$formatted';
   }
 
-  /// Versão compacta para KPIs: `1,25 M Kz`.
+  /// `+12 500,00` / `−12 500,00`, sem unidade (para colunas "Valor (AOA)").
+  static String signedMoney(num value) =>
+      '${value < 0 ? '−' : '+'}${money(value.abs(), withSymbol: false)}';
+
+  /// `1 284`, com espaço fino nos milhares.
+  static String integer(num value) {
+    final formatted = _thin(_integer.format(value.abs()));
+    return value < 0 ? '−$formatted' : formatted;
+  }
+
+  /// Percentagem com uma casa decimal e vírgula: `12,4%`.
+  static String percent(double value, {int decimals = 1}) =>
+      '${value.toStringAsFixed(decimals).replaceAll('.', ',')}%';
+
+  /// Versão compacta para KPIs: `1,25 M AOA`.
   static String compactMoney(num value) {
     final abs = value.abs();
+    final sign = value < 0 ? '−' : '';
     if (abs >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(2)} M Kz';
+      return '$sign${(abs / 1000000).toStringAsFixed(2).replaceAll('.', ',')} M AOA';
     }
     if (abs >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)} mil Kz';
+      return '$sign${(abs / 1000).toStringAsFixed(1).replaceAll('.', ',')} mil AOA';
     }
     return money(value);
   }
@@ -87,16 +109,20 @@ class Formats {
     if (cleaned.isEmpty) return '—';
     final words = cleaned.replaceAll('_', ' ').toLowerCase().split(' ');
     return words
-        .map((word) => word.isEmpty
-            ? word
-            : '${word[0].toUpperCase()}${word.substring(1)}')
+        .map(
+          (word) => word.isEmpty
+              ? word
+              : '${word[0].toUpperCase()}${word.substring(1)}',
+        )
         .join(' ');
   }
 
   static double parseAmount(String raw) {
     final cleaned = raw
-        .replaceAll(' ', '')
+        .replaceAll(RegExp(r'[\s\u00A0\u202F]'), '')
+        .replaceAll('AOA', '')
         .replaceAll('Kz', '')
+        .replaceAll('−', '-')
         .replaceAll('.', '')
         .replaceAll(',', '.');
     return double.tryParse(cleaned) ?? 0;

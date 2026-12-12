@@ -2,7 +2,8 @@ spring:
   application:
     name: jolaju-api
   datasource:
-    url: ${JOLAJU_DB_URL:jdbc:postgresql://localhost:5432/jolaju}
+    # JOLAJU_DB_URL completo (Fly, local) ou em partes (Render).
+    url: ${JOLAJU_DB_URL:jdbc:postgresql://${JOLAJU_DB_HOST:localhost}:${JOLAJU_DB_PORT:5432}/${JOLAJU_DB_NAME:jolaju}}
     username: ${JOLAJU_DB_USERNAME:jolaju}
     password: ${JOLAJU_DB_PASSWORD:jolaju}
     hikari:
@@ -38,7 +39,7 @@ spring:
     timeout-per-shutdown-phase: 20s
 
 server:
-  port: ${JOLAJU_API_PORT:8080}
+  port: ${JOLAJU_API_PORT:${PORT:8080}}
   shutdown: graceful
   forward-headers-strategy: framework
 

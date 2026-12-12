@@ -1,0 +1,37 @@
+# API Jolaju na Fly.io.
+# Segredos (fly secrets set): JOLAJU_DB_URL, JOLAJU_DB_USERNAME,
+# JOLAJU_DB_PASSWORD, JOLAJU_REDIS_HOST, JOLAJU_REDIS_PORT,
+# JOLAJU_REDIS_PASSWORD, JOLAJU_JWT_SECRET, JOLAJU_ADMIN_PASSWORD.
+
+app = "jolaju-api"
+primary_region = "jnb"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  TZ = "UTC"
+  JOLAJU_ADMIN_USERNAME = "admin"
+  JOLAJU_ADMIN_NAME = "Administrador"
+  JOLAJU_CORS_ORIGINS = "*"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Desliga sem pedidos e liga no pedido seguinte (gasta menos).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "90s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/actuator/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

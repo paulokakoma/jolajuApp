@@ -58,13 +58,14 @@ class SyncService {
   static const int _maxPullPages = 50;
 
   static const String _cursorKey = 'sync.cursor';
-  static const String _lastSyncKey = 'sync.last_at';
+  static const String lastSyncKey = 'sync.last_at';
 
   Future<SyncOutcome> sync() async {
     if (!api.hasSession) {
       return const SyncOutcome(
-        message: 'Inicie sessão para sincronizar com o servidor. '
-            'Os registos continuam guardados neste computador.',
+        message:
+            'A aguardar o servidor. Os registos ficam guardados neste '
+            'computador e são enviados quando houver ligação.',
         unavailable: true,
         needsLogin: true,
       );
@@ -86,7 +87,9 @@ class SyncService {
           pending.map((entry) => entry.payload).toList(),
         );
         pushed = pending.length;
-        final byId = {for (final result in response.results) result.eventId: result};
+        final byId = {
+          for (final result in response.results) result.eventId: result,
+        };
         for (final entry in pending) {
           final result = byId[entry.eventId];
           if (result == null) {
@@ -161,7 +164,7 @@ class SyncService {
         }
         await _refreshReferenceData(notes);
         await outbox.setState(
-          _lastSyncKey,
+          lastSyncKey,
           DateTime.now().toUtc().toIso8601String(),
         );
       } on ApiException catch (exception) {

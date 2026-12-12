@@ -9,16 +9,23 @@ import '../../app/app_dependencies.dart';
 import '../../core/api/api_error.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../../data/repositories/reports_repository.dart';
+import 'detail_parts.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
 import '../widgets/sync_actions.dart';
-import '../widgets/table_scroll.dart';
+import '../widgets/skeleton.dart';
 
 enum _Report {
   deliveries('deliveries', 'Entregas', Icons.local_shipping_outlined, true),
-  financial('financial', 'Financeiro', Icons.account_balance_wallet_outlined, true),
+  financial(
+    'financial',
+    'Financeiro',
+    Icons.account_balance_wallet_outlined,
+    true,
+  ),
   payables('payables', 'Contas a pagar', Icons.event_note_outlined, true),
-  clients('clients', 'Clientes', Icons.groups_outlined, false),
+  clients('clients', 'Clientes', Icons.groups_outlined, true),
   bottles('bottles', 'Garrafões', Icons.water_drop_outlined, false);
 
   const _Report(this.key, this.label, this.icon, this.usesPeriod);
@@ -26,6 +33,14 @@ enum _Report {
   final String label;
   final IconData icon;
   final bool usesPeriod;
+
+  ReportKind get kind => switch (this) {
+    deliveries => ReportKind.deliveries,
+    financial => ReportKind.financial,
+    payables => ReportKind.payables,
+    clients => ReportKind.clients,
+    bottles => ReportKind.bottles,
+  };
 }
 
 enum _Range {
@@ -39,8 +54,9 @@ enum _Range {
   final String label;
 }
 
-/// Relatórios calculados no servidor, com pré-visualização e exportação
-/// CSV/PDF para a pasta Transferências. Cada exportação fica auditada.
+/// Relatórios calculados na base local (funcionam sem servidor): resumo com
+/// comparação ao período anterior, agrupamentos e a lista de registos. A
+/// exportação CSV/PDF é feita pelo servidor, quando há ligação.
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
 
@@ -55,7 +71,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     start: DateTime.now().subtract(const Duration(days: 30)),
     end: DateTime.now(),
   );
-  Future<Map<String, dynamic>>? _future;
+  Future<LocalReport>? _future;
   bool _exporting = false;
 
   @override
@@ -67,27 +83,37 @@ class _ReportsScreenState extends State<ReportsScreen> {
   DateTimeRange get _period {
     final now = DateTime.now();
     return switch (_range) {
-      _Range.thisMonth => DateTimeRange(start: DateTime(now.year, now.month), end: now),
+      _Range.thisMonth => DateTimeRange(
+        start: DateTime(now.year, now.month),
+        end: now,
+      ),
       _Range.lastMonth => DateTimeRange(
-          start: DateTime(now.year, now.month - 1),
-          end: DateTime(now.year, now.month, 0),
-        ),
-      _Range.last30 => DateTimeRange(start: now.subtract(const Duration(days: 30)), end: now),
+        start: DateTime(now.year, now.month - 1),
+        end: DateTime(now.year, now.month, 0),
+      ),
+      _Range.last30 => DateTimeRange(
+        start: now.subtract(const Duration(days: 30)),
+        end: now,
+      ),
       _Range.thisYear => DateTimeRange(start: DateTime(now.year), end: now),
       _Range.custom => _custom,
     };
   }
 
-  void _load() {
-    final api = context.read<AppDependencies>().api;
-    if (!api.hasSession) {
-      setState(() => _future = null);
-      return;
-    }
+  Future<void> _load() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     final period = _period;
     setState(() {
-      _future = api.report(_report.key, from: period.start, to: period.end);
+      _future = context.read<AppDependencies>().reports.build(
+        _report.kind,
+        from: period.start,
+        to: period.end,
+      );
     });
+    // A exportação usa o servidor: entra sozinho em segundo plano.
+    final online = await ensureOnline(context);
+    if (mounted && online) setState(() {});
   }
 
   Future<void> _pickCustom() async {
@@ -110,25 +136,40 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final period = _period;
     setState(() => _exporting = true);
     try {
-      final bytes = await api.exportReport(_report.key, format, from: period.start, to: period.end);
-      final folder = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
+      final bytes = await api.exportReport(
+        _report.key,
+        format,
+        from: period.start,
+        to: period.end,
+      );
+      final folder =
+          await getDownloadsDirectory() ??
+          await getApplicationDocumentsDirectory();
       final stamp = Formats.isoDate(DateTime.now()).replaceAll('-', '');
-      final file = File(p.join(folder.path, 'jolaju-${_report.key}-$stamp.$format'));
+      final file = File(
+        p.join(folder.path, 'jolaju-${_report.key}-$stamp.$format'),
+      );
       await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Exportado para ${file.path}'),
-          action: SnackBarAction(label: 'Abrir', onPressed: () => _open(file.path)),
+          action: SnackBarAction(
+            label: 'Abrir',
+            onPressed: () => _open(file.path),
+          ),
         ),
       );
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     } on FileSystemException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível gravar o ficheiro: ${error.message}')),
+        SnackBar(
+          content: Text('Não foi possível gravar o ficheiro: ${error.message}'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -185,7 +226,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   spacing: JolajuSpacing.x2,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final r in _Range.values.where((r) => r != _Range.custom))
+                    for (final r in _Range.values.where(
+                      (r) => r != _Range.custom,
+                    ))
                       ChoiceChip(
                         label: Text(r.label),
                         selected: r == _range,
@@ -207,19 +250,27 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 )
               else
                 Text(
-                  _report == _Report.bottles ? 'Posse atual' : 'Todos os registos',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
+                  _report == _Report.bottles
+                      ? 'Posse atual'
+                      : 'Todos os registos',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textMuted,
+                  ),
                 ),
               Wrap(
                 spacing: JolajuSpacing.x2,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _exporting || !api.hasSession ? null : () => _export('csv'),
+                    onPressed: _exporting || !api.hasSession
+                        ? null
+                        : () => _export('csv'),
                     icon: const Icon(Icons.table_view_outlined, size: 18),
                     label: const Text('Exportar CSV'),
                   ),
                   FilledButton.icon(
-                    onPressed: _exporting || !api.hasSession ? null : () => _export('pdf'),
+                    onPressed: _exporting || !api.hasSession
+                        ? null
+                        : () => _export('pdf'),
                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                     label: Text(_exporting ? 'A exportar…' : 'Exportar PDF'),
                   ),
@@ -229,36 +280,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
           const SizedBox(height: JolajuSpacing.x4),
           Expanded(
-            child: _future == null
-                ? EmptyState(
-                    icon: Icons.lock_outline,
-                    title: 'Inicie sessão para ver relatórios',
-                    message: 'Os relatórios são calculados no servidor com todos os dados da empresa.',
-                    actionLabel: 'Iniciar sessão',
-                    onAction: () async {
-                      if (await showLoginForSync(context)) _load();
-                    },
-                  )
-                : FutureBuilder<Map<String, dynamic>>(
-                    future: _future,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        final error = snapshot.error;
-                        return EmptyState(
-                          icon: Icons.cloud_off_outlined,
-                          title: 'Não foi possível gerar o relatório',
-                          message: error is ApiException ? error.message : '$error',
-                          actionLabel: 'Tentar novamente',
-                          onAction: _load,
-                        );
-                      }
-                      final data = snapshot.data;
-                      if (data == null) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return _ReportView(data: data);
-                    },
-                  ),
+            child: FutureBuilder<LocalReport>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return EmptyState(
+                    icon: Icons.error_outline_rounded,
+                    title: 'Não foi possível gerar o relatório',
+                    message: '${snapshot.error}',
+                    actionLabel: 'Tentar novamente',
+                    actionIcon: Icons.refresh_rounded,
+                    onAction: _load,
+                  );
+                }
+                final data = snapshot.data;
+                if (data == null) return const _ReportSkeleton();
+                return _ReportView(report: data);
+              },
+            ),
           ),
         ],
       ),
@@ -266,74 +305,224 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 }
 
-class _ReportView extends StatelessWidget {
-  const _ReportView({required this.data});
+class _ReportSkeleton extends StatelessWidget {
+  const _ReportSkeleton();
 
-  final Map<String, dynamic> data;
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        KpiRowSkeleton(),
+        SizedBox(height: JolajuSpacing.x5),
+        Expanded(child: TableSkeleton(rows: 8, columns: 6)),
+      ],
+    );
+  }
+}
+
+class _ReportView extends StatelessWidget {
+  const _ReportView({required this.report});
+
+  final LocalReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DetailStats(
+            children: [for (final s in report.stats) _StatCard(stat: s)],
+          ),
+          for (final table in report.groups) ...[
+            const SizedBox(height: JolajuSpacing.x5),
+            _TableCard(table: table),
+          ],
+          const SizedBox(height: JolajuSpacing.x5),
+          _TableCard(table: report.details),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.stat});
+
+  final ReportStat stat;
+
+  String _format(double v) => switch (stat.format) {
+    StatFormat.money => Formats.compactMoney(v),
+    StatFormat.percent => Formats.percent(v),
+    StatFormat.integer => Formats.integer(v.round()),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = JolajuTokens.of(context);
+    final prev = stat.previous;
+    String? change;
+    Color? color;
+    if (prev != null) {
+      if (stat.format == StatFormat.percent) {
+        final diff = stat.value - prev;
+        change =
+            '${diff >= 0 ? '+' : '−'}${Formats.percent(diff.abs())} pontos';
+        color = (diff >= 0) == stat.upIsGood ? tokens.success : tokens.danger;
+      } else if (prev != 0) {
+        final pct = (stat.value - prev) / prev.abs() * 100;
+        change = '${pct >= 0 ? '+' : '−'}${Formats.percent(pct.abs())}';
+        color = (pct >= 0) == stat.upIsGood ? tokens.success : tokens.danger;
+      }
+    }
+    final detail = [
+      if (change != null) '$change vs. período anterior',
+      if (stat.note != null) stat.note!,
+    ].join(' · ');
+    return _ColoredDetail(
+      label: stat.label,
+      value: _format(stat.value),
+      detail: detail.isEmpty ? null : detail,
+      changeColor: color,
+      change: change,
+    );
+  }
+}
+
+/// [DetailStat] com a variação colorida (verde se melhora, vermelho se piora).
+class _ColoredDetail extends StatelessWidget {
+  const _ColoredDetail({
+    required this.label,
+    required this.value,
+    required this.detail,
+    required this.change,
+    required this.changeColor,
+  });
+
+  final String label;
+  final String value;
+  final String? detail;
+  final String? change;
+  final Color? changeColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
-    final columns = [for (final c in (data['columns'] as List? ?? const [])) c.toString()];
-    final rows = [
-      for (final r in (data['rows'] as List? ?? const []))
-        if (r is List) [for (final v in r) v.toString()],
-    ];
-    final totals = Map<String, dynamic>.from(data['totals'] as Map? ?? const {});
-
-    return SectionCard(
-      title: data['title']?.toString(),
-      subtitle: '${data['subtitle'] ?? ''} · ${rows.length} registo(s)',
-      padding: EdgeInsets.zero,
+    final rest = detail == null || change == null
+        ? detail
+        : detail!.substring(change!.length);
+    return Container(
+      padding: const EdgeInsets.all(JolajuSpacing.x5),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: JolajuRadius.allLg,
+        border: Border.all(color: tokens.borderSubtle),
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (totals.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.all(JolajuSpacing.x4),
-              child: Wrap(
-                spacing: JolajuSpacing.x8,
-                runSpacing: JolajuSpacing.x3,
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: JolajuSpacing.x2),
+          Text(
+            value,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              color: tokens.textStrong,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: JolajuSpacing.x1),
+            Text.rich(
+              TextSpan(
                 children: [
-                  for (final t in totals.entries)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t.key, style: theme.textTheme.labelSmall?.copyWith(color: tokens.textMuted)),
-                        Text(
-                          '${t.value}',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: tokens.textStrong,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                  if (change != null)
+                    TextSpan(
+                      text: change,
+                      style: TextStyle(
+                        color: changeColor,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                  if (rest != null) TextSpan(text: rest),
                 ],
               ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textMuted,
+              ),
             ),
-          Divider(height: 1, color: tokens.borderSubtle),
-          Expanded(
-            child: rows.isEmpty
-                ? const EmptyState(
-                    icon: Icons.inbox_outlined,
-                    title: 'Sem registos',
-                    message: 'Não há dados para os filtros escolhidos.',
-                  )
-                : TableScroll(
-                    child: DataTable(
-                      columns: [for (final c in columns) DataColumn(label: Text(c.toUpperCase()))],
-                      rows: [
-                        for (final r in rows.take(500))
-                          DataRow(cells: [for (final v in r) DataCell(Text(v))]),
-                      ],
-                    ),
-                  ),
-          ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _TableCard extends StatelessWidget {
+  const _TableCard({required this.table});
+
+  final ReportTable table;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = JolajuTokens.of(context);
+    final count = '${table.rows.length} registo(s)';
+    return SectionCard(
+      title: table.title,
+      subtitle: table.subtitle == null ? count : '${table.subtitle} · $count',
+      padding: EdgeInsets.zero,
+      child: table.rows.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(JolajuSpacing.x5),
+              child: Text(
+                'Sem registos neste período.',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: tokens.textMuted),
+              ),
+            )
+          : LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: box.maxWidth),
+                  child: DataTable(
+                    columns: [
+                      for (final c in table.columns)
+                        DataColumn(
+                          numeric: c.numeric,
+                          label: Text(c.label.toUpperCase()),
+                        ),
+                    ],
+                    rows: [
+                      for (final r in table.rows)
+                        DataRow(
+                          cells: [
+                            for (var i = 0; i < r.length; i++)
+                              DataCell(
+                                Text(
+                                  r[i],
+                                  style: table.columns[i].numeric
+                                      ? const TextStyle(
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        )
+                                      : null,
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

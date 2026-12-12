@@ -3,36 +3,25 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../data/sync/sync_service.dart';
-import '../screens/login_screen.dart';
 
-/// Abre o ecrã de login por cima da app. Devolve `true` se entrou com sessão
-/// online (a sessão offline não permite sincronizar).
-Future<bool> showLoginForSync(BuildContext context) async {
-  final ok = await Navigator.of(context).push<bool>(
-    MaterialPageRoute(
-      fullscreenDialog: true,
-      builder: (_) => const LoginScreen(popOnSuccess: true),
-    ),
-  );
-  if (!context.mounted || ok != true) return false;
-  return context.read<AuthController>().session?.offline != true;
-}
+/// Garante sessão no servidor sem abrir o ecrã de login: volta a entrar
+/// sozinho com as credenciais do último login. Devolve `true` se ficou online.
+Future<bool> ensureOnline(BuildContext context) =>
+    context.read<AuthController>().tryGoOnline();
 
-/// Sincroniza agora; se não houver sessão, pede login e tenta de novo.
-/// Mostra o resultado numa snackbar e devolve-o.
+/// Sincroniza agora, sem pedir login nem mostrar avisos de ligação.
+///
+/// Sem servidor, os registos ficam neste computador e o estado aparece só na
+/// pílula de sincronização da topbar. Só se mostra uma mensagem quando a
+/// sincronização correu e há algo a dizer (enviados, recusados, conflitos).
 Future<SyncOutcome?> syncWithLogin(BuildContext context) async {
   final sync = context.read<SyncController>();
-  var outcome = await sync.syncNow();
-  if (!context.mounted) return outcome;
-  if (outcome?.needsLogin == true) {
-    if (!await showLoginForSync(context) || !context.mounted) {
-      return outcome;
-    }
-    outcome = await sync.syncNow();
-    if (!context.mounted) return outcome;
-  }
-  final message =
-      outcome?.message ?? sync.lastError ?? 'Sincronização terminada.';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  await ensureOnline(context);
+  if (!context.mounted) return null;
+  final outcome = await sync.syncNow();
+  if (!context.mounted || outcome == null) return outcome;
+  if (outcome.needsLogin || outcome.unavailable) return outcome;
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(outcome.message)));
   return outcome;
 }

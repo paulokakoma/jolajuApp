@@ -1,0 +1,80 @@
+# Ambiente de DESENVOLVIMENTO da API Jolaju no Render (Blueprint).
+# Produção fica na Fly.io (jolajuBackend/fly.toml).
+#
+# No Render: New → Blueprint → escolher este repositório. Cria a API, o
+# Postgres e o Redis (Key Value) e liga-os pelas variáveis abaixo.
+
+services:
+  - type: web
+    name: jolaju-api-dev
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: jolajuBackend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: JOLAJU_DB_HOST
+        fromDatabase:
+          name: jolaju-db-dev
+          property: host
+      - key: JOLAJU_DB_PORT
+        fromDatabase:
+          name: jolaju-db-dev
+          property: port
+      - key: JOLAJU_DB_NAME
+        fromDatabase:
+          name: jolaju-db-dev
+          property: database
+      - key: JOLAJU_DB_USERNAME
+        fromDatabase:
+          name: jolaju-db-dev
+          property: user
+      - key: JOLAJU_DB_PASSWORD
+        fromDatabase:
+          name: jolaju-db-dev
+          property: password
+      - key: JOLAJU_DB_POOL_SIZE
+        value: "5"
+      - key: JOLAJU_REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: jolaju-redis-dev
+          property: host
+      - key: JOLAJU_REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: jolaju-redis-dev
+          property: port
+      - key: JOLAJU_JWT_SECRET
+        generateValue: true
+      - key: JOLAJU_ADMIN_USERNAME
+        value: admin
+      - key: JOLAJU_ADMIN_NAME
+        value: Administrador
+      # Igual à palavra-passe local da app (para entrar com e sem servidor).
+      - key: JOLAJU_ADMIN_PASSWORD
+        sync: false
+      - key: JOLAJU_CORS_ORIGINS
+        value: "*"
+      - key: JAVA_OPTS
+        value: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Dfile.encoding=UTF-8"
+
+  - type: keyvalue
+    name: jolaju-redis-dev
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: jolaju-db-dev
+    plan: free
+    region: frankfurt
+    databaseName: jolaju
+    user: jolaju
+    ipAllowList: []

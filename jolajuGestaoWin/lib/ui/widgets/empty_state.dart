@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/jolaju_theme.dart';
 
+/// Estado vazio: diz o que falta e qual é o primeiro passo. A frase fala do
+/// trabalho, não do sistema. Numa pesquisa sem resultados use
+/// [EmptyState.noResults], com "Limpar filtros" em vez de criar.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -10,13 +13,28 @@ class EmptyState extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
-  });
+    this.actionIcon = Icons.add_rounded,
+  }) : _secondary = false;
+
+  /// Pesquisa ou filtro sem resultados: o botão é "Limpar filtros".
+  const EmptyState.noResults({
+    super.key,
+    this.icon = Icons.search_off_rounded,
+    this.title = 'Sem resultados',
+    required this.message,
+    VoidCallback? onClear,
+  }) : actionLabel = onClear == null ? null : 'Limpar filtros',
+       onAction = onClear,
+       actionIcon = Icons.filter_alt_off_outlined,
+       _secondary = true;
 
   final IconData icon;
   final String title;
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final IconData actionIcon;
+  final bool _secondary;
 
   @override
   Widget build(BuildContext context) {
@@ -61,11 +79,18 @@ class EmptyState extends StatelessWidget {
               ),
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: JolajuSpacing.x5),
-                FilledButton.icon(
-                  onPressed: onAction,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(actionLabel!),
-                ),
+                if (_secondary)
+                  OutlinedButton.icon(
+                    onPressed: onAction,
+                    icon: Icon(actionIcon, size: 18),
+                    label: Text(actionLabel!),
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: onAction,
+                    icon: Icon(actionIcon, size: 18),
+                    label: Text(actionLabel!),
+                  ),
               ],
             ],
           ),

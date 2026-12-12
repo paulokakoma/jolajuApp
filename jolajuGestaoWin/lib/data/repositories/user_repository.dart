@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
@@ -70,6 +71,24 @@ class UserRepository {
       }
 
       if (existing.isEmpty) {
+        // O mesmo nome com outro id (ex.: o administrador criado localmente
+        // antes do primeiro login online) passa a ter o id do servidor.
+        final sameName = await transaction.query(
+          'users',
+          where: 'username = ? COLLATE NOCASE',
+          whereArgs: [username],
+          limit: 1,
+        );
+        if (credential == null && sameName.isNotEmpty) {
+          for (final column in _offlineColumns) {
+            values[column] = sameName.single[column];
+          }
+        }
+        await transaction.delete(
+          'users',
+          where: 'username = ? COLLATE NOCASE',
+          whereArgs: [username],
+        );
         await transaction.insert(
           'users',
           values,
@@ -108,9 +127,27 @@ class UserRepository {
           whereArgs: [user.id],
         );
         if (updated == 0) {
-          // Um nome de acesso só pode existir uma vez: substitui registos antigos.
-          await txn.delete('users', where: 'username = ?', whereArgs: [user.username]);
-          await txn.insert('users', {'id': user.id, ...values});
+          // Um nome de acesso só pode existir uma vez: substitui registos
+          // antigos, mas mantém o verificador offline para continuar a
+          // entrar sem ligação.
+          final previous = await txn.query(
+            'users',
+            where: 'username = ? COLLATE NOCASE',
+            whereArgs: [user.username],
+            limit: 1,
+          );
+          await txn.delete(
+            'users',
+            where: 'username = ? COLLATE NOCASE',
+            whereArgs: [user.username],
+          );
+          await txn.insert('users', {
+            'id': user.id,
+            ...values,
+            if (previous.isNotEmpty)
+              for (final column in _offlineColumns)
+                column: previous.single[column],
+          });
         }
       }
     });
@@ -140,7 +177,10 @@ class UserRepository {
   static Set<String> _roles(Map<String, Object?> row) {
     try {
       final decoded = jsonDecode(row['roles_json'] as String? ?? '[]');
-      return {if (decoded is List) for (final r in decoded) r.toString()};
+      return {
+        if (decoded is List)
+          for (final r in decoded) r.toString(),
+      };
     } catch (_) {
       return const {};
     }
@@ -152,7 +192,7 @@ class UserRepository {
   }) async {
     final rows = await database.db.query(
       'users',
-      where: 'username = ? AND offline_enabled = 1',
+      where: 'username = ? COLLATE NOCASE AND offline_enabled = 1',
       whereArgs: [username.trim()],
       limit: 1,
     );
@@ -186,6 +226,75 @@ class UserRepository {
     );
   }
 
+  static const List<String> _offlineColumns = [
+    'offline_salt',
+    'offline_hash',
+    'offline_iterations',
+    'offline_enabled',
+  ];
+
+  /// Garante o utilizador inicial na base local, com a mesma palavra-passe
+  /// do administrador criado pelo servidor no primeiro arranque. Assim é
+  /// possível entrar sem ligação mesmo antes do primeiro login online.
+  /// Não mexe num utilizador que já tenha credencial offline.
+  Future<void> ensureBootstrapUser({
+    required String username,
+    required String password,
+    required String fullName,
+  }) async {
+    final name = username.trim();
+    if (name.isEmpty || password.isEmpty) return;
+    final existing = await database.db.query(
+      'users',
+      where: 'username = ? COLLATE NOCASE',
+      whereArgs: [name],
+      limit: 1,
+    );
+    if (existing.isNotEmpty && existing.single['offline_hash'] != null) {
+      return;
+    }
+    final credential = await _passwordHasher._hash(password);
+    final offline = {
+      'offline_salt': credential.salt,
+      'offline_hash': credential.hash,
+      'offline_iterations': credential.iterations,
+      'offline_enabled': 1,
+    };
+    if (existing.isNotEmpty) {
+      await database.db.update(
+        'users',
+        offline,
+        where: 'id = ?',
+        whereArgs: [existing.single['id']],
+      );
+      return;
+    }
+    await database.db.insert('users', {
+      'id': 'local-$name',
+      'username': name,
+      'full_name': fullName,
+      'roles_json': jsonEncode(['ADMIN']),
+      'cached_at': DateTime.now().toUtc().toIso8601String(),
+      'status': 'ACTIVE',
+      ...offline,
+    });
+  }
+
+  /// Se [username] já iniciou sessão online neste computador (e por isso
+  /// pode entrar sem ligação).
+  Future<bool> hasOfflineCredential(String username) async {
+    final rows = await database.db.query(
+      'users',
+      columns: ['id'],
+      where:
+          'username = ? COLLATE NOCASE AND offline_enabled = 1 '
+          'AND offline_hash IS NOT NULL',
+      whereArgs: [username.trim()],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
   Future<void> clearOfflineCredentials(String userId) async {
     await database.db.update(
       'users',
@@ -202,12 +311,12 @@ class UserRepository {
 }
 
 class OfflinePasswordHasher {
-  OfflinePasswordHasher({
-    this.iterations = defaultIterations,
-    Random? random,
-  }) : _random = random ?? Random.secure();
+  OfflinePasswordHasher({this.iterations = defaultIterations, Random? random})
+    : _random = random ?? Random.secure();
 
-  static const int defaultIterations = 600000;
+  /// Iterações para verificadores novos. Os já guardados mantêm as suas
+  /// (cada linha guarda o número com que foi calculada).
+  static const int defaultIterations = 120000;
   static const int maxAcceptedIterations = 1000000;
   static const int _saltLength = 16;
   static const int _hashBits = 256;
@@ -244,12 +353,18 @@ class OfflinePasswordHasher {
     return difference == 0;
   }
 
-  Future<List<int>> _derive(String password, List<int> salt, int rounds) async {
-    final key = await Pbkdf2.hmacSha256(
-      iterations: rounds,
-      bits: _hashBits,
-    ).deriveKey(secretKey: SecretKey(utf8.encode(password)), nonce: salt);
-    return key.extractBytes();
+  /// Calculado num isolate: o PBKDF2 em Dart puro demora e não pode
+  /// congelar a interface.
+  Future<List<int>> _derive(String password, List<int> salt, int rounds) {
+    final passwordBytes = utf8.encode(password);
+    final nonce = List<int>.of(salt);
+    return Isolate.run(() async {
+      final key = await Pbkdf2.hmacSha256(
+        iterations: rounds,
+        bits: _hashBits,
+      ).deriveKey(secretKey: SecretKey(passwordBytes), nonce: nonce);
+      return key.extractBytes();
+    });
   }
 }
 

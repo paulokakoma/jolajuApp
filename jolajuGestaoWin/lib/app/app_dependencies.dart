@@ -5,10 +5,13 @@ import '../core/auth/auth_controller.dart';
 import '../core/auth/session_store.dart';
 import '../core/config/app_config.dart';
 import '../data/local/app_database.dart';
+import '../dev/demo_seed.dart';
 import '../data/outbox/outbox_service.dart';
 import '../data/repositories/bottle_repository.dart';
 import '../data/repositories/client_repository.dart';
 import '../data/repositories/dashboard_repository.dart';
+import '../data/repositories/details_repository.dart';
+import '../data/repositories/reports_repository.dart';
 import '../data/repositories/delivery_repository.dart';
 import '../data/repositories/finance_repository.dart';
 import '../data/repositories/order_repository.dart';
@@ -90,6 +93,8 @@ class AppDependencies {
     required this.bottles,
     required this.finance,
     required this.dashboard,
+    required this.details,
+    required this.reports,
     required this.whatsapp,
     required this.syncService,
     required this.sync,
@@ -111,6 +116,8 @@ class AppDependencies {
   final BottleRepository bottles;
   final FinanceRepository finance;
   final DashboardRepository dashboard;
+  final DetailsRepository details;
+  final ReportsRepository reports;
   final WhatsAppRepository whatsapp;
   final SyncService syncService;
   final SyncController sync;
@@ -123,6 +130,9 @@ class AppDependencies {
     bool startSyncTimer = true,
   }) async {
     final database = databaseOverride ?? await AppDatabase.open();
+    if (databaseOverride == null && AppConfig.demoSeed.isNotEmpty) {
+      await _seedDemo(database);
+    }
     final settings = SettingsRepository(database: database);
     final savedUrl = await settings.get(SettingsRepository.apiBaseUrlKey);
     final savedTheme = await settings.get(ThemeModeController.settingsKey);
@@ -143,6 +153,11 @@ class AppDependencies {
       store: sessionStore,
       outboxActor: outboxActor,
       userRepository: users,
+    );
+    await users.ensureBootstrapUser(
+      username: AppConfig.bootstrapUsername,
+      password: AppConfig.bootstrapPassword,
+      fullName: AppConfig.bootstrapFullName,
     );
     await auth.initialize();
 
@@ -185,6 +200,8 @@ class AppDependencies {
         finance: finance,
         bottles: bottles,
       ),
+      details: DetailsRepository(database: database),
+      reports: ReportsRepository(database: database),
       whatsapp: whatsapp,
       syncService: syncService,
       sync: sync,
@@ -204,5 +221,20 @@ class AppDependencies {
     auth.dispose();
     themeMode.dispose();
     sidebar.dispose();
+  }
+
+  /// Gera os dados de demonstração uma vez (ou sempre, com `reset`).
+  static Future<void> _seedDemo(AppDatabase database) async {
+    final rows = await database.db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: [DemoSeeder.settingsKey],
+      limit: 1,
+    );
+    final seeded =
+        rows.isNotEmpty && rows.single['value'] == DemoSeeder.version;
+    if (seeded && AppConfig.demoSeed != 'reset') return;
+    final summary = await DemoSeeder(database).run();
+    debugPrint(summary.toString());
   }
 }

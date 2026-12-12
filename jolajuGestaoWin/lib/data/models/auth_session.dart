@@ -30,19 +30,20 @@ class UserSummary {
     return UserSummary(
       id: json['id']?.toString() ?? '',
       username: json['username']?.toString() ?? '',
-      fullName: json['fullName']?.toString() ?? json['username']?.toString() ?? '',
+      fullName:
+          json['fullName']?.toString() ?? json['username']?.toString() ?? '',
       email: json['email']?.toString(),
       roles: roles,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'fullName': fullName,
-        'email': email,
-        'roles': roles.toList(),
-      };
+    'id': id,
+    'username': username,
+    'fullName': fullName,
+    'email': email,
+    'roles': roles.toList(),
+  };
 }
 
 class AuthSession {
@@ -69,8 +70,8 @@ class AuthSession {
     if (expiresInSeconds <= 0) return true;
     final expiry = obtainedAt.add(Duration(seconds: expiresInSeconds));
     return DateTime.now().toUtc().isAfter(
-          expiry.subtract(const Duration(seconds: 30)),
-        );
+      expiry.subtract(const Duration(seconds: 30)),
+    );
   }
 
   AuthSession copyWith({
@@ -114,21 +115,22 @@ class AuthSession {
       user: UserSummary.fromJson(
         Map<String, dynamic>.from(json['user'] as Map? ?? const {}),
       ),
-      obtainedAt: DateTime.tryParse(json['obtainedAt']?.toString() ?? '') ??
+      obtainedAt:
+          DateTime.tryParse(json['obtainedAt']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       offline: json['offline'] == true,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'accessToken': accessToken,
-        'refreshToken': refreshToken,
-        'tokenType': tokenType,
-        'expiresIn': expiresInSeconds,
-        'obtainedAt': obtainedAt.toIso8601String(),
-        'offline': offline,
-        'user': user.toJson(),
-      };
+    'accessToken': accessToken,
+    'refreshToken': refreshToken,
+    'tokenType': tokenType,
+    'expiresIn': expiresInSeconds,
+    'obtainedAt': obtainedAt.toIso8601String(),
+    'offline': offline,
+    'user': user.toJson(),
+  };
 
   String encode() => jsonEncode(toJson());
 

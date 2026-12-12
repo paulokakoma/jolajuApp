@@ -77,7 +77,12 @@ class RemoteChangeApplier {
       'status': _text(data['status']) ?? 'ACTIVE',
       'cached_at': DateTime.now().toUtc().toIso8601String(),
     };
-    final updated = await txn.update('users', values, where: 'id = ?', whereArgs: [id]);
+    final updated = await txn.update(
+      'users',
+      values,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
     if (updated == 0) {
       await txn.delete('users', where: 'username = ?', whereArgs: [username]);
       await txn.insert('users', {'id': id, ...values});
@@ -100,26 +105,36 @@ class RemoteChangeApplier {
     final client = await _findById(txn, 'clients', clientId);
 
     final items = _list(data['items']);
-    final quantity = items.fold<int>(0, (sum, item) => sum + _int(item['quantity']));
+    final quantity = items.fold<int>(
+      0,
+      (sum, item) => sum + _int(item['quantity']),
+    );
     final description = items.isEmpty
         ? (existing?['description'] as String? ?? '')
         : items
-            .map((item) => '${_int(item['quantity'])}× ${_text(item['description']) ?? 'Item'}')
-            .join(', ');
+              .map(
+                (item) =>
+                    '${_int(item['quantity'])}× ${_text(item['description']) ?? 'Item'}',
+              )
+              .join(', ');
 
     final order = Order(
       id: id,
       code: _text(data['code']) ?? existing?['code'] as String? ?? '',
       clientId: clientId,
-      clientName: client?['name'] as String? ??
+      clientName:
+          client?['name'] as String? ??
           existing?['client_name'] as String? ??
           '',
-      clientPhone: client?['phone'] as String? ??
+      clientPhone:
+          client?['phone'] as String? ??
           existing?['client_phone'] as String? ??
           '',
       status: OrderStatus.fromServerCode(_text(data['status'])),
       description: description,
-      bottlesFull: items.isEmpty ? (existing?['bottles_full'] as int? ?? 0) : quantity,
+      bottlesFull: items.isEmpty
+          ? (existing?['bottles_full'] as int? ?? 0)
+          : quantity,
       // A API não devolve vazios a recolher; mantém-se o valor local.
       bottlesEmpty: existing?['bottles_empty'] as int? ?? 0,
       totalAmount: _double(data['totalAmount']),
@@ -134,17 +149,25 @@ class RemoteChangeApplier {
 
   // ----------------------------------------------------------------- Entregas
 
-  Future<void> _applyDelivery(Transaction txn, Map<String, dynamic> data) async {
+  Future<void> _applyDelivery(
+    Transaction txn,
+    Map<String, dynamic> data,
+  ) async {
     final id = _text(data['id'])!;
     final existing = await _findById(txn, 'deliveries', id);
     final orderId = _text(data['orderId']) ?? '';
     final order = await _findById(txn, 'orders', orderId);
-    final clientId = order?['client_id'] as String? ??
+    final clientId =
+        order?['client_id'] as String? ??
         _text(data['clientId']) ??
         existing?['client_id'] as String? ??
         '';
     final client = await _findById(txn, 'clients', clientId);
-    final courier = await _findById(txn, 'users', _text(data['courierId']) ?? '');
+    final courier = await _findById(
+      txn,
+      'users',
+      _text(data['courierId']) ?? '',
+    );
 
     final items = _list(data['items']);
     final delivered = items.fold<int>(
@@ -161,24 +184,28 @@ class RemoteChangeApplier {
       code: _text(data['code']) ?? existing?['code'] as String? ?? '',
       orderId: orderId,
       clientId: clientId,
-      clientName: client?['name'] as String? ??
+      clientName:
+          client?['name'] as String? ??
           _text(data['clientName']) ??
           order?['client_name'] as String? ??
           existing?['client_name'] as String? ??
           '',
-      clientPhone: client?['phone'] as String? ??
+      clientPhone:
+          client?['phone'] as String? ??
           _text(data['clientPhone']) ??
           order?['client_phone'] as String? ??
           existing?['client_phone'] as String? ??
           '',
-      courierName: courier?['full_name'] as String? ??
+      courierName:
+          courier?['full_name'] as String? ??
           _text(data['courierName']) ??
           (_text(data['courierId']) == null
               ? ''
               : existing?['courier_name'] as String? ?? ''),
       courierId: _text(data['courierId']),
       status: DeliveryStatus.fromServerCode(_text(data['status'])),
-      scheduledAt: _date(data['rescheduledFor']) ??
+      scheduledAt:
+          _date(data['rescheduledFor']) ??
           _date(data['scheduledFor']) ??
           DateTime.now().toUtc(),
       completedAt: _date(data['completedAt']),
@@ -206,7 +233,10 @@ class RemoteChangeApplier {
 
   // --------------------------------------------------------------- Financeiro
 
-  Future<void> _applyCategory(Transaction txn, Map<String, dynamic> data) async {
+  Future<void> _applyCategory(
+    Transaction txn,
+    Map<String, dynamic> data,
+  ) async {
     await _upsert(txn, 'finance_categories', {
       'id': _text(data['id']),
       'name': _text(data['name']) ?? '',
@@ -215,7 +245,10 @@ class RemoteChangeApplier {
     });
   }
 
-  Future<void> _applyMovement(Transaction txn, Map<String, dynamic> data) async {
+  Future<void> _applyMovement(
+    Transaction txn,
+    Map<String, dynamic> data,
+  ) async {
     final id = _text(data['id'])!;
     final existing = await _findById(txn, 'finance_movements', id);
     final category = await _findById(
@@ -235,13 +268,15 @@ class RemoteChangeApplier {
       type: MovementType.fromCode(_text(data['movementType'])),
       amount: _double(data['amount']),
       occurredAt: _date(data['occurredAt']) ?? DateTime.now().toUtc(),
-      category: category?['name'] as String? ??
+      category:
+          category?['name'] as String? ??
           existing?['category'] as String? ??
           'Sem categoria',
       description: _text(data['description']) ?? '',
       paymentMethod: PaymentMethod.fromCode(_text(data['paymentMethod'])),
       reference: _text(data['reference']),
-      responsible: responsible?['full_name'] as String? ??
+      responsible:
+          responsible?['full_name'] as String? ??
           existing?['responsible'] as String? ??
           '',
       clientId: _text(data['clientId']),
@@ -311,7 +346,10 @@ class RemoteChangeApplier {
     );
   }
 
-  Future<void> _applyOccurrence(Transaction txn, Map<String, dynamic> data) async {
+  Future<void> _applyOccurrence(
+    Transaction txn,
+    Map<String, dynamic> data,
+  ) async {
     final id = _text(data['id'])!;
     final payableId = _text(data['payableId']);
     if (payableId == null) return;
@@ -331,21 +369,26 @@ class RemoteChangeApplier {
       id: id,
       templateId: payableId,
       name: template?['name'] as String? ?? existing?['name'] as String? ?? '',
-      payee: template?['payee'] as String? ?? existing?['payee'] as String? ?? '',
-      category: category?['name'] as String? ??
+      payee:
+          template?['payee'] as String? ?? existing?['payee'] as String? ?? '',
+      category:
+          category?['name'] as String? ??
           existing?['category'] as String? ??
           'Contas a pagar',
       payableType: PayableType.fromCode(
-        template?['payable_type'] as String? ?? existing?['payable_type'] as String?,
+        template?['payable_type'] as String? ??
+            existing?['payable_type'] as String?,
       ),
       estimatedAmount: _double(expected),
       dueDate: _date(data['dueDate']) ?? DateTime.now().toUtc(),
-      alertDate: _date(data['alertDate']) ??
+      alertDate:
+          _date(data['alertDate']) ??
           _date(data['dueDate']) ??
           DateTime.now().toUtc(),
       status: PayableStatus.fromCode(_text(data['status'])),
       paidAmount: _double(data['paidAmount']),
-      recurrence: template?['recurrence'] as String? ??
+      recurrence:
+          template?['recurrence'] as String? ??
           existing?['recurrence'] as String? ??
           'NENHUMA',
       notes: template?['notes'] as String? ?? existing?['notes'] as String?,
@@ -381,7 +424,12 @@ class RemoteChangeApplier {
     String id,
   ) async {
     if (id.isEmpty) return null;
-    final rows = await txn.query(table, where: 'id = ?', whereArgs: [id], limit: 1);
+    final rows = await txn.query(
+      table,
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     return rows.isEmpty ? null : rows.first;
   }
 

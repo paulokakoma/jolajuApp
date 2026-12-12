@@ -51,7 +51,7 @@ class OutboxActor {
 /// distingue "guardado localmente" de "aceite pelo servidor".
 class OutboxService {
   OutboxService({required this.database, OutboxActor? actor})
-      : actor = actor ?? OutboxActor();
+    : actor = actor ?? OutboxActor();
 
   final AppDatabase database;
   final OutboxActor actor;
@@ -116,7 +116,9 @@ class OutboxService {
     );
   }
 
-  Future<List<OutboxEntry>> pending({int limit = AppConfig.outboxBatchSize}) async {
+  Future<List<OutboxEntry>> pending({
+    int limit = AppConfig.outboxBatchSize,
+  }) async {
     final rows = await database.db.query(
       _table,
       where: 'status = ?',
@@ -223,10 +225,7 @@ class OutboxService {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       },
       where: 'status IN (?, ?)',
-      whereArgs: [
-        OutboxStatus.rejeitado.code,
-        OutboxStatus.conflito.code,
-      ],
+      whereArgs: [OutboxStatus.rejeitado.code, OutboxStatus.conflito.code],
     );
   }
 
@@ -246,10 +245,9 @@ class OutboxService {
   }
 
   Future<void> setState(String key, String value) async {
-    await database.db.insert(
-      'sync_state',
-      {'key': key, 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await database.db.insert('sync_state', {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 }

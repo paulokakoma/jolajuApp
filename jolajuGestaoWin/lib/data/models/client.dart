@@ -36,12 +36,33 @@ enum ClientSource {
   }
 }
 
+/// Centralidade da Caála: a única área servida. As moradas seguem o formato
+/// da app do Entregador: Quadra + Casa (moradia/duplex) ou Quadra + Prédio +
+/// Apartamento.
+abstract final class Caala {
+  static const String name = 'Centralidade da Caála';
+
+  /// As quadras são numeradas (1, 2, 3…).
+  static bool isValidQuadra(String value) {
+    final n = int.tryParse(value.trim());
+    return n != null && n > 0;
+  }
+}
+
 enum ResidenceType {
-  casa('CASA', 'Casa'),
-  apartamento('APARTAMENTO', 'Apartamento'),
+  casa('CASA', 'Moradia Simplex'),
+  duplex('DUPLEX', 'Duplex'),
   predio('PREDIO', 'Prédio'),
+  // Valores antigos, só para ler registos já existentes.
+  apartamento('APARTAMENTO', 'Prédio'),
   condominio('CONDOMINIO', 'Condomínio'),
   outro('OUTRO', 'Outro');
+
+  /// Tipos que se podem escolher ao registar um cliente.
+  static const List<ResidenceType> choices = [casa, duplex, predio];
+
+  /// Prédio: Quadra, Prédio e Apartamento. Os outros: Quadra e Casa.
+  bool get isBuilding => this == predio || this == apartamento;
 
   const ResidenceType(this.code, this.label);
   final String code;
@@ -105,16 +126,23 @@ class Client {
   final String syncStatus;
 
   bool get isActive => status == ClientStatus.ativo;
-  bool get isPendingSync => syncStatus == 'PENDENTE' || syncStatus == 'REJEITADO';
+  bool get isPendingSync =>
+      syncStatus == 'PENDENTE' || syncStatus == 'REJEITADO';
   bool get isSynced => syncStatus == 'ACEITE' || syncStatus == 'SINCRONIZADO';
 
+  /// "Quadra B · Prédio 14 · Apt 302" ou "Quadra A · Casa 12".
   String get addressLine {
-    final parts = <String>[
-      block,
-      if (building != null && building!.isNotEmpty) building!,
-      if (apartment != null && apartment!.isNotEmpty) 'Ap. ${apartment!}',
-    ];
-    return parts.join(' · ');
+    final quadra = block.trim().length <= 3 ? 'Quadra ${block.trim()}' : block;
+    final number = building?.trim() ?? '';
+    if (residenceType.isBuilding) {
+      return [
+        quadra,
+        if (number.isNotEmpty) 'Prédio $number',
+        if (apartment != null && apartment!.trim().isNotEmpty)
+          'Apt ${apartment!.trim()}',
+      ].join(' · ');
+    }
+    return [quadra, if (number.isNotEmpty) 'Casa $number'].join(' · ');
   }
 
   factory Client.fromApiJson(Map<String, dynamic> json) {
@@ -172,47 +200,47 @@ class Client {
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'code': code,
-        'name': name,
-        'phone': phone,
-        'phone_raw': phoneRaw,
-        'block': block,
-        'residence_type': residenceType.code,
-        'building': building,
-        'apartment': apartment,
-        'location_reference': locationReference,
-        'notes': notes,
-        'status': status.code,
-        'source': source.code,
-        'campaign_id': campaignId,
-        'registered_by': registeredBy,
-        'consent_operational': consentOperational ? 1 : 0,
-        'consent_marketing': consentMarketing ? 1 : 0,
-        'consent_version': consentVersion,
-        'inactive_at': inactiveAt?.toUtc().toIso8601String(),
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_status': syncStatus,
-      };
+    'id': id,
+    'code': code,
+    'name': name,
+    'phone': phone,
+    'phone_raw': phoneRaw,
+    'block': block,
+    'residence_type': residenceType.code,
+    'building': building,
+    'apartment': apartment,
+    'location_reference': locationReference,
+    'notes': notes,
+    'status': status.code,
+    'source': source.code,
+    'campaign_id': campaignId,
+    'registered_by': registeredBy,
+    'consent_operational': consentOperational ? 1 : 0,
+    'consent_marketing': consentMarketing ? 1 : 0,
+    'consent_version': consentVersion,
+    'inactive_at': inactiveAt?.toUtc().toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_status': syncStatus,
+  };
 
   /// Corpo aceite por `POST /api/v1/clients`.
   Map<String, dynamic> toCreateApiJson() => {
-        'name': name,
-        'phone': phoneRaw,
-        'block': block,
-        'residenceType': residenceType.code,
-        if (building != null && building!.isNotEmpty) 'building': building,
-        if (apartment != null && apartment!.isNotEmpty) 'apartment': apartment,
-        'locationReference': locationReference,
-        if (notes != null && notes!.isNotEmpty) 'notes': notes,
-        'status': status.code,
-        'source': ClientSource.windows.code,
-        if (campaignId != null) 'campaignId': campaignId,
-        'consentOperational': consentOperational,
-        'consentMarketing': consentMarketing,
-        'consentVersion': consentVersion ?? 'v1',
-      };
+    'name': name,
+    'phone': phoneRaw,
+    'block': block,
+    'residenceType': residenceType.code,
+    if (building != null && building!.isNotEmpty) 'building': building,
+    if (apartment != null && apartment!.isNotEmpty) 'apartment': apartment,
+    'locationReference': locationReference,
+    if (notes != null && notes!.isNotEmpty) 'notes': notes,
+    'status': status.code,
+    'source': ClientSource.windows.code,
+    if (campaignId != null) 'campaignId': campaignId,
+    'consentOperational': consentOperational,
+    'consentMarketing': consentMarketing,
+    'consentVersion': consentVersion ?? 'v1',
+  };
 }
 
 DateTime? _parseDate(dynamic value) {

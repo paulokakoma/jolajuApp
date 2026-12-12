@@ -25,7 +25,9 @@ class BottleRepository {
 
   /// Substitui os saldos locais pelos do servidor (`GET /bottles/balances`).
   /// O servidor conta garrafões individuais; aqui agregam-se por detentor.
-  Future<void> replaceBalancesFromServer(List<Map<String, dynamic>> rows) async {
+  Future<void> replaceBalancesFromServer(
+    List<Map<String, dynamic>> rows,
+  ) async {
     final now = DateTime.now().toUtc().toIso8601String();
     final grouped = <String, Map<String, Object?>>{};
     for (final row in rows) {
@@ -63,7 +65,13 @@ class BottleRepository {
           _ => ('', ''),
         };
         if (table.isEmpty) return HolderType.fromCode(type).label;
-        final found = await txn.query(table, columns: [column], where: 'id = ?', whereArgs: [id], limit: 1);
+        final found = await txn.query(
+          table,
+          columns: [column],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
         return found.isEmpty
             ? '${HolderType.fromCode(type).label} ${id.substring(0, id.length < 8 ? id.length : 8)}'
             : found.first[column] as String;
@@ -105,14 +113,17 @@ class BottleRepository {
   }
 
   Future<BottleTotals> totalsFor(HolderType type) async {
-    final rows = await database.db.rawQuery('''
+    final rows = await database.db.rawQuery(
+      '''
       SELECT
         COALESCE(SUM(full_count), 0) AS full,
         COALESCE(SUM(empty_count), 0) AS empty,
         COALESCE(SUM(damaged_count), 0) AS damaged
       FROM bottle_balances
       WHERE holder_type = ?
-    ''', [type.code]);
+    ''',
+      [type.code],
+    );
     final row = rows.first;
     return BottleTotals(
       full: (row['full'] as num?)?.toInt() ?? 0,
@@ -130,8 +141,10 @@ class BottleRepository {
     String? notes,
   }) async {
     if (quantity < 1) {
-      throw const AppException('Indique uma quantidade válida.',
-          code: 'INVALID_QUANTITY');
+      throw const AppException(
+        'Indique uma quantidade válida.',
+        code: 'INVALID_QUANTITY',
+      );
     }
     if (from.id == to.id) {
       throw const AppException(
@@ -217,10 +230,7 @@ class BottleRepository {
     final next = (current + delta).clamp(0, 1 << 30);
     await txn.update(
       'bottle_balances',
-      {
-        column: next,
-        'updated_at': now.toIso8601String(),
-      },
+      {column: next, 'updated_at': now.toIso8601String()},
       where: 'id = ?',
       whereArgs: [balance.id],
     );

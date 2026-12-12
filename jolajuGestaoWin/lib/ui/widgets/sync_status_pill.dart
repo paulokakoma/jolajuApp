@@ -7,10 +7,7 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../data/sync/sync_service.dart';
 
 class SyncStatusPill extends StatelessWidget {
-  const SyncStatusPill({
-    super.key,
-    required this.onOpenSync,
-  });
+  const SyncStatusPill({super.key, required this.onOpenSync});
 
   final VoidCallback onOpenSync;
 
@@ -33,14 +30,15 @@ class SyncStatusPill extends StatelessWidget {
       bg = tokens.infoContainer;
       fg = tokens.onInfoContainer;
       icon = Icons.sync;
-      label = 'A sincronizar...';
+      label = 'A sincronizar…';
       semantics = 'Sincronização em curso';
     } else if (hasAttention) {
       bg = tokens.dangerContainer;
       fg = tokens.onDangerContainer;
       icon = Icons.sync_problem_outlined;
       label = '${sync.attentionCount} com atenção';
-      semantics = '${sync.attentionCount} registos com atenção na sincronização';
+      semantics =
+          '${sync.attentionCount} registos com atenção na sincronização';
     } else if (hasPending) {
       bg = tokens.warningContainer;
       fg = tokens.onWarningContainer;
@@ -108,9 +106,9 @@ class SyncStatusPill extends StatelessWidget {
                     Text(
                       label,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: fg,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                        color: fg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -120,9 +118,7 @@ class SyncStatusPill extends StatelessWidget {
             Tooltip(
               message: 'Sincronizar agora (Ctrl+R)',
               child: InkWell(
-                onTap: sync.syncing
-                    ? null
-                    : () => syncWithLogin(context),
+                onTap: sync.syncing ? null : () => syncWithLogin(context),
                 borderRadius: const BorderRadius.horizontal(
                   right: Radius.circular(JolajuRadius.pill),
                 ),

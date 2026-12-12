@@ -27,6 +27,14 @@ class AuthController extends ChangeNotifier {
   String? _error;
   String? _notice;
 
+  /// Credenciais do último login certo, para voltar a entrar no servidor
+  /// sozinho. Carregadas do cofre do sistema no arranque.
+  ({String username, String password})? _credentials;
+
+  /// A única mensagem de erro do login.
+  static const String wrongCredentials =
+      'Utilizador ou palavra-passe incorretos.';
+
   AuthSession? get session => _session;
   bool get initialized => _initialized;
   bool get busy => _busy;
@@ -55,6 +63,7 @@ class AuthController extends ChangeNotifier {
   Future<void> initialize() async {
     try {
       api.deviceId = await store.ensureDeviceId();
+      _credentials = await store.readCredentials();
       api.onSessionRefreshed = _persistRefreshedSession;
       final stored = await store.read();
       if (stored != null) {
@@ -93,46 +102,153 @@ class AuthController extends ChangeNotifier {
       );
       await store.write(session);
       _session = session;
+      await _remember(username, password);
       _syncActor(session);
       return true;
     } on ApiException catch (exception) {
-      if (exception.isNetworkError) {
-        final offlineUser = await userRepository.authenticateOffline(
-          username: username,
-          password: password,
-        );
-        if (offlineUser != null) {
-          final offlineSession = AuthSession(
-            accessToken: '',
-            refreshToken: '',
-            user: offlineUser,
-            obtainedAt: DateTime.now().toUtc(),
-            offline: true,
-          );
-          await store.write(offlineSession);
-          api.setSession(offlineSession);
-          _session = offlineSession;
-          _notice =
-              'Sessão offline iniciada. Os dados ficam neste dispositivo; '
-              'termine a sessão e volte a entrar com internet para sincronizar.';
-          _syncActor(offlineSession);
-          return true;
-        }
-        _error =
-            'Não foi possível autenticar offline. Verifique os dados ou '
-            'ligue-se à internet para iniciar sessão.';
-        return false;
+      // Sem rede ou servidor indisponível: entra com a base local.
+      if (_serverUnavailable(exception)) {
+        return _loginOffline(username: username, password: password);
       }
-      _error = exception.message;
+      _error = wrongCredentials;
       return false;
-    } catch (exception) {
+    } catch (_) {
+      // Qualquer outra falha a falar com o servidor: tenta a base local.
       api.clearSession();
-      _error = 'Não foi possível iniciar sessão: $exception';
-      return false;
+      return _loginOffline(username: username, password: password);
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Sem rede, tempo esgotado ou o servidor a responder com erro (5xx, ou
+  /// 404/502 de um proxy à frente da API).
+  static bool _serverUnavailable(ApiException e) =>
+      e.isNetworkError || e.status >= 500 || e.status == 404;
+
+  Future<bool> _loginOffline({
+    required String username,
+    required String password,
+  }) async {
+    final offlineUser = await userRepository.authenticateOffline(
+      username: username,
+      password: password,
+    );
+    if (offlineUser == null) {
+      _error = wrongCredentials;
+      return false;
+    }
+    final offlineSession = AuthSession(
+      accessToken: '',
+      refreshToken: '',
+      user: offlineUser,
+      obtainedAt: DateTime.now().toUtc(),
+      offline: true,
+    );
+    await store.write(offlineSession);
+    api.setSession(offlineSession);
+    _session = offlineSession;
+    await _remember(username, password);
+    _notice = null;
+    _syncActor(offlineSession);
+    return true;
+  }
+
+  /// Garante sessão no servidor sem pedir nada à pessoa: se a sessão é
+  /// offline (ou o servidor deixou de aceitar o token), volta a entrar com
+  /// as credenciais do último login certo. Devolve `true` com sessão online.
+  Future<bool> tryGoOnline() async {
+    final current = _session;
+    if (current == null) return false;
+    if (!current.offline && api.hasSession) return true;
+    final credentials = _credentials;
+    if (credentials == null || _busy) return false;
+    try {
+      final session = await api.login(
+        username: credentials.username,
+        password: credentials.password,
+      );
+      // A palavra-passe é a guardada: o verificador local já corresponde,
+      // por isso não se recalcula (é a parte lenta).
+      await userRepository.cacheAuthenticatedUser(session.user);
+      await store.write(session);
+      _session = session;
+      _notice = null;
+      _syncActor(session);
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      if (!_serverUnavailable(e)) {
+        // A palavra-passe mudou no servidor: deixa de tentar sozinho.
+        _credentials = null;
+        await store.clearCredentials();
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Muda o nome do gestor no servidor e na base local. Devolve uma
+  /// mensagem de erro, ou `null` se correu bem.
+  Future<String?> changeName(String fullName) async {
+    final current = _session;
+    final name = fullName.trim();
+    if (current == null || name.isEmpty) return 'Indique o nome.';
+    if (!await tryGoOnline()) return _needsServer;
+    try {
+      await api.updateMe(fullName: name);
+    } on ApiException catch (e) {
+      return _serverUnavailable(e) ? _needsServer : e.message;
+    }
+    final user = UserSummary(
+      id: current.user.id,
+      username: current.user.username,
+      fullName: name,
+      email: current.user.email,
+      roles: current.user.roles,
+    );
+    await userRepository.cacheAuthenticatedUser(user);
+    _session = (_session ?? current).copyWith(user: user);
+    await store.write(_session!);
+    notifyListeners();
+    return null;
+  }
+
+  /// Muda a palavra-passe no servidor e, a seguir, na base local (para o
+  /// login sem servidor aceitar a nova). Devolve uma mensagem de erro, ou
+  /// `null` se correu bem.
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final current = _session;
+    if (current == null) return 'Sem sessão iniciada.';
+    if (!await tryGoOnline()) return _needsServer;
+    try {
+      await api.changeMyPassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      );
+    } on ApiException catch (e) {
+      if (_serverUnavailable(e)) return _needsServer;
+      return e.code == 'WRONG_PASSWORD'
+          ? 'A palavra-passe atual está incorreta.'
+          : e.message;
+    }
+    final user = _session?.user ?? current.user;
+    await userRepository.cacheAuthenticatedUser(user, password: newPassword);
+    await _remember(user.username, newPassword);
+    return null;
+  }
+
+  static const String _needsServer =
+      'Esta alteração é feita no servidor e fica disponível quando houver ligação.';
+
+  Future<void> _remember(String username, String password) async {
+    _credentials = (username: username.trim(), password: password);
+    await store.writeCredentials(username.trim(), password);
   }
 
   Future<void> logout() async {
@@ -144,7 +260,9 @@ class AuthController extends ChangeNotifier {
       // O verificador offline (PBKDF2) mantém-se: permite voltar a entrar
       // sem internet. É substituído no próximo login online bem-sucedido.
       await store.clear();
+      await store.clearCredentials();
       _session = null;
+      _credentials = null;
       _error = null;
       _notice = null;
       outboxActor.update(

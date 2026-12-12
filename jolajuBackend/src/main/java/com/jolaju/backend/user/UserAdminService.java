@@ -20,8 +20,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Gestão de utilizadores (entregadores, gestores, financeiro, armazém).
- * Cada alteração é auditada e publicada no change feed como {@code USER}.
+ * Gestão das contas dos entregadores. O sistema tem um único gestor (o
+ * administrador criado no arranque): só se criam e alteram contas com o
+ * perfil {@code COURIER}. Cada alteração é auditada e publicada no change
+ * feed como {@code USER}.
  */
 @Service
 public class UserAdminService {
@@ -57,8 +59,8 @@ public class UserAdminService {
 		if (userRepository.findByUsernameIgnoreCase(username).isPresent()) {
 			throw ApiException.conflict("USERNAME_TAKEN", "Já existe um utilizador com este nome de acesso.");
 		}
-		Set<Role> roles = roles(request.roles());
-		requireAdminForAdminRole(roles, actor);
+		// Só existem contas de entregador; o perfil pedido é ignorado.
+		Set<Role> roles = new HashSet<>(Set.of(courierRole()));
 		User user = User.create(username, blankToNull(request.email()),
 				passwordEncoder.encode(request.password()), request.fullName().trim(), roles);
 		userRepository.save(user);
@@ -69,22 +71,14 @@ public class UserAdminService {
 
 	@Transactional
 	public UserView update(UUID id, UpdateUserRequest request, AuthenticatedUser actor, String deviceId) {
-		User user = find(id);
+		User user = findCourier(id);
 		if (request.fullName() != null) {
 			user.rename(request.fullName().trim());
 		}
 		if (request.email() != null) {
 			user.changeEmail(blankToNull(request.email()));
 		}
-		if (request.roles() != null) {
-			Set<Role> roles = roles(request.roles());
-			requireAdminForAdminRole(roles, actor);
-			if (actor != null && actor.id().equals(id) && roles.stream().noneMatch(r -> r.getCode() == RoleCode.ADMIN)
-					&& user.roleCodes().contains(RoleCode.ADMIN.name())) {
-				throw ApiException.badRequest("CANNOT_DEMOTE_SELF", "Não pode retirar o seu próprio perfil de administrador.");
-			}
-			user.replaceRoles(roles);
-		}
+		// O perfil não muda: a conta continua a ser de entregador.
 		if (request.status() != null) {
 			if (actor != null && actor.id().equals(id) && request.status() != UserStatus.ACTIVE) {
 				throw ApiException.badRequest("CANNOT_DISABLE_SELF", "Não pode desativar a sua própria conta.");
@@ -99,7 +93,7 @@ public class UserAdminService {
 
 	@Transactional
 	public void resetPassword(UUID id, String password, AuthenticatedUser actor, String deviceId) {
-		User user = find(id);
+		User user = findCourier(id);
 		user.changePassword(passwordEncoder.encode(password));
 		userRepository.save(user);
 		eventRecorder.record("USER_PASSWORD_RESET", "USER", id, actor, deviceId, Map.of("userId", id));
@@ -112,24 +106,19 @@ public class UserAdminService {
 				actor == null ? null : actor.id(), deviceId);
 	}
 
-	private void requireAdminForAdminRole(Set<Role> roles, AuthenticatedUser actor) {
-		boolean grantsAdmin = roles.stream().anyMatch(r -> r.getCode() == RoleCode.ADMIN);
-		if (grantsAdmin && (actor == null || !actor.hasRole("ADMIN"))) {
-			throw ApiException.forbidden("ADMIN_REQUIRED", "Só um administrador pode atribuir o perfil de administrador.");
-		}
+	private Role courierRole() {
+		return roleRepository.findByCode(RoleCode.COURIER)
+				.orElseThrow(() -> new IllegalStateException("Perfil COURIER não encontrado."));
 	}
 
-	private Set<Role> roles(Set<String> codes) {
-		Set<Role> roles = new HashSet<>();
-		for (String code : codes) {
-			RoleCode roleCode = roleCode(code);
-			roles.add(roleRepository.findByCode(roleCode)
-					.orElseThrow(() -> ApiException.badRequest("INVALID_ROLE", "Perfil inexistente: " + code)));
+	/** Só as contas de entregador (sem perfil de administrador) se alteram aqui. */
+	private User findCourier(UUID id) {
+		User user = find(id);
+		if (!user.roleCodes().contains(RoleCode.COURIER.name())
+				|| user.roleCodes().contains(RoleCode.ADMIN.name())) {
+			throw ApiException.forbidden("COURIER_ONLY", "Só é possível alterar contas de entregadores.");
 		}
-		if (roles.isEmpty()) {
-			throw ApiException.badRequest("ROLE_REQUIRED", "Indique pelo menos um perfil.");
-		}
-		return roles;
+		return user;
 	}
 
 	private static RoleCode roleCode(String code) {

@@ -12,6 +12,7 @@ import '../widgets/courier_picker.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
 
 /// Diálogo de nova encomenda (com entrega associada). Devolve a encomenda
@@ -22,7 +23,9 @@ Future<Order?> showCreateOrderDialog(BuildContext context) async {
   if (clients.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Registe primeiro um cliente antes de criar uma encomenda.'),
+        content: Text(
+          'Registe primeiro um cliente antes de criar uma encomenda.',
+        ),
       ),
     );
     return null;
@@ -49,7 +52,7 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   late final TextEditingController _searchController;
-  OrderStatus? _statusFilter;
+  _OrderView _view = _OrderView.todas;
   List<Order> _orders = const [];
   bool _loading = true;
   String? _error;
@@ -78,15 +81,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _load() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final items = await context.read<AppDependencies>().orders.list(
-            status: _statusFilter,
-            query: _searchController.text,
-          );
+        statuses: _view.statuses,
+        query: _searchController.text,
+      );
       if (!mounted) return;
       setState(() {
         _orders = items;
@@ -137,9 +142,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await _load();
     } on AppException catch (exception) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(exception.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(exception.message)));
     }
   }
 
@@ -172,21 +176,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ChoiceChip(
-                        label: const Text('Todas'),
-                        selected: _statusFilter == null,
-                        onSelected: (_) {
-                          setState(() => _statusFilter = null);
-                          _load();
-                        },
-                      ),
-                      const SizedBox(width: JolajuSpacing.x2),
-                      for (final status in OrderStatus.values) ...[
+                      for (final view in _OrderView.values) ...[
                         ChoiceChip(
-                          label: Text(status.label),
-                          selected: _statusFilter == status,
+                          label: Text(view.label),
+                          selected: _view == view,
                           onSelected: (_) {
-                            setState(() => _statusFilter = status);
+                            setState(() => _view = view);
                             _load();
                           },
                         ),
@@ -212,217 +207,194 @@ class _OrdersScreenState extends State<OrdersScreen> {
               subtitle: '${_orders.length} encomenda(s) registada(s)',
               padding: EdgeInsets.zero,
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const TableSkeleton(columns: 7)
                   : _error != null
-                      ? EmptyState(
-                          icon: Icons.error_outline,
-                          title: 'Erro ao carregar encomendas',
-                          message: _error!,
-                          actionLabel: 'Tentar novamente',
-                          onAction: _load,
-                        )
-                      : _orders.isEmpty
-                          ? EmptyState(
-                              icon: Icons.receipt_long_outlined,
-                              title: 'Ainda não há encomendas',
-                              message:
-                                  'Crie uma encomenda para gerar automaticamente a entrega correspondente.',
-                              actionLabel: 'Nova encomenda',
-                              onAction: _openCreateDialog,
-                            )
-                          : SingleChildScrollView(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DataTable(
-                                  columns: const [
-                                    DataColumn(label: Text('CÓDIGO')),
-                                    DataColumn(label: Text('CLIENTE')),
-                                    DataColumn(label: Text('DESCRIÇÃO')),
-                                    DataColumn(
-                                      numeric: true,
-                                      label: Text('CHEIOS'),
+                  ? EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'Erro ao carregar encomendas',
+                      message: _error!,
+                      actionLabel: 'Tentar novamente',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: _load,
+                    )
+                  : _orders.isEmpty
+                  ? EmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Ainda não há encomendas',
+                      message: 'Crie uma encomenda para gerar automaticamente a entrega correspondente.',
+                      actionLabel: 'Nova encomenda',
+                      onAction: _openCreateDialog,
+                    )
+                  : SingleChildScrollView(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          columns: const [
+                            DataColumn(label: Text('CÓDIGO')),
+                            DataColumn(label: Text('CLIENTE')),
+                            DataColumn(label: Text('DESCRIÇÃO')),
+                            DataColumn(numeric: true, label: Text('CHEIOS')),
+                            DataColumn(numeric: true, label: Text('VAZIOS')),
+                            DataColumn(
+                              numeric: true,
+                              label: Text('TOTAL (AOA)'),
+                            ),
+                            DataColumn(label: Text('ESTADO')),
+                            DataColumn(label: Text('SINCRONIZAÇÃO')),
+                            DataColumn(label: Text('AÇÕES')),
+                          ],
+                          rows: [
+                            for (final order in _orders)
+                              DataRow(
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      order.code,
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: tokens.textMuted,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
                                     ),
-                                    DataColumn(
-                                      numeric: true,
-                                      label: Text('VAZIOS'),
-                                    ),
-                                    DataColumn(
-                                      numeric: true,
-                                      label: Text('TOTAL (AOA)'),
-                                    ),
-                                    DataColumn(label: Text('ESTADO')),
-                                    DataColumn(label: Text('SINCRONIZAÇÃO')),
-                                    DataColumn(label: Text('AÇÕES')),
-                                  ],
-                                  rows: [
-                                    for (final order in _orders)
-                                      DataRow(
-                                        cells: [
-                                          DataCell(
-                                            Text(
-                                              order.code,
-                                              style: theme.textTheme.labelMedium
-                                                  ?.copyWith(
-                                                color: tokens.textMuted,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  order.clientName,
-                                                  style: theme
-                                                      .textTheme.titleSmall
-                                                      ?.copyWith(
-                                                    color: tokens.textStrong,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  order.clientPhone,
-                                                  style:
-                                                      theme.textTheme.bodySmall,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          DataCell(
-                                            ConstrainedBox(
-                                              constraints: const BoxConstraints(
-                                                maxWidth: 220,
-                                              ),
-                                              child: Text(
-                                                order.description,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              '${order.bottlesFull}',
-                                              style: const TextStyle(
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              '${order.bottlesEmpty}',
-                                              style: const TextStyle(
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              Formats.money(
-                                                order.totalAmount,
-                                                withSymbol: false,
-                                              ),
-                                              style: theme.textTheme.titleSmall
-                                                  ?.copyWith(
+                                  ),
+                                  DataCell(
+                                    Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          order.clientName,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
                                                 color: tokens.textStrong,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
                                               ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            _OrderStatusChip(
-                                              status: order.status,
-                                            ),
-                                          ),
-                                          DataCell(
-                                            SyncStatusChip(
-                                              syncStatus: order.syncStatus,
-                                            ),
-                                          ),
-                                          DataCell(
-                                            order.status ==
-                                                        OrderStatus.concluida ||
-                                                    order.status ==
-                                                        OrderStatus.cancelada
-                                                ? Text(
-                                                    'Fechada',
-                                                    style: theme
-                                                        .textTheme.bodySmall,
-                                                  )
-                                                : PopupMenuButton<OrderStatus>(
-                                                    tooltip: 'Alterar estado',
-                                                    onSelected: (next) =>
-                                                        _changeStatus(
-                                                            order, next),
-                                                    itemBuilder: (_) => [
-                                                      if (order.status ==
-                                                          OrderStatus.nova)
-                                                        const PopupMenuItem(
-                                                          value: OrderStatus
-                                                              .confirmada,
-                                                          child:
-                                                              Text('Confirmar'),
-                                                        ),
-                                                      if (order.status !=
-                                                          OrderStatus
-                                                              .emPreparacao)
-                                                        const PopupMenuItem(
-                                                          value: OrderStatus
-                                                              .emPreparacao,
-                                                          child: Text(
-                                                              'Em preparação'),
-                                                        ),
-                                                      if (order.status !=
-                                                          OrderStatus.emEntrega)
-                                                        const PopupMenuItem(
-                                                          value: OrderStatus
-                                                              .emEntrega,
-                                                          child:
-                                                              Text('Em entrega'),
-                                                        ),
-                                                      const PopupMenuItem(
-                                                        value: OrderStatus
-                                                            .cancelada,
-                                                        child: Text('Cancelar'),
-                                                      ),
-                                                    ],
-                                                    child: const Padding(
-                                                      padding:
-                                                          EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 4,
-                                                      ),
-                                                      child: Row(
-                                                        mainAxisSize:
-                                                            MainAxisSize.min,
-                                                        children: [
-                                                          Text('Estado'),
-                                                          Icon(
-                                                            Icons
-                                                                .arrow_drop_down,
-                                                            size: 18,
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                          ),
+                                        ),
+                                        Text(
+                                          order.clientPhone,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  DataCell(
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 220,
+                                      ),
+                                      child: Text(
+                                        order.description,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      '${order.bottlesFull}',
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
                                         ],
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      '${order.bottlesEmpty}',
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      Formats.money(
+                                        order.totalAmount,
+                                        withSymbol: false,
+                                      ),
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            color: tokens.textStrong,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    _OrderStatusChip(status: order.status),
+                                  ),
+                                  DataCell(
+                                    SyncStatusChip(
+                                      syncStatus: order.syncStatus,
+                                    ),
+                                  ),
+                                  DataCell(
+                                    order.status == OrderStatus.concluida ||
+                                            order.status ==
+                                                OrderStatus.cancelada
+                                        ? Text(
+                                            'Fechada',
+                                            style: theme.textTheme.bodySmall,
+                                          )
+                                        : PopupMenuButton<OrderStatus>(
+                                            tooltip: 'Alterar estado',
+                                            onSelected: (next) =>
+                                                _changeStatus(order, next),
+                                            itemBuilder: (_) => [
+                                              if (order.status ==
+                                                  OrderStatus.nova)
+                                                const PopupMenuItem(
+                                                  value: OrderStatus.confirmada,
+                                                  child: Text('Confirmar'),
+                                                ),
+                                              if (order.status !=
+                                                  OrderStatus.emPreparacao)
+                                                const PopupMenuItem(
+                                                  value:
+                                                      OrderStatus.emPreparacao,
+                                                  child: Text('Em preparação'),
+                                                ),
+                                              if (order.status !=
+                                                  OrderStatus.emEntrega)
+                                                const PopupMenuItem(
+                                                  value: OrderStatus.emEntrega,
+                                                  child: Text('Em entrega'),
+                                                ),
+                                              const PopupMenuItem(
+                                                value: OrderStatus.cancelada,
+                                                child: Text('Cancelar'),
+                                              ),
+                                            ],
+                                            child: const Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 4,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text('Estado'),
+                                                  Icon(
+                                                    Icons.arrow_drop_down,
+                                                    size: 18,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                ],
                               ),
-                            ),
+                          ],
+                        ),
+                      ),
+                    ),
             ),
           ),
         ],
@@ -442,17 +414,17 @@ class _OrderStatusChip extends StatelessWidget {
       OrderStatus.nova => (SemanticTone.info, Icons.fiber_new_outlined),
       OrderStatus.confirmada => (SemanticTone.info, Icons.check_outlined),
       OrderStatus.emPreparacao => (
-          SemanticTone.primary,
-          Icons.inventory_2_outlined,
-        ),
+        SemanticTone.primary,
+        Icons.inventory_2_outlined,
+      ),
       OrderStatus.emEntrega => (
-          SemanticTone.aqua,
-          Icons.local_shipping_outlined,
-        ),
+        SemanticTone.aqua,
+        Icons.local_shipping_outlined,
+      ),
       OrderStatus.concluida => (
-          SemanticTone.success,
-          Icons.check_circle_outline,
-        ),
+        SemanticTone.success,
+        Icons.check_circle_outline,
+      ),
       OrderStatus.cancelada => (SemanticTone.neutral, Icons.cancel_outlined),
     };
     return StatusChip(label: status.label, tone: tone, icon: icon);
@@ -474,8 +446,9 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
   final _bottlesFullController = TextEditingController(text: '2');
   final _bottlesEmptyController = TextEditingController(text: '2');
   final _unitPriceController = TextEditingController(text: '1500');
-  final _descriptionController =
-      TextEditingController(text: 'Água purificada 20L');
+  final _descriptionController = TextEditingController(
+    text: 'Água purificada 20L',
+  );
   final _notesController = TextEditingController();
   DateTime _scheduledAt = DateTime.now().add(const Duration(hours: 2));
   ManagedUser? _courier;
@@ -489,6 +462,11 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       (c) => c.isActive,
       orElse: () => widget.clients.first,
     );
+    // Preço do garrafão definido em Configurações › Produtos e preços.
+    context.read<AppDependencies>().settings.bottlePrice().then((price) {
+      if (!mounted) return;
+      setState(() => _unitPriceController.text = price.toStringAsFixed(0));
+    });
   }
 
   @override
@@ -503,7 +481,8 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
 
   double get _computedTotal {
     final qty = int.tryParse(_bottlesFullController.text.trim()) ?? 0;
-    final price = double.tryParse(
+    final price =
+        double.tryParse(
           _unitPriceController.text.trim().replaceAll(',', '.'),
         ) ??
         0;
@@ -539,16 +518,16 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       final full = int.tryParse(_bottlesFullController.text.trim()) ?? 0;
       final empty = int.tryParse(_bottlesEmptyController.text.trim()) ?? 0;
       final created = await context.read<AppDependencies>().orders.createLocal(
-            client: _selectedClient,
-            bottlesFull: full,
-            bottlesEmpty: empty,
-            totalAmount: _computedTotal,
-            description: _descriptionController.text,
-            notes: _notesController.text,
-            scheduledAt: _scheduledAt,
-            courierId: _courier?.id,
-            courierName: _courier?.fullName,
-          );
+        client: _selectedClient,
+        bottlesFull: full,
+        bottlesEmpty: empty,
+        totalAmount: _computedTotal,
+        description: _descriptionController.text,
+        notes: _notesController.text,
+        scheduledAt: _scheduledAt,
+        courierId: _courier?.id,
+        courierName: _courier?.fullName,
+      );
       if (!mounted) return;
       Navigator.of(context).pop(created);
     } on AppException catch (exception) {
@@ -667,9 +646,7 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
                       child: OutlinedButton.icon(
                         onPressed: _pickDate,
                         icon: const Icon(Icons.event_outlined, size: 18),
-                        label: Text(
-                          'Entrega: ${Formats.date(_scheduledAt)}',
-                        ),
+                        label: Text('Entrega: ${Formats.date(_scheduledAt)}'),
                       ),
                     ),
                     const SizedBox(width: JolajuSpacing.x4),
@@ -723,4 +700,21 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       ],
     );
   }
+}
+
+/// Filtros da lista: os estados intermédios juntam-se em "Em aberto".
+enum _OrderView {
+  todas('Todas', null),
+  abertas('Em aberto', {
+    OrderStatus.nova,
+    OrderStatus.confirmada,
+    OrderStatus.emPreparacao,
+    OrderStatus.emEntrega,
+  }),
+  concluidas('Concluídas', {OrderStatus.concluida}),
+  canceladas('Canceladas', {OrderStatus.cancelada});
+
+  const _OrderView(this.label, this.statuses);
+  final String label;
+  final Set<OrderStatus>? statuses;
 }

@@ -9,6 +9,8 @@ import '../../data/models/client.dart';
 import '../../data/repositories/client_repository.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
+import 'client_details_screen.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
 
 /// Diálogo de novo cliente. Devolve o cliente criado, ou `null`.
@@ -64,6 +66,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
   }
 
   Future<void> _load() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -104,22 +108,24 @@ class _ClientsScreenState extends State<ClientsScreen> {
     );
   }
 
-  Future<void> _openDetailDialog(Client client) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _ClientDetailDialog(
-        client: client,
-        onUpdated: () {
-          widget.onDataChanged();
-          context.read<AppDependencies>().sync.refreshCounts();
-          _load();
-        },
-      ),
-    );
-  }
+  /// Cliente aberto na página de detalhes (dentro deste ecrã).
+  Client? _opened;
+
+  void _openDetails(Client client) => setState(() => _opened = client);
 
   @override
   Widget build(BuildContext context) {
+    final opened = _opened;
+    if (opened != null) {
+      return ClientDetailsScreen(
+        clientId: opened.id,
+        onDataChanged: widget.onDataChanged,
+        onBack: () {
+          setState(() => _opened = null);
+          _load();
+        },
+      );
+    }
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
 
@@ -198,114 +204,109 @@ class _ClientsScreenState extends State<ClientsScreen> {
               subtitle: '${_clients.length} registo(s) na base local',
               padding: EdgeInsets.zero,
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const TableSkeleton(columns: 8)
                   : _error != null
-                      ? EmptyState(
-                          icon: Icons.error_outline,
-                          title: 'Erro ao carregar clientes',
-                          message: _error!,
-                          actionLabel: 'Tentar novamente',
-                          onAction: _load,
-                        )
-                      : _clients.isEmpty
-                          ? EmptyState(
-                              icon: Icons.groups_outlined,
-                              title: 'Ainda não há clientes registados',
-                              message:
-                                  'Adicione um cliente para registar encomendas, entregas e controlo de garrafões.',
-                              actionLabel: 'Novo cliente',
-                              onAction: _openCreateDialog,
-                            )
-                          : SingleChildScrollView(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DataTable(
-                                  showCheckboxColumn: false,
-                                  columns: const [
-                                    DataColumn(label: Text('CÓDIGO')),
-                                    DataColumn(label: Text('NOME')),
-                                    DataColumn(label: Text('TELEFONE')),
-                                    DataColumn(label: Text('MORADA')),
-                                    DataColumn(label: Text('ESTADO')),
-                                    DataColumn(label: Text('ORIGEM')),
-                                    DataColumn(label: Text('SINCRONIZAÇÃO')),
-                                    DataColumn(label: Text('ATUALIZADO')),
-                                  ],
-                                  rows: [
-                                    for (final client in _clients)
-                                      DataRow(
-                                        onSelectChanged: (_) =>
-                                            _openDetailDialog(client),
-                                        cells: [
-                                          DataCell(
-                                            Text(
-                                              client.code,
-                                              style: theme.textTheme.labelMedium
-                                                  ?.copyWith(
-                                                color: tokens.textMuted,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
+                  ? EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'Erro ao carregar clientes',
+                      message: _error!,
+                      actionLabel: 'Tentar novamente',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: _load,
+                    )
+                  : _clients.isEmpty
+                  ? EmptyState(
+                      icon: Icons.groups_outlined,
+                      title: 'Ainda não há clientes registados',
+                      message: 'Adicione um cliente para registar encomendas, entregas e controlo de garrafões.',
+                      actionLabel: 'Novo cliente',
+                      onAction: _openCreateDialog,
+                    )
+                  : SingleChildScrollView(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          showCheckboxColumn: false,
+                          columns: const [
+                            DataColumn(label: Text('CÓDIGO')),
+                            DataColumn(label: Text('NOME')),
+                            DataColumn(label: Text('TELEFONE')),
+                            DataColumn(label: Text('MORADA')),
+                            DataColumn(label: Text('ESTADO')),
+                            DataColumn(label: Text('ORIGEM')),
+                            DataColumn(label: Text('SINCRONIZAÇÃO')),
+                            DataColumn(label: Text('ATUALIZADO')),
+                          ],
+                          rows: [
+                            for (final client in _clients)
+                              DataRow(
+                                onSelectChanged: (_) => _openDetails(client),
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      client.code,
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: tokens.textMuted,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
                                           ),
-                                          DataCell(
-                                            Text(
-                                              client.name,
-                                              style: theme.textTheme.titleSmall
-                                                  ?.copyWith(
-                                                color: tokens.textStrong,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              client.phone,
-                                              style: const TextStyle(
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            ConstrainedBox(
-                                              constraints: const BoxConstraints(
-                                                maxWidth: 260,
-                                              ),
-                                              child: Text(
-                                                client.addressLine,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            _ClientStatusChip(
-                                              status: client.status,
-                                            ),
-                                          ),
-                                          DataCell(Text(client.source.label)),
-                                          DataCell(
-                                            SyncStatusChip(
-                                              syncStatus: client.syncStatus,
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              Formats.date(client.updatedAt),
-                                              style: const TextStyle(
-                                                fontFeatures: [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      client.name,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(color: tokens.textStrong),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      client.phone,
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
                                         ],
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 260,
+                                      ),
+                                      child: Text(
+                                        client.addressLine,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    ClientStatusChip(status: client.status),
+                                  ),
+                                  DataCell(Text(client.source.label)),
+                                  DataCell(
+                                    SyncStatusChip(
+                                      syncStatus: client.syncStatus,
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      Formats.date(client.updatedAt),
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
+                          ],
+                        ),
+                      ),
+                    ),
             ),
           ),
         ],
@@ -314,8 +315,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
   }
 }
 
-class _ClientStatusChip extends StatelessWidget {
-  const _ClientStatusChip({required this.status});
+class ClientStatusChip extends StatelessWidget {
+  const ClientStatusChip({super.key, required this.status});
 
   final ClientStatus status;
 
@@ -325,7 +326,10 @@ class _ClientStatusChip extends StatelessWidget {
       ClientStatus.ativo => (SemanticTone.success, Icons.check_circle_outline),
       ClientStatus.interessado => (SemanticTone.info, Icons.thumb_up_outlined),
       ClientStatus.prospecto => (SemanticTone.neutral, Icons.person_outline),
-      ClientStatus.inativo => (SemanticTone.neutral, Icons.pause_circle_outline),
+      ClientStatus.inativo => (
+        SemanticTone.neutral,
+        Icons.pause_circle_outline,
+      ),
     };
     return StatusChip(label: status.label, tone: tone, icon: icon);
   }
@@ -342,7 +346,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _blockController = TextEditingController();
+  final _quadraController = TextEditingController();
   final _buildingController = TextEditingController();
   final _apartmentController = TextEditingController();
   final _referenceController = TextEditingController();
@@ -360,7 +364,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
-    _blockController.dispose();
+    _quadraController.dispose();
     _buildingController.dispose();
     _apartmentController.dispose();
     _referenceController.dispose();
@@ -389,10 +393,10 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
       final created = await deps.clients.createLocal(
         name: _nameController.text,
         phoneRaw: _phoneController.text,
-        block: _blockController.text,
+        block: _quadraController.text.trim(),
         residenceType: _residenceType,
         building: _buildingController.text,
-        apartment: _apartmentController.text,
+        apartment: _residenceType.isBuilding ? _apartmentController.text : '',
         locationReference: _referenceController.text,
         notes: _notesController.text,
         status: _status,
@@ -423,9 +427,9 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
   @override
   Widget build(BuildContext context) {
     final tokens = JolajuTokens.of(context);
-    final showBuilding = _residenceType == ResidenceType.apartamento ||
-        _residenceType == ResidenceType.predio;
-    final showApartment = _residenceType == ResidenceType.apartamento;
+    final isBuilding = _residenceType.isBuilding;
+    String? required(String? v, String message) =>
+        (v == null || v.trim().isEmpty) ? message : null;
 
     return AlertDialog(
       title: const Text('Novo cliente'),
@@ -475,12 +479,13 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                     helperText: _phoneCheck == null
                         ? null
                         : _phoneCheck!.exists
-                            ? 'Telefone já associado a ${_phoneCheck!.existing!.name}'
-                            : _phoneCheck!.isValid
-                                ? 'Normalizado: ${_phoneCheck!.normalizedPhone}'
-                                : _phoneCheck!.error,
+                        ? 'Telefone já associado a ${_phoneCheck!.existing!.name}'
+                        : _phoneCheck!.isValid
+                        ? 'Normalizado: ${_phoneCheck!.normalizedPhone}'
+                        : _phoneCheck!.error,
                     helperStyle: TextStyle(
-                      color: _phoneCheck?.exists == true ||
+                      color:
+                          _phoneCheck?.exists == true ||
                               _phoneCheck?.isValid == false
                           ? tokens.danger
                           : tokens.success,
@@ -500,10 +505,10 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                       child: DropdownButtonFormField<ResidenceType>(
                         initialValue: _residenceType,
                         decoration: const InputDecoration(
-                          labelText: 'Tipo de residência',
+                          labelText: 'Tipo de morada',
                         ),
                         items: [
-                          for (final type in ResidenceType.values)
+                          for (final type in ResidenceType.choices)
                             DropdownMenuItem(
                               value: type,
                               child: Text(type.label),
@@ -545,52 +550,63 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                   ],
                 ),
                 const SizedBox(height: JolajuSpacing.x3),
-                TextFormField(
-                  controller: _blockController,
-                  decoration: const InputDecoration(
-                    labelText: 'Zona / Bloco *',
-                    hintText: 'Ex.: Kilamba Bloco B',
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Indique o bloco ou zona.';
-                    }
-                    return null;
-                  },
+                Text(
+                  Caala.name,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: tokens.textMuted),
                 ),
-                if (showBuilding || showApartment) ...[
-                  const SizedBox(height: JolajuSpacing.x3),
-                  Row(
-                    children: [
-                      if (showBuilding)
-                        Expanded(
-                          child: TextFormField(
-                            controller: _buildingController,
-                            decoration: const InputDecoration(
-                              labelText: 'Edifício *',
-                            ),
-                          ),
+                const SizedBox(height: JolajuSpacing.x2),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _quadraController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Quadra nº *',
                         ),
-                      if (showBuilding && showApartment)
-                        const SizedBox(width: JolajuSpacing.x3),
-                      if (showApartment)
-                        Expanded(
-                          child: TextFormField(
-                            controller: _apartmentController,
-                            decoration: const InputDecoration(
-                              labelText: 'Apartamento *',
-                            ),
-                          ),
+                        validator: (value) => Caala.isValidQuadra(value ?? '')
+                            ? null
+                            : 'Indique o número da quadra.',
+                      ),
+                    ),
+                    const SizedBox(width: JolajuSpacing.x3),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _buildingController,
+                        decoration: InputDecoration(
+                          labelText: isBuilding ? 'Prédio *' : 'Casa nº *',
                         ),
+                        validator: (v) => required(
+                          v,
+                          isBuilding
+                              ? 'Indique o número do prédio.'
+                              : 'Indique o número da casa.',
+                        ),
+                      ),
+                    ),
+                    if (isBuilding) ...[
+                      const SizedBox(width: JolajuSpacing.x3),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _apartmentController,
+                          decoration: const InputDecoration(
+                            labelText: 'Apartamento *',
+                          ),
+                          validator: (v) =>
+                              required(v, 'Indique o apartamento.'),
+                        ),
+                      ),
                     ],
-                  ),
-                ],
+                  ],
+                ),
                 const SizedBox(height: JolajuSpacing.x3),
                 TextFormField(
                   controller: _referenceController,
                   decoration: const InputDecoration(
                     labelText: 'Referência de localização *',
-                    hintText: 'Ex.: Portão azul ao lado da farmácia',
+                    hintText: 'Ex.: Portão azul, ao lado da escola',
                   ),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
@@ -603,9 +619,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                 TextFormField(
                   controller: _notesController,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Observações',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Observações'),
                 ),
                 const SizedBox(height: JolajuSpacing.x3),
                 CheckboxListTile(
@@ -645,196 +659,6 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
           child: Text(_saving ? 'A guardar...' : 'Guardar cliente'),
         ),
       ],
-    );
-  }
-}
-
-class _ClientDetailDialog extends StatefulWidget {
-  const _ClientDetailDialog({
-    required this.client,
-    required this.onUpdated,
-  });
-
-  final Client client;
-  final VoidCallback onUpdated;
-
-  @override
-  State<_ClientDetailDialog> createState() => _ClientDetailDialogState();
-}
-
-class _ClientDetailDialogState extends State<_ClientDetailDialog> {
-  late Client _client;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _client = widget.client;
-  }
-
-  Future<void> _changeStatus(ClientStatus next) async {
-    String? reason;
-    if (next == ClientStatus.inativo) {
-      reason = await _askReason();
-      if (reason == null) return;
-    }
-    if (!mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final deps = context.read<AppDependencies>();
-      final updated = await deps.clients.changeStatus(
-        _client,
-        next,
-        reason: reason,
-      );
-      if (!mounted) return;
-      setState(() {
-        _client = updated;
-        _busy = false;
-      });
-      widget.onUpdated();
-    } on AppException catch (exception) {
-      setState(() {
-        _error = exception.message;
-        _busy = false;
-      });
-    }
-  }
-
-  Future<String?> _askReason() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        // Em janelas baixas o formulário faz scroll em vez de transbordar.
-        scrollable: true,
-        title: const Text('Inativar cliente'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Motivo da inativação *',
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Inativar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (result == null || result.isEmpty) return null;
-    return result;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = JolajuTokens.of(context);
-
-    return AlertDialog(
-      // Em janelas baixas o formulário faz scroll em vez de transbordar.
-      scrollable: true,
-      title: Row(
-        children: [
-          Expanded(child: Text(_client.name)),
-          _ClientStatusChip(status: _client.status),
-        ],
-      ),
-      content: SizedBox(
-        width: JolajuSizes.dialogMd,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_error != null) ...[
-              Text(_error!, style: TextStyle(color: tokens.danger)),
-              const SizedBox(height: JolajuSpacing.x3),
-            ],
-            _InfoLine('Código', _client.code),
-            _InfoLine('Telemóvel', _client.phone),
-            _InfoLine('Morada', _client.addressLine),
-            _InfoLine('Referência', _client.locationReference),
-            _InfoLine('Origem', _client.source.label),
-            _InfoLine('Criado em', Formats.dateTime(_client.createdAt)),
-            if (_client.notes != null && _client.notes!.isNotEmpty)
-              _InfoLine('Observações', _client.notes!),
-            const SizedBox(height: JolajuSpacing.x4),
-            Text(
-              'Alterar estado',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: tokens.textMuted,
-              ),
-            ),
-            const SizedBox(height: JolajuSpacing.x2),
-            Wrap(
-              spacing: JolajuSpacing.x2,
-              runSpacing: JolajuSpacing.x2,
-              children: [
-                for (final next in ClientStatus.values)
-                  if (next != _client.status)
-                    OutlinedButton(
-                      onPressed: _busy ? null : () => _changeStatus(next),
-                      child: Text(next.label),
-                    ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fechar'),
-        ),
-      ],
-    );
-  }
-}
-
-class _InfoLine extends StatelessWidget {
-  const _InfoLine(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = JolajuTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: JolajuSpacing.x2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: tokens.textStrong,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

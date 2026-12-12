@@ -33,7 +33,7 @@ class ClientRepository {
   Future<List<Client>> list({
     String? query,
     ClientStatus? status,
-    int limit = 500,
+    int limit = 200,
   }) async {
     final where = <String>[];
     final args = <Object?>[];
@@ -43,8 +43,10 @@ class ClientRepository {
     }
     final term = query?.trim();
     if (term != null && term.isNotEmpty) {
-      where.add('(LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(code) LIKE ? '
-          'OR LOWER(block) LIKE ?)');
+      where.add(
+        '(LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(code) LIKE ? '
+        'OR LOWER(block) LIKE ?)',
+      );
       final like = '%${term.toLowerCase()}%';
       args.addAll([like, '%$term%', like, like]);
     }
@@ -84,10 +86,7 @@ class ClientRepository {
     try {
       final normalized = PhoneNormalizer.normalize(raw);
       final existing = await findByPhone(normalized);
-      return PhoneCheckResult(
-        normalizedPhone: normalized,
-        existing: existing,
-      );
+      return PhoneCheckResult(normalizedPhone: normalized, existing: existing);
     } on FormatException catch (error) {
       return PhoneCheckResult(normalizedPhone: null, error: error.message);
     }
@@ -132,8 +131,10 @@ class ClientRepository {
   }) async {
     final trimmedName = name.trim();
     if (trimmedName.length < 2) {
-      throw const AppException('Indique o nome do cliente.',
-          code: 'INVALID_NAME');
+      throw const AppException(
+        'Indique o nome do cliente.',
+        code: 'INVALID_NAME',
+      );
     }
     if (!consentOperational) {
       throw const AppException(
@@ -141,16 +142,27 @@ class ClientRepository {
         code: 'CONSENT_REQUIRED',
       );
     }
-    if ((residenceType == ResidenceType.apartamento ||
-            residenceType == ResidenceType.predio) &&
-        (building == null || building.trim().isEmpty)) {
-      throw const AppException('Indique o edifício.',
-          code: 'BUILDING_REQUIRED');
+    // Moradas só na Centralidade da Caála: quadra + casa ou prédio + apt.
+    if (!Caala.isValidQuadra(block)) {
+      throw const AppException(
+        'Indique o número da quadra (Centralidade da Caála).',
+        code: 'INVALID_BLOCK',
+      );
     }
-    if (residenceType == ResidenceType.apartamento &&
+    if (building == null || building.trim().isEmpty) {
+      throw AppException(
+        residenceType.isBuilding
+            ? 'Indique o número do prédio.'
+            : 'Indique o número da casa.',
+        code: 'BUILDING_REQUIRED',
+      );
+    }
+    if (residenceType.isBuilding &&
         (apartment == null || apartment.trim().isEmpty)) {
-      throw const AppException('Indique o apartamento.',
-          code: 'APARTMENT_REQUIRED');
+      throw const AppException(
+        'Indique o apartamento.',
+        code: 'APARTMENT_REQUIRED',
+      );
     }
 
     final phone = PhoneNormalizer.normalize(phoneRaw);
@@ -225,13 +237,17 @@ class ClientRepository {
     String? reason,
   }) async {
     if (client.status == newStatus) {
-      throw const AppException('O cliente já se encontra neste estado.',
-          code: 'SAME_STATUS');
+      throw const AppException(
+        'O cliente já se encontra neste estado.',
+        code: 'SAME_STATUS',
+      );
     }
     if (newStatus == ClientStatus.inativo &&
         (reason == null || reason.trim().isEmpty)) {
-      throw const AppException('Indique o motivo da inativação.',
-          code: 'REASON_REQUIRED');
+      throw const AppException(
+        'Indique o motivo da inativação.',
+        code: 'REASON_REQUIRED',
+      );
     }
     final now = DateTime.now().toUtc();
     final updated = Client(

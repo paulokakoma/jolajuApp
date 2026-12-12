@@ -16,16 +16,10 @@ class WhatsAppRepository {
     final term = query?.trim();
     final rows = await database.db.query(
       'conversations',
-      where: term == null || term.isEmpty
-          ? null
-          : '(LOWER(contact_name) LIKE ? OR phone LIKE ? OR LOWER(last_message) LIKE ?)',
+      where: term == null || term.isEmpty ? null : '(LOWER(contact_name) LIKE ? OR phone LIKE ? OR LOWER(last_message) LIKE ?)',
       whereArgs: term == null || term.isEmpty
           ? null
-          : [
-              '%${term.toLowerCase()}%',
-              '%$term%',
-              '%${term.toLowerCase()}%',
-            ],
+          : ['%${term.toLowerCase()}%', '%$term%', '%${term.toLowerCase()}%'],
       orderBy: 'last_message_at DESC',
       limit: 300,
     );

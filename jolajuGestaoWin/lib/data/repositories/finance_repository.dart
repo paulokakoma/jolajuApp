@@ -2,15 +2,13 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/errors/app_exception.dart';
+import '../../core/utils/formats.dart';
 import '../local/app_database.dart';
 import '../models/finance.dart';
 import '../outbox/outbox_service.dart';
 
 class FinanceSummary {
-  const FinanceSummary({
-    required this.income,
-    required this.expense,
-  });
+  const FinanceSummary({required this.income, required this.expense});
 
   final double income;
   final double expense;
@@ -29,7 +27,7 @@ class FinanceRepository {
     MovementType? type,
     DateTime? from,
     DateTime? to,
-    int limit = 500,
+    int limit = 200,
   }) async {
     final where = <String>[];
     final args = <Object?>[];
@@ -102,12 +100,16 @@ class FinanceRepository {
     bool createdOffline = true,
   }) async {
     if (amount <= 0) {
-      throw const AppException('O valor tem de ser maior do que zero.',
-          code: 'INVALID_AMOUNT');
+      throw const AppException(
+        'O valor tem de ser maior do que zero.',
+        code: 'INVALID_AMOUNT',
+      );
     }
     if (description.trim().isEmpty) {
-      throw const AppException('Indique uma descrição.',
-          code: 'DESCRIPTION_REQUIRED');
+      throw const AppException(
+        'Indique uma descrição.',
+        code: 'DESCRIPTION_REQUIRED',
+      );
     }
     final now = DateTime.now().toUtc();
     final movement = FinanceMovement(
@@ -216,12 +218,16 @@ class FinanceRepository {
     String? notes,
   }) async {
     if (name.trim().isEmpty || payee.trim().isEmpty) {
-      throw const AppException('Indique o nome e o beneficiário da conta.',
-          code: 'NAME_REQUIRED');
+      throw const AppException(
+        'Indique o nome e o beneficiário da conta.',
+        code: 'NAME_REQUIRED',
+      );
     }
     if (estimatedAmount <= 0) {
-      throw const AppException('O valor previsto tem de ser positivo.',
-          code: 'INVALID_AMOUNT');
+      throw const AppException(
+        'O valor previsto tem de ser positivo.',
+        code: 'INVALID_AMOUNT',
+      );
     }
     final now = DateTime.now().toUtc();
     final payable = Payable(
@@ -232,7 +238,8 @@ class FinanceRepository {
       payableType: payableType,
       estimatedAmount: estimatedAmount,
       dueDate: dueDate.toUtc(),
-      alertDate: (alertDate ?? dueDate.subtract(const Duration(days: 3))).toUtc(),
+      alertDate: (alertDate ?? dueDate.subtract(const Duration(days: 3)))
+          .toUtc(),
       status: PayableStatus.pendente,
       paidAmount: 0,
       recurrence: recurrence,
@@ -276,13 +283,15 @@ class FinanceRepository {
     String? notes,
   }) async {
     if (amount <= 0) {
-      throw const AppException('O valor pago tem de ser positivo.',
-          code: 'INVALID_AMOUNT');
+      throw const AppException(
+        'O valor pago tem de ser positivo.',
+        code: 'INVALID_AMOUNT',
+      );
     }
     final outstanding = payable.outstanding;
     if (amount > outstanding + 0.01) {
       throw AppException(
-        'O valor excede o saldo em falta (${outstanding.toStringAsFixed(2)} Kz).',
+        'O valor excede o saldo em falta (${Formats.money(outstanding)}).',
         code: 'AMOUNT_EXCEEDS_OUTSTANDING',
       );
     }
@@ -312,7 +321,8 @@ class FinanceRepository {
         'payables',
         {
           'paid_amount': newPaid,
-          'status': (fullyPaid ? PayableStatus.paga : payable.effectiveStatus).code,
+          'status':
+              (fullyPaid ? PayableStatus.paga : payable.effectiveStatus).code,
           'sync_status': 'PENDENTE',
         },
         where: 'id = ?',

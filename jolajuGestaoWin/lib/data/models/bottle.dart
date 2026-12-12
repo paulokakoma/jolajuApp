@@ -64,21 +64,22 @@ class BottleBalance {
       fullCount: (map['full_count'] as int?) ?? 0,
       emptyCount: (map['empty_count'] as int?) ?? 0,
       damagedCount: (map['damaged_count'] as int?) ?? 0,
-      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
     );
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'holder_type': holderType.code,
-        'holder_id': holderId,
-        'holder_name': holderName,
-        'full_count': fullCount,
-        'empty_count': emptyCount,
-        'damaged_count': damagedCount,
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-      };
+    'id': id,
+    'holder_type': holderType.code,
+    'holder_id': holderId,
+    'holder_name': holderName,
+    'full_count': fullCount,
+    'empty_count': emptyCount,
+    'damaged_count': damagedCount,
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+  };
 }
 
 class BottleMovement {
@@ -118,7 +119,8 @@ class BottleMovement {
       fromHolderName: map['from_holder_name'] as String? ?? '',
       toHolderType: HolderType.fromCode(map['to_holder_type'] as String?),
       toHolderName: map['to_holder_name'] as String? ?? '',
-      occurredAt: DateTime.tryParse(map['occurred_at']?.toString() ?? '') ??
+      occurredAt:
+          DateTime.tryParse(map['occurred_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       notes: map['notes'] as String?,
       syncStatus: map['sync_status'] as String? ?? 'PENDENTE',
@@ -126,16 +128,16 @@ class BottleMovement {
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'bottle_code': bottleCode,
-        'quantity': quantity,
-        'state': state.code,
-        'from_holder_type': fromHolderType.code,
-        'from_holder_name': fromHolderName,
-        'to_holder_type': toHolderType.code,
-        'to_holder_name': toHolderName,
-        'occurred_at': occurredAt.toUtc().toIso8601String(),
-        'notes': notes,
-        'sync_status': syncStatus,
-      };
+    'id': id,
+    'bottle_code': bottleCode,
+    'quantity': quantity,
+    'state': state.code,
+    'from_holder_type': fromHolderType.code,
+    'from_holder_name': fromHolderName,
+    'to_holder_type': toHolderType.code,
+    'to_holder_name': toHolderName,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'notes': notes,
+    'sync_status': syncStatus,
+  };
 }

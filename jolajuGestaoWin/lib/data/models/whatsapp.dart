@@ -87,11 +87,12 @@ class Conversation {
       lastMessage: map['last_message'] as String?,
       lastMessageAt:
           DateTime.tryParse(map['last_message_at']?.toString() ?? '') ??
-              DateTime.now().toUtc(),
+          DateTime.now().toUtc(),
       unreadCount: (map['unread_count'] as int?) ?? 0,
       assignedTo: map['assigned_to'] as String?,
       clientId: map['client_id'] as String?,
-      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
     );
   }
@@ -126,20 +127,21 @@ class WhatsAppMessage {
       body: map['body'] as String? ?? '',
       status: MessageStatus.fromCode(map['status'] as String?),
       waMessageId: map['wa_message_id'] as String?,
-      sentAt: DateTime.tryParse(map['sent_at']?.toString() ?? '') ??
+      sentAt:
+          DateTime.tryParse(map['sent_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       isInternalNote: (map['is_internal_note'] as int? ?? 0) == 1,
     );
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'conversation_id': conversationId,
-        'direction': direction.code,
-        'body': body,
-        'status': status.code,
-        'wa_message_id': waMessageId,
-        'sent_at': sentAt.toUtc().toIso8601String(),
-        'is_internal_note': isInternalNote ? 1 : 0,
-      };
+    'id': id,
+    'conversation_id': conversationId,
+    'direction': direction.code,
+    'body': body,
+    'status': status.code,
+    'wa_message_id': waMessageId,
+    'sent_at': sentAt.toUtc().toIso8601String(),
+    'is_internal_note': isInternalNote ? 1 : 0,
+  };
 }

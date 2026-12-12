@@ -112,7 +112,8 @@ class FinanceMovement {
       id: map['id'] as String,
       type: MovementType.fromCode(map['movement_type'] as String?),
       amount: (map['amount'] as num?)?.toDouble() ?? 0,
-      occurredAt: DateTime.tryParse(map['occurred_at']?.toString() ?? '') ??
+      occurredAt:
+          DateTime.tryParse(map['occurred_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       category: map['category'] as String? ?? '',
       description: map['description'] as String? ?? '',
@@ -130,24 +131,25 @@ class FinanceMovement {
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'movement_type': type.code,
-        'amount': amount,
-        'occurred_at': occurredAt.toUtc().toIso8601String(),
-        'category': category,
-        'description': description,
-        'payment_method': paymentMethod.code,
-        'reference': reference,
-        'responsible': responsible,
-        'client_id': clientId,
-        'order_id': orderId,
-        'payable_id': payableId,
-        'notes': notes,
-        'created_offline': createdOffline ? 1 : 0,
-        'sync_status': syncStatus,
-        'created_at':
-            (createdAt ?? DateTime.now().toUtc()).toUtc().toIso8601String(),
-      };
+    'id': id,
+    'movement_type': type.code,
+    'amount': amount,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'category': category,
+    'description': description,
+    'payment_method': paymentMethod.code,
+    'reference': reference,
+    'responsible': responsible,
+    'client_id': clientId,
+    'order_id': orderId,
+    'payable_id': payableId,
+    'notes': notes,
+    'created_offline': createdOffline ? 1 : 0,
+    'sync_status': syncStatus,
+    'created_at': (createdAt ?? DateTime.now().toUtc())
+        .toUtc()
+        .toIso8601String(),
+  };
 }
 
 class Payable {
@@ -216,16 +218,19 @@ class Payable {
       category: map['category'] as String? ?? '',
       payableType: PayableType.fromCode(map['payable_type'] as String?),
       estimatedAmount: (map['estimated_amount'] as num?)?.toDouble() ?? 0,
-      dueDate: DateTime.tryParse(map['due_date']?.toString() ?? '') ??
+      dueDate:
+          DateTime.tryParse(map['due_date']?.toString() ?? '') ??
           DateTime.now().toUtc(),
-      alertDate: DateTime.tryParse(map['alert_date']?.toString() ?? '') ??
+      alertDate:
+          DateTime.tryParse(map['alert_date']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       status: PayableStatus.fromCode(map['status'] as String?),
       paidAmount: (map['paid_amount'] as num?)?.toDouble() ?? 0,
       recurrence: map['recurrence'] as String? ?? 'NENHUMA',
       notes: map['notes'] as String?,
       templateId: map['payable_id'] as String?,
-      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+      createdAt:
+          DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       syncStatus: map['sync_status'] as String? ?? 'PENDENTE',
     );
@@ -235,20 +240,20 @@ class Payable {
   String get serverPayableId => templateId ?? id;
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'payable_id': templateId,
-        'name': name,
-        'payee': payee,
-        'category': category,
-        'payable_type': payableType.code,
-        'estimated_amount': estimatedAmount,
-        'due_date': dueDate.toUtc().toIso8601String(),
-        'alert_date': alertDate.toUtc().toIso8601String(),
-        'status': status.code,
-        'paid_amount': paidAmount,
-        'recurrence': recurrence,
-        'notes': notes,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'sync_status': syncStatus,
-      };
+    'id': id,
+    'payable_id': templateId,
+    'name': name,
+    'payee': payee,
+    'category': category,
+    'payable_type': payableType.code,
+    'estimated_amount': estimatedAmount,
+    'due_date': dueDate.toUtc().toIso8601String(),
+    'alert_date': alertDate.toUtc().toIso8601String(),
+    'status': status.code,
+    'paid_amount': paidAmount,
+    'recurrence': recurrence,
+    'notes': notes,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'sync_status': syncStatus,
+  };
 }

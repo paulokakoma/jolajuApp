@@ -11,6 +11,7 @@ import '../../data/repositories/finance_repository.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/kpi_card.dart';
 import '../widgets/section_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/table_scroll.dart';
 import '../widgets/status_chip.dart';
 
@@ -159,6 +160,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
   }
 
   Future<void> _load() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -339,13 +342,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
 
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const TableSkeleton(columns: 6)
                   : _error != null
                   ? EmptyState(
                       icon: Icons.error_outline,
                       title: 'Erro ao carregar dados financeiros',
                       message: _error!,
                       actionLabel: 'Tentar novamente',
+                      actionIcon: Icons.refresh_rounded,
                       onAction: _load,
                     )
                   : TabBarView(

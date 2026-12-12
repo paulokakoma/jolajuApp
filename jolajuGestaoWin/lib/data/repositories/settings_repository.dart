@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../local/app_database.dart';
@@ -8,6 +10,40 @@ class SettingsRepository {
   final AppDatabase database;
 
   static const String apiBaseUrlKey = 'api_base_url';
+  static const String productsKey = 'products.cache';
+  static const String lastSyncKey = 'sync.last_at';
+
+  /// Preço por omissão quando ainda não há produtos guardados.
+  static const double fallbackBottlePrice = 1500;
+
+  /// Produtos vindos do servidor, guardados para usar sem ligação.
+  Future<List<Map<String, dynamic>>> cachedProducts() async {
+    final raw = await get(productsKey);
+    if (raw == null) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Future<void> cacheProducts(List<Map<String, dynamic>> products) =>
+      set(productsKey, jsonEncode(products));
+
+  /// Preço do garrafão: o do primeiro produto ativo guardado.
+  Future<double> bottlePrice() async {
+    for (final p in await cachedProducts()) {
+      if (p['active'] == false) continue;
+      final price = (p['unitPrice'] as num?)?.toDouble();
+      if (price != null && price > 0) return price;
+    }
+    return fallbackBottlePrice;
+  }
 
   Future<String?> get(String key) async {
     final rows = await database.db.query(

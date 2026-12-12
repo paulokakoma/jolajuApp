@@ -9,6 +9,7 @@ import '../../data/models/finance.dart';
 import '../../data/repositories/dashboard_repository.dart';
 import '../../data/sync/sync_service.dart';
 import '../shell/app_shell.dart';
+import 'confirm_dialog.dart';
 import 'status_chip.dart';
 
 /// Uma notificação: algo que precisa de ação, com o ecrã onde se resolve.
@@ -21,7 +22,11 @@ class _Notice {
     required this.section,
     this.alertId,
     this.read = false,
+    this.amount,
   });
+
+  /// Valor em AOA, quando o há (contas a pagar).
+  final double? amount;
 
   /// Alerta persistido no servidor (permite marcar como lido / silenciar).
   final String? alertId;
@@ -95,6 +100,7 @@ class _NotificationBellState extends State<NotificationBell> {
                       : Icons.notifications_active_outlined,
                   title: a['title']?.toString() ?? '',
                   subtitle: a['message']?.toString() ?? '',
+                  amount: (a['amount'] as num?)?.toDouble(),
                   section: GestaoSection.finance,
                 ),
             ...notices.where((n) => n.section != GestaoSection.finance),
@@ -104,7 +110,10 @@ class _NotificationBellState extends State<NotificationBell> {
         }
       }
       if (!mounted) return;
-      setState(() => _notices = notices);
+      // Os por ler primeiro, mantendo a prioridade dentro de cada grupo.
+      final unread = notices.where((n) => !n.read);
+      final read = notices.where((n) => n.read);
+      setState(() => _notices = [...unread, ...read]);
     } catch (_) {
       // Sem base local disponível: mantém a lista anterior.
     }
@@ -118,40 +127,34 @@ class _NotificationBellState extends State<NotificationBell> {
     await _load();
   }
 
+  Future<void> _markAllRead() async {
+    final api = context.read<AppDependencies>().api;
+    for (final n in _notices.where((n) => !n.read && n.alertId != null)) {
+      try {
+        await api.readAlert(n.alertId!);
+      } catch (_) {}
+    }
+    await _load();
+  }
+
   Future<void> _silence(_Notice notice) async {
     _menu.close();
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Silenciar alerta'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Justificação *',
-            hintText: 'Ex.: pagamento combinado para dia 15',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isNotEmpty) Navigator.of(dialogContext).pop(text);
-            },
-            child: const Text('Silenciar'),
-          ),
-        ],
-      ),
+    final reason = await showReasonDialog(
+      context,
+      title: 'Silenciar alerta?',
+      message:
+          'O alerta "${notice.title}" deixa de aparecer. A justificação fica '
+          'registada com o seu nome e a data de hoje.',
+      confirmLabel: 'Silenciar alerta',
+      reasonLabel: 'Justificação',
+      destructive: false,
     );
-    controller.dispose();
     if (reason == null || !mounted) return;
     try {
-      await context.read<AppDependencies>().api.silenceAlert(notice.alertId!, reason);
+      await context.read<AppDependencies>().api.silenceAlert(
+        notice.alertId!,
+        reason,
+      );
     } catch (_) {}
     await _load();
   }
@@ -165,10 +168,11 @@ class _NotificationBellState extends State<NotificationBell> {
           _Notice(
             tone: SemanticTone.danger,
             icon: Icons.warning_amber_rounded,
-            title: '${p.name} está vencida',
+            title: p.name,
             subtitle:
-                '${Formats.money(p.outstanding)} · '
-                'venceu a ${Formats.date(p.dueDate)} · ${p.payee}',
+                'Vencida ${Formats.relative(p.dueDate)} · '
+                '${Formats.date(p.dueDate)}',
+            amount: p.outstanding,
             section: GestaoSection.finance,
           ),
       for (final p in data.openPayables)
@@ -176,8 +180,9 @@ class _NotificationBellState extends State<NotificationBell> {
           _Notice(
             tone: SemanticTone.warning,
             icon: Icons.notifications_active_outlined,
-            title: '${p.name} vence a ${Formats.date(p.dueDate)}',
-            subtitle: '${Formats.money(p.outstanding)} · ${p.payee}',
+            title: p.name,
+            subtitle: 'Vence a ${Formats.date(p.dueDate)} · ${p.payee}',
+            amount: p.outstanding,
             section: GestaoSection.finance,
           ),
       for (final d in data.todayDeliveries)
@@ -254,6 +259,7 @@ class _NotificationBellState extends State<NotificationBell> {
         _Panel(
           notices: _notices,
           onOpen: _open,
+          onReadAll: _markAllRead,
           onRead: _markRead,
           onSilence: _silence,
         ),
@@ -291,12 +297,14 @@ class _Panel extends StatelessWidget {
   const _Panel({
     required this.notices,
     required this.onOpen,
+    required this.onReadAll,
     required this.onRead,
     required this.onSilence,
   });
 
   final List<_Notice> notices;
   final ValueChanged<_Notice> onOpen;
+  final VoidCallback onReadAll;
   final ValueChanged<_Notice> onRead;
   final ValueChanged<_Notice> onSilence;
 
@@ -305,8 +313,10 @@ class _Panel extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
 
+    final unread = notices.where((n) => !n.read).length;
+
     return SizedBox(
-      width: 360,
+      width: 400,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,11 +328,28 @@ class _Panel extends StatelessWidget {
               JolajuSpacing.x4,
               JolajuSpacing.x3,
             ),
-            child: Text(
-              'Notificações',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: tokens.textStrong,
-              ),
+            child: Row(
+              children: [
+                Text(
+                  'Alertas',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: tokens.textStrong,
+                  ),
+                ),
+                if (unread > 0) ...[
+                  const SizedBox(width: JolajuSpacing.x2),
+                  StatusChip(
+                    label: '$unread por ler',
+                    tone: SemanticTone.danger,
+                  ),
+                ],
+                const Spacer(),
+                if (notices.any((n) => !n.read && n.alertId != null))
+                  TextButton(
+                    onPressed: onReadAll,
+                    child: const Text('Marcar como lidos'),
+                  ),
+              ],
             ),
           ),
           Divider(height: 1, color: tokens.borderSubtle),
@@ -394,75 +421,107 @@ class _NoticeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
-    final (bg, fg) = switch (notice.tone) {
-      SemanticTone.danger => (tokens.dangerContainer, tokens.onDangerContainer),
-      _ => (tokens.warningContainer, tokens.onWarningContainer),
-    };
+    final dot = ToneColors.of(context, notice.tone).base;
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: JolajuSpacing.x4,
-          vertical: JolajuSpacing.x3,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: JolajuRadius.allSm,
+    return Material(
+      color: notice.read ? Colors.transparent : tokens.surfaceSubtle,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: JolajuSpacing.x4,
+            vertical: JolajuSpacing.x3,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
               ),
-              child: Icon(notice.icon, size: 18, color: fg),
-            ),
-            const SizedBox(width: JolajuSpacing.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    notice.title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: notice.read ? tokens.textMuted : tokens.textStrong,
-                      fontWeight: notice.read ? FontWeight.w400 : null,
-                    ),
-                  ),
-                  if (notice.subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+              const SizedBox(width: JolajuSpacing.x3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      notice.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      notice.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: notice.read
+                            ? tokens.textMuted
+                            : tokens.textStrong,
+                        fontWeight: notice.read ? FontWeight.w400 : null,
+                      ),
+                    ),
+                    if (notice.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        notice.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (notice.amount != null) ...[
+                const SizedBox(width: JolajuSpacing.x3),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      Formats.money(notice.amount!, withSymbol: false),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: tokens.textStrong,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      'AOA',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.textMuted,
                       ),
                     ),
                   ],
-                ],
-              ),
-            ),
-            if (notice.alertId != null)
-              PopupMenuButton<String>(
-                tooltip: 'Opções do alerta',
-                icon: Icon(Icons.more_vert, size: 18, color: tokens.textMuted),
-                onSelected: (value) =>
-                    value == 'read' ? onRead() : onSilence(),
-                itemBuilder: (_) => [
-                  if (!notice.read)
-                    const PopupMenuItem(value: 'read', child: Text('Marcar como lido')),
-                  const PopupMenuItem(value: 'silence', child: Text('Silenciar…')),
-                ],
-              )
-            else
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: tokens.textMuted,
-              ),
-          ],
+                ),
+              ],
+              if (notice.alertId != null)
+                PopupMenuButton<String>(
+                  tooltip: 'Opções do alerta',
+                  icon: Icon(
+                    Icons.more_vert,
+                    size: 18,
+                    color: tokens.textMuted,
+                  ),
+                  onSelected: (value) =>
+                      value == 'read' ? onRead() : onSilence(),
+                  itemBuilder: (_) => [
+                    if (!notice.read)
+                      const PopupMenuItem(
+                        value: 'read',
+                        child: Text('Marcar como lido'),
+                      ),
+                    const PopupMenuItem(
+                      value: 'silence',
+                      child: Text('Silenciar…'),
+                    ),
+                  ],
+                )
+              else
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: tokens.textMuted,
+                ),
+            ],
+          ),
         ),
       ),
     );

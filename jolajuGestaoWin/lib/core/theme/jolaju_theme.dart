@@ -228,51 +228,44 @@ abstract final class JolajuSizes {
 /// Sombras com tinta azul. Não usar preto puro.
 abstract final class JolajuShadows {
   static const List<BoxShadow> level1 = [
-    BoxShadow(
-      color: Color(0x0F0B1B33),
-      blurRadius: 2,
-      offset: Offset(0, 1),
-    ),
-    BoxShadow(
-      color: Color(0x0A0B1B33),
-      blurRadius: 3,
-      offset: Offset(0, 1),
-    ),
+    BoxShadow(color: Color(0x0F0B1B33), blurRadius: 2, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x0A0B1B33), blurRadius: 3, offset: Offset(0, 1)),
   ];
 
   static const List<BoxShadow> level2 = [
-    BoxShadow(
-      color: Color(0x140B1B33),
-      blurRadius: 4,
-      offset: Offset(0, 2),
-    ),
-    BoxShadow(
-      color: Color(0x0F0B1B33),
-      blurRadius: 12,
-      offset: Offset(0, 4),
-    ),
+    BoxShadow(color: Color(0x140B1B33), blurRadius: 4, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x0F0B1B33), blurRadius: 12, offset: Offset(0, 4)),
   ];
 
   static const List<BoxShadow> level3 = [
-    BoxShadow(
-      color: Color(0x1F0B1B33),
-      blurRadius: 24,
-      offset: Offset(0, 8),
-    ),
-    BoxShadow(
-      color: Color(0x140B1B33),
-      blurRadius: 6,
-      offset: Offset(0, 2),
-    ),
+    BoxShadow(color: Color(0x1F0B1B33), blurRadius: 24, offset: Offset(0, 8)),
+    BoxShadow(color: Color(0x140B1B33), blurRadius: 6, offset: Offset(0, 2)),
   ];
 
   static const List<BoxShadow> level4 = [
-    BoxShadow(
-      color: Color(0x2E0B1B33),
-      blurRadius: 48,
-      offset: Offset(0, 16),
-    ),
+    BoxShadow(color: Color(0x2E0B1B33), blurRadius: 48, offset: Offset(0, 16)),
   ];
+}
+
+/// Famílias tipográficas. A fonte de texto é a do sistema; os códigos
+/// legíveis (`CLI-000214`, `ENT-000414`) usam mono.
+abstract final class JolajuTypography {
+  static const String monoFamily = 'Consolas';
+  static const List<String> monoFallback = [
+    'Roboto Mono',
+    'SF Mono',
+    'Menlo',
+    'monospace',
+  ];
+
+  /// Estilo `mono` (13/20, 500) sobre [base].
+  static TextStyle? code(TextStyle? base) => base?.copyWith(
+    fontFamily: monoFamily,
+    fontFamilyFallback: monoFallback,
+    fontSize: 13,
+    height: 20 / 13,
+    fontWeight: FontWeight.w500,
+  );
 }
 
 /// Cores semânticas que não cabem no ColorScheme.
@@ -466,8 +459,11 @@ class JolajuTokens extends ThemeExtension<JolajuTokens> {
       canvas: Color.lerp(canvas, other.canvas, t)!,
       surfaceSunken: Color.lerp(surfaceSunken, other.surfaceSunken, t)!,
       surfaceSubtle: Color.lerp(surfaceSubtle, other.surfaceSubtle, t)!,
-      surfaceContainerHigh:
-          Color.lerp(surfaceContainerHigh, other.surfaceContainerHigh, t)!,
+      surfaceContainerHigh: Color.lerp(
+        surfaceContainerHigh,
+        other.surfaceContainerHigh,
+        t,
+      )!,
       borderSubtle: Color.lerp(borderSubtle, other.borderSubtle, t)!,
       borderDefault: Color.lerp(borderDefault, other.borderDefault, t)!,
       borderStrong: Color.lerp(borderStrong, other.borderStrong, t)!,
@@ -477,24 +473,46 @@ class JolajuTokens extends ThemeExtension<JolajuTokens> {
       textDisabled: Color.lerp(textDisabled, other.textDisabled, t)!,
       success: Color.lerp(success, other.success, t)!,
       onSuccess: Color.lerp(onSuccess, other.onSuccess, t)!,
-      successContainer: Color.lerp(successContainer, other.successContainer, t)!,
-      onSuccessContainer:
-          Color.lerp(onSuccessContainer, other.onSuccessContainer, t)!,
+      successContainer: Color.lerp(
+        successContainer,
+        other.successContainer,
+        t,
+      )!,
+      onSuccessContainer: Color.lerp(
+        onSuccessContainer,
+        other.onSuccessContainer,
+        t,
+      )!,
       warning: Color.lerp(warning, other.warning, t)!,
       onWarning: Color.lerp(onWarning, other.onWarning, t)!,
-      warningContainer: Color.lerp(warningContainer, other.warningContainer, t)!,
-      onWarningContainer:
-          Color.lerp(onWarningContainer, other.onWarningContainer, t)!,
+      warningContainer: Color.lerp(
+        warningContainer,
+        other.warningContainer,
+        t,
+      )!,
+      onWarningContainer: Color.lerp(
+        onWarningContainer,
+        other.onWarningContainer,
+        t,
+      )!,
       danger: Color.lerp(danger, other.danger, t)!,
       onDanger: Color.lerp(onDanger, other.onDanger, t)!,
       dangerContainer: Color.lerp(dangerContainer, other.dangerContainer, t)!,
-      onDangerContainer: Color.lerp(onDangerContainer, other.onDangerContainer, t)!,
+      onDangerContainer: Color.lerp(
+        onDangerContainer,
+        other.onDangerContainer,
+        t,
+      )!,
       info: Color.lerp(info, other.info, t)!,
       onInfo: Color.lerp(onInfo, other.onInfo, t)!,
       infoContainer: Color.lerp(infoContainer, other.infoContainer, t)!,
       onInfoContainer: Color.lerp(onInfoContainer, other.onInfoContainer, t)!,
       neutral: Color.lerp(neutral, other.neutral, t)!,
-      neutralContainer: Color.lerp(neutralContainer, other.neutralContainer, t)!,
+      neutralContainer: Color.lerp(
+        neutralContainer,
+        other.neutralContainer,
+        t,
+      )!,
       focusRing: Color.lerp(focusRing, other.focusRing, t)!,
       shadow: Color.lerp(shadow, other.shadow, t)!,
     );
@@ -715,10 +733,11 @@ abstract final class JolajuTheme {
           vertical: JolajuSpacing.x1,
         ),
       ),
+      // Linhas de 48 px (`row`); o cabeçalho fica em 44 px (`row-dense`).
       dataTableTheme: base.dataTableTheme.copyWith(
-        headingRowHeight: 40,
-        dataRowMinHeight: 40,
-        dataRowMaxHeight: 44,
+        headingRowHeight: JolajuSizes.tableRowDense,
+        dataRowMinHeight: JolajuSizes.tableRowDense,
+        dataRowMaxHeight: JolajuSizes.tableRow,
       ),
     );
     return compact;
@@ -804,7 +823,9 @@ abstract final class JolajuTheme {
         focusedErrorBorder: inputBorder(tokens.danger, 2),
         disabledBorder: inputBorder(tokens.borderSubtle, 1),
         labelStyle: textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
-        floatingLabelStyle: textTheme.labelMedium?.copyWith(color: scheme.primary),
+        floatingLabelStyle: textTheme.labelMedium?.copyWith(
+          color: scheme.primary,
+        ),
         hintStyle: textTheme.bodyMedium?.copyWith(
           color: tokens.textMuted.withValues(alpha: 0.8),
         ),
@@ -818,32 +839,33 @@ abstract final class JolajuTheme {
         iconColor: tokens.textMuted,
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: scheme.primary,
-          foregroundColor: scheme.onPrimary,
-          disabledBackgroundColor: scheme.primary.withValues(alpha: 0.38),
-          disabledForegroundColor: scheme.onPrimary.withValues(alpha: 0.72),
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(
-            horizontal: JolajuSpacing.x5,
-            vertical: JolajuSpacing.x3,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(JolajuRadius.md),
-          ),
-          textStyle: buttonTextStyle,
-          tapTargetSize: MaterialTapTargetSize.padded,
-        ).copyWith(
-          overlayColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.pressed)) {
-              return scheme.onPrimary.withValues(alpha: 0.16);
-            }
-            if (states.contains(WidgetState.hovered)) {
-              return scheme.onPrimary.withValues(alpha: 0.08);
-            }
-            return null;
-          }),
-        ),
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
+              disabledBackgroundColor: scheme.primary.withValues(alpha: 0.38),
+              disabledForegroundColor: scheme.onPrimary.withValues(alpha: 0.72),
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JolajuSpacing.x5,
+                vertical: JolajuSpacing.x3,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(JolajuRadius.md),
+              ),
+              textStyle: buttonTextStyle,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ).copyWith(
+              overlayColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.pressed)) {
+                  return scheme.onPrimary.withValues(alpha: 0.16);
+                }
+                if (states.contains(WidgetState.hovered)) {
+                  return scheme.onPrimary.withValues(alpha: 0.08);
+                }
+                return null;
+              }),
+            ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -864,30 +886,31 @@ abstract final class JolajuTheme {
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: scheme.primary,
-          disabledForegroundColor: tokens.textDisabled,
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(
-            horizontal: JolajuSpacing.x5,
-            vertical: JolajuSpacing.x3,
-          ),
-          side: BorderSide(color: tokens.borderDefault),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(JolajuRadius.md),
-          ),
-          textStyle: buttonTextStyle,
-        ).copyWith(
-          side: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.focused)) {
-              return BorderSide(color: focusColor, width: 2);
-            }
-            if (states.contains(WidgetState.disabled)) {
-              return BorderSide(color: tokens.borderSubtle);
-            }
-            return BorderSide(color: tokens.borderDefault);
-          }),
-        ),
+        style:
+            OutlinedButton.styleFrom(
+              foregroundColor: scheme.primary,
+              disabledForegroundColor: tokens.textDisabled,
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(
+                horizontal: JolajuSpacing.x5,
+                vertical: JolajuSpacing.x3,
+              ),
+              side: BorderSide(color: tokens.borderDefault),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(JolajuRadius.md),
+              ),
+              textStyle: buttonTextStyle,
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return BorderSide(color: focusColor, width: 2);
+                }
+                if (states.contains(WidgetState.disabled)) {
+                  return BorderSide(color: tokens.borderSubtle);
+                }
+                return BorderSide(color: tokens.borderDefault);
+              }),
+            ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
@@ -955,8 +978,12 @@ abstract final class JolajuTheme {
           borderRadius: BorderRadius.circular(JolajuRadius.xl),
           side: BorderSide(color: tokens.borderSubtle),
         ),
-        titleTextStyle: textTheme.headlineSmall?.copyWith(color: tokens.textStrong),
-        contentTextStyle: textTheme.bodyMedium?.copyWith(color: tokens.textBody),
+        titleTextStyle: textTheme.headlineSmall?.copyWith(
+          color: tokens.textStrong,
+        ),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: tokens.textBody,
+        ),
         actionsPadding: const EdgeInsets.fromLTRB(
           JolajuSpacing.x5,
           0,
@@ -1045,8 +1072,12 @@ abstract final class JolajuTheme {
       listTileTheme: ListTileThemeData(
         iconColor: tokens.textMuted,
         textColor: tokens.textStrong,
-        titleTextStyle: textTheme.titleSmall?.copyWith(color: tokens.textStrong),
-        subtitleTextStyle: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+        titleTextStyle: textTheme.titleSmall?.copyWith(
+          color: tokens.textStrong,
+        ),
+        subtitleTextStyle: textTheme.bodySmall?.copyWith(
+          color: tokens.textMuted,
+        ),
         leadingAndTrailingTextStyle: textTheme.bodySmall?.copyWith(
           color: tokens.textMuted,
         ),
@@ -1072,7 +1103,7 @@ abstract final class JolajuTheme {
             return scheme.primaryContainer;
           }
           if (states.contains(WidgetState.hovered)) {
-            return tokens.surfaceSunken;
+            return tokens.surfaceContainerHigh;
           }
           return scheme.surface;
         }),
@@ -1112,7 +1143,9 @@ abstract final class JolajuTheme {
           color: scheme.inverseSurface,
           borderRadius: BorderRadius.circular(JolajuRadius.sm),
         ),
-        textStyle: textTheme.bodySmall?.copyWith(color: scheme.onInverseSurface),
+        textStyle: textTheme.bodySmall?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
         padding: const EdgeInsets.symmetric(
           horizontal: JolajuSpacing.x2,
           vertical: JolajuSpacing.x1 + 2,

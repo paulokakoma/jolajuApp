@@ -27,8 +27,8 @@ class DeliveryRepository {
       'deliveries',
       where: where.isEmpty ? null : where.join(' AND '),
       whereArgs: args,
-      orderBy: 'scheduled_at ASC',
-      limit: 500,
+      orderBy: 'scheduled_at DESC',
+      limit: 200,
     );
     return rows.map(Delivery.fromDbMap).toList();
   }
@@ -171,11 +171,10 @@ class DeliveryRepository {
         DeliveryStatus.agendada => OutboxEvents.deliveryCreated,
         // Bloqueados em _validateTransition: só chegam pelo servidor.
         DeliveryStatus.parcial ||
-        DeliveryStatus.cancelada =>
-          throw const AppException(
-            'Este estado só pode ser definido no servidor.',
-            code: 'INVALID_TRANSITION',
-          ),
+        DeliveryStatus.cancelada => throw const AppException(
+          'Este estado só pode ser definido no servidor.',
+          code: 'INVALID_TRANSITION',
+        ),
       };
 
       await outbox.enqueue(
@@ -228,7 +227,9 @@ class DeliveryRepository {
       courierId: delivery.courierId,
       status: newStatus,
       scheduledAt: scheduledAt,
-      completedAt: newStatus == DeliveryStatus.concluida ? now : delivery.completedAt,
+      completedAt: newStatus == DeliveryStatus.concluida
+          ? now
+          : delivery.completedAt,
       bottlesDelivered: delivered,
       bottlesCollected: collected,
       amountCollected: amount,
@@ -241,8 +242,10 @@ class DeliveryRepository {
 
   void _validateTransition(DeliveryStatus from, DeliveryStatus to) {
     if (from == to) {
-      throw const AppException('A entrega já se encontra neste estado.',
-          code: 'SAME_STATUS');
+      throw const AppException(
+        'A entrega já se encontra neste estado.',
+        code: 'SAME_STATUS',
+      );
     }
     if (from == DeliveryStatus.concluida ||
         from == DeliveryStatus.parcial ||
@@ -272,8 +275,7 @@ class DeliveryRepository {
         code: 'INVALID_TRANSITION',
       );
     }
-    if ((from == DeliveryStatus.falhada ||
-            from == DeliveryStatus.remarcada) &&
+    if ((from == DeliveryStatus.falhada || from == DeliveryStatus.remarcada) &&
         to != DeliveryStatus.remarcada &&
         to != DeliveryStatus.agendada) {
       throw const AppException(

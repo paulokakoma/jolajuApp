@@ -15,6 +15,7 @@ import '../../data/sync/sync_service.dart';
 import '../shell/app_shell.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/skeleton.dart';
 import 'clients_screen.dart';
 import 'finance_screen.dart';
 import 'orders_screen.dart';
@@ -56,27 +57,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _reload() => setState(() {
-        _future = _repo.load();
-        _periodFuture = _repo.financePeriod(_period);
-      });
+    _future = _repo.load();
+    _periodFuture = _repo.financePeriod(_period);
+  });
 
   void _selectPeriod(FinancePeriod period) => setState(() {
-        _period = period;
-        _periodFuture = _repo.financePeriod(period);
-      });
+    _period = period;
+    _periodFuture = _repo.financePeriod(period);
+  });
 
   Future<void> _afterChange(String message) async {
     widget.onDataChanged();
     await context.read<AppDependencies>().sync.refreshCounts();
     if (!mounted) return;
     _reload();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _newOrder() async {
     final order = await showCreateOrderDialog(context);
     if (order == null || !mounted) return;
-    await _afterChange('Encomenda ${order.code} criada com a entrega associada.');
+    await _afterChange(
+      'Encomenda ${order.code} criada com a entrega associada.',
+    );
   }
 
   Future<void> _newMovement() async {
@@ -97,7 +101,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final syncedAt = context.select<SyncController, DateTime?>((s) => s.lastSyncedAt);
+    final syncedAt = context.select<SyncController, DateTime?>(
+      (s) => s.lastSyncedAt,
+    );
     if (syncedAt != _seenSyncAt) {
       _seenSyncAt = syncedAt;
       _future = _repo.load();
@@ -141,15 +147,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               onNewClient: _newClient,
                             ),
                           ),
-                          const SizedBox(height: JolajuSpacing.x5),
-                          _Reveal(index: 1, child: _KpiRow(data: data, onNavigate: go)),
-                          const SizedBox(height: JolajuSpacing.x5),
+                          const SizedBox(height: _gap),
+                          _Reveal(
+                            index: 1,
+                            child: _BalanceCard(data: data, period: p),
+                          ),
+                          const SizedBox(height: _gap),
+                          _Reveal(
+                            index: 1,
+                            child: _KpiRow(data: data, onNavigate: go),
+                          ),
+                          const SizedBox(height: _gap),
                           _Reveal(
                             index: 2,
                             child: _Split(
-                              breakpoint: 1040,
-                              leftFlex: 4,
-                              rightFlex: 8,
+                              breakpoint: _splitBreakpoint,
+                              leftFlex: 3,
+                              rightFlex: 9,
                               left: _PeriodCards(data: p),
                               right: _FlowChartCard(
                                 data: p,
@@ -158,15 +172,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: JolajuSpacing.x5),
-                          _Reveal(index: 3, child: _SummaryBand(data: data, period: p)),
-                          const SizedBox(height: JolajuSpacing.x5),
+                          const SizedBox(height: _gap),
+                          _Reveal(
+                            index: 3,
+                            child: _SummaryBand(data: data, period: p),
+                          ),
+                          const SizedBox(height: _gap),
                           _Reveal(
                             index: 4,
                             child: _Split(
-                              breakpoint: 960,
-                              leftFlex: 7,
-                              rightFlex: 5,
+                              breakpoint: _splitBreakpoint,
+                              leftFlex: 6,
+                              rightFlex: 6,
                               left: _PayablesCard(
                                 data: data,
                                 onPay: _pay,
@@ -175,13 +192,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               right: _CategoryCard(data: p),
                             ),
                           ),
-                          const SizedBox(height: JolajuSpacing.x5),
+                          const SizedBox(height: _gap),
                           _Reveal(
                             index: 5,
                             child: _Split(
-                              breakpoint: 960,
-                              leftFlex: 7,
-                              rightFlex: 5,
+                              breakpoint: _splitBreakpoint,
+                              leftFlex: 6,
+                              rightFlex: 6,
                               left: _TodayDeliveries(
                                 data: data,
                                 onOpen: () => go(GestaoSection.deliveries),
@@ -215,7 +232,9 @@ abstract final class _Motion {
 
   /// "Reduzir movimento" do sistema anula as animações.
   static Duration of(BuildContext context, Duration value) =>
-      MediaQuery.maybeDisableAnimationsOf(context) == true ? Duration.zero : value;
+      MediaQuery.maybeDisableAnimationsOf(context) == true
+      ? Duration.zero
+      : value;
 }
 
 /// Entrada suave (sobe e aparece), escalonada por [index].
@@ -227,7 +246,10 @@ class _Reveal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = _Motion.of(context, _Motion.base + _Motion.stagger * index);
+    final duration = _Motion.of(
+      context,
+      _Motion.base + _Motion.stagger * index,
+    );
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: duration,
@@ -238,7 +260,10 @@ class _Reveal extends StatelessWidget {
       ),
       builder: (context, t, child) => Opacity(
         opacity: t,
-        child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: child),
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - t)),
+          child: child,
+        ),
       ),
       child: child,
     );
@@ -261,7 +286,9 @@ class _CountUp extends StatelessWidget {
       curve: _Motion.easeOut,
       builder: (context, v, _) => Text(
         format(v),
-        style: style?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        style: style?.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     );
   }
@@ -272,35 +299,32 @@ class _Skeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = JolajuTokens.of(context);
-    Widget block(double h) => Container(
-          height: h,
-          decoration: BoxDecoration(
-            color: tokens.surfaceSunken,
-            borderRadius: JolajuRadius.allLg,
-          ),
-        );
-    return Padding(
-      padding: const EdgeInsets.all(JolajuSpacing.x6),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              for (var i = 0; i < 4; i++) ...[
-                if (i > 0) const SizedBox(width: JolajuSpacing.x4),
-                Expanded(child: block(88)),
+    Widget block(double h) => SkeletonBox(height: h, radius: JolajuRadius.lg);
+    return Skeleton(
+      child: Padding(
+        padding: const EdgeInsets.all(JolajuSpacing.x6),
+        child: Column(
+          children: [
+            block(140),
+            const SizedBox(height: _gap),
+            Row(
+              children: [
+                for (var i = 0; i < 4; i++) ...[
+                  if (i > 0) const SizedBox(width: _gap),
+                  Expanded(child: block(88)),
+                ],
               ],
-            ],
-          ),
-          const SizedBox(height: JolajuSpacing.x5),
-          Row(
-            children: [
-              Expanded(flex: 4, child: block(340)),
-              const SizedBox(width: JolajuSpacing.x5),
-              Expanded(flex: 8, child: block(340)),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: _gap),
+            Row(
+              children: [
+                Expanded(flex: 3, child: block(340)),
+                const SizedBox(width: _gap),
+                Expanded(flex: 9, child: block(340)),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -318,8 +342,8 @@ class _Series {
 
   static _Series of(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-          ? const _Series(Color(0xFF3987E5), Color(0xFFD95926))
-          : const _Series(Color(0xFF2A78D6), Color(0xFFEB6834));
+      ? const _Series(Color(0xFF3987E5), Color(0xFFD95926))
+      : const _Series(Color(0xFF2A78D6), Color(0xFFEB6834));
 }
 
 String _signed(double v) => '${v < 0 ? '−' : ''}${Formats.money(v.abs())}';
@@ -328,9 +352,18 @@ String _short(double v) {
   final a = v.abs();
   final sign = v < 0 ? '−' : '';
   if (a >= 1e6) return '$sign${(a / 1e6).toStringAsFixed(a >= 1e7 ? 0 : 1)} M';
-  if (a >= 1e3) return '$sign${(a / 1e3).toStringAsFixed(a >= 1e4 ? 0 : 1)} mil';
+  if (a >= 1e3) {
+    return '$sign${(a / 1e3).toStringAsFixed(a >= 1e4 ? 0 : 1)} mil';
+  }
   return '$sign${a.toStringAsFixed(0)}';
 }
+
+/// Espaço único entre blocos e entre cartões (horizontal e vertical), para
+/// que todas as margens alinhem com a grelha de 4 colunas dos indicadores.
+const double _gap = JolajuSpacing.x5;
+
+/// Largura a partir da qual os cartões ficam lado a lado.
+const double _splitBreakpoint = 1040;
 
 double? _change(double now, double before) =>
     before == 0 ? null : (now - before) / before.abs() * 100;
@@ -364,13 +397,11 @@ class _Card extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                JolajuSpacing.x5,
-                JolajuSpacing.x4,
-                JolajuSpacing.x4,
-                JolajuSpacing.x4,
-              ),
+            // Altura fixa: os divisores de cartões lado a lado ficam alinhados,
+            // seja qual for o conteúdo à direita (botão, texto ou pílulas).
+            Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: JolajuSpacing.x5),
               child: Row(
                 children: [
                   Expanded(
@@ -417,7 +448,11 @@ class _Split extends StatelessWidget {
         if (constraints.maxWidth < breakpoint) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [left, const SizedBox(height: JolajuSpacing.x5), right],
+            children: [
+              left,
+              const SizedBox(height: _gap),
+              right,
+            ],
           );
         }
         return IntrinsicHeight(
@@ -425,12 +460,34 @@ class _Split extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(flex: leftFlex, child: left),
-              const SizedBox(width: JolajuSpacing.x5),
+              const SizedBox(width: _gap),
               Expanded(flex: rightFlex, child: right),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Linhas de uma lista de cartão, separadas por divisores finos. As três
+/// listas do painel (contas, entregas, movimentos) usam o mesmo ritmo.
+class _RowList extends StatelessWidget {
+  const _RowList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = JolajuTokens.of(context).borderSubtle;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: divider),
+          children[i],
+        ],
+      ],
     );
   }
 }
@@ -447,9 +504,7 @@ class _Empty extends StatelessWidget {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: Theme.of(context)
-            .textTheme
-            .bodyMedium
+        style: Theme.of(context).textTheme.bodyMedium
             ?.copyWith(color: JolajuTokens.of(context).textMuted),
       ),
     );
@@ -473,7 +528,10 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
-    final date = DateFormat("EEEE, d 'de' MMMM", 'pt_PT').format(Formats.nowLuanda());
+    final date = DateFormat(
+      "EEEE, d 'de' MMMM",
+      'pt_PT',
+    ).format(Formats.nowLuanda());
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -493,7 +551,9 @@ class _Header extends StatelessWidget {
             ),
             Text(
               date[0].toUpperCase() + date.substring(1),
-              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: tokens.textMuted,
+              ),
             ),
           ],
         ),
@@ -534,10 +594,12 @@ class _KpiRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final toDo = data.todayDeliveries
-        .where((d) =>
-            d.status == DeliveryStatus.agendada ||
-            d.status == DeliveryStatus.emRota ||
-            d.status == DeliveryStatus.remarcada)
+        .where(
+          (d) =>
+              d.status == DeliveryStatus.agendada ||
+              d.status == DeliveryStatus.emRota ||
+              d.status == DeliveryStatus.remarcada,
+        )
         .length;
     final tiles = [
       _Kpi(
@@ -574,11 +636,10 @@ class _KpiRow extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= 760 ? 4 : 2;
-        final width =
-            (constraints.maxWidth - JolajuSpacing.x5 * (columns - 1)) / columns;
+        final width = (constraints.maxWidth - _gap * (columns - 1)) / columns;
         return Wrap(
-          spacing: JolajuSpacing.x5,
-          runSpacing: JolajuSpacing.x5,
+          spacing: _gap,
+          runSpacing: _gap,
           children: [for (final t in tiles) SizedBox(width: width, child: t)],
         );
       },
@@ -630,7 +691,9 @@ class _KpiState extends State<_Kpi> {
             color: theme.colorScheme.surface,
             borderRadius: JolajuRadius.allLg,
             border: Border.all(
-              color: _hover ? widget.color.withValues(alpha: 0.4) : tokens.borderSubtle,
+              color: _hover
+                  ? widget.color.withValues(alpha: 0.4)
+                  : tokens.borderSubtle,
             ),
           ),
           child: Row(
@@ -652,7 +715,9 @@ class _KpiState extends State<_Kpi> {
                       widget.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -664,13 +729,138 @@ class _KpiState extends State<_Kpi> {
                 child: Container(
                   width: 52,
                   height: 52,
-                  decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: widget.color,
+                    shape: BoxShape.circle,
+                  ),
                   child: Icon(widget.icon, color: Colors.white, size: 24),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================ Resumo do saldo
+
+/// Cartão de largura total no topo: o saldo acumulado e, ao lado, as
+/// entradas e saídas do período e o que há a pagar nos próximos 30 dias.
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard({required this.data, required this.period});
+
+  final DashboardData data;
+
+  /// Não usado: o saldo é sempre do mês corrente.
+  final FinancePeriodData? period;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+    final series = _Series.of(context);
+    final month = DateFormat('MMMM', 'pt_PT').format(Formats.nowLuanda());
+    final available = data.monthAvailable;
+
+    Widget figure(String label, double value, Color? color, String sign) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: tokens.textMuted,
+              ),
+            ),
+            const SizedBox(height: JolajuSpacing.x1),
+            _CountUp(
+              value: value,
+              format: (v) => '$sign${Formats.compactMoney(v)}',
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: color ?? tokens.textStrong,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        );
+
+    final lead = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Saldo de $month',
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: tokens.textMuted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: JolajuSpacing.x1),
+        _CountUp(
+          value: available,
+          format: (v) => Formats.money(v),
+          style: theme.textTheme.displaySmall?.copyWith(
+            color: available < 0 ? tokens.danger : tokens.textStrong,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: JolajuSpacing.x1),
+        Text(
+          'O que resta: entradas menos gastos menos contas a pagar do mês',
+          style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+        ),
+      ],
+    );
+
+    final figures = [
+      figure('Entradas do mês', data.monthIncome, series.income, ''),
+      figure('Gastos do mês', data.monthExpense, series.expense, '−'),
+      figure(
+        'Contas a pagar do mês',
+        data.monthPayablesOpen,
+        data.monthPayablesOpen > 0 ? tokens.danger : null,
+        '−',
+      ),
+    ];
+
+    return _Card(
+      padding: const EdgeInsets.all(JolajuSpacing.x6),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 760) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                lead,
+                const SizedBox(height: JolajuSpacing.x5),
+                Wrap(
+                  spacing: JolajuSpacing.x8,
+                  runSpacing: JolajuSpacing.x4,
+                  children: figures,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 5, child: lead),
+              for (final f in figures) ...[
+                Container(
+                  width: 1,
+                  height: 56,
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: JolajuSpacing.x5,
+                  ),
+                  color: tokens.borderSubtle,
+                ),
+                Expanded(flex: 3, child: f),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -715,29 +905,36 @@ class _PeriodCards extends StatelessWidget {
                         format: _short,
                         style: theme.textTheme.headlineMedium?.copyWith(
                           color: tokens.textStrong,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
-                        'Ganhos $periodName (Kz)',
-                        style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                        'Ganhos $periodName (AOA)',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                _TrendBox(change: d == null ? null : _change(income, d.previousIncome)),
+                _TrendBox(
+                  change: d == null ? null : _change(income, d.previousIncome),
+                ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: JolajuSpacing.x4),
+        const SizedBox(height: _gap),
         Expanded(
           child: Container(
             padding: const EdgeInsets.all(JolajuSpacing.x5),
             decoration: BoxDecoration(
               borderRadius: JolajuRadius.allLg,
               gradient: LinearGradient(
-                colors: [series.expense, Color.lerp(series.expense, Colors.white, 0.18)!],
+                colors: [
+                  series.expense,
+                  Color.lerp(series.expense, Colors.white, 0.18)!,
+                ],
               ),
             ),
             child: Row(
@@ -752,11 +949,11 @@ class _PeriodCards extends StatelessWidget {
                         format: _short,
                         style: theme.textTheme.headlineMedium?.copyWith(
                           color: Colors.white,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
-                        'Gastos $periodName (Kz)',
+                        'Gastos $periodName (AOA)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.white.withValues(alpha: 0.85),
                         ),
@@ -781,7 +978,7 @@ class _PeriodCards extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: JolajuSpacing.x4),
+        const SizedBox(height: _gap),
         Expanded(
           child: _Card(
             padding: EdgeInsets.zero,
@@ -800,20 +997,28 @@ class _PeriodCards extends StatelessWidget {
                               value: result,
                               format: _short,
                               style: theme.textTheme.headlineMedium?.copyWith(
-                                color: result < 0 ? tokens.danger : tokens.textStrong,
-                                fontWeight: FontWeight.w800,
+                                color: result < 0
+                                    ? tokens.danger
+                                    : tokens.textStrong,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             Text(
                               income == 0
                                   ? 'Resultado $periodName'
                                   : 'Resultado · margem ${(result / income * 100).round()}%',
-                              style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textMuted,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      _TrendBox(change: d == null ? null : _change(result, d.previousResult)),
+                      _TrendBox(
+                        change: d == null
+                            ? null
+                            : _change(result, d.previousResult),
+                      ),
                     ],
                   ),
                 ),
@@ -857,10 +1062,12 @@ class _TrendBox extends StatelessWidget {
     final (bg, fg) = c == null
         ? (tokens.surfaceSunken, tokens.textMuted)
         : up
-            ? (tokens.successContainer, tokens.success)
-            : (tokens.dangerContainer, tokens.danger);
+        ? (tokens.successContainer, tokens.success)
+        : (tokens.dangerContainer, tokens.danger);
     return Tooltip(
-      message: c == null ? 'Sem período anterior para comparar' : 'Face ao período anterior',
+      message: c == null
+          ? 'Sem período anterior para comparar'
+          : 'Face ao período anterior',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
@@ -872,7 +1079,9 @@ class _TrendBox extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              c == null ? Icons.remove : (up ? Icons.arrow_upward : Icons.arrow_downward),
+              c == null
+                  ? Icons.remove
+                  : (up ? Icons.arrow_upward : Icons.arrow_downward),
               size: 16,
               color: fg,
             ),
@@ -880,7 +1089,11 @@ class _TrendBox extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 '${c.abs().toStringAsFixed(c.abs() < 10 ? 1 : 0)}%',
-                style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12),
+                style: TextStyle(
+                  color: fg,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
               ),
             ],
           ],
@@ -918,7 +1131,8 @@ class _SparkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SparkPainter old) => old.values != values || old.color != color;
+  bool shouldRepaint(_SparkPainter old) =>
+      old.values != values || old.color != color;
 }
 
 // ================================================== Gráfico de linhas (dir.)
@@ -954,9 +1168,7 @@ class _FlowChartCard extends StatelessWidget {
               if (d != null && d.buckets.isNotEmpty)
                 Text(
                   'Média diária de ganhos: ${Formats.compactMoney(_dailyAverage(d))}',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
+                  style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: tokens.textMuted),
                 ),
             ],
@@ -965,7 +1177,7 @@ class _FlowChartCard extends StatelessWidget {
           SizedBox(
             height: 280,
             child: d == null
-                ? const Center(child: CircularProgressIndicator())
+                ? const Skeleton(child: SkeletonBox(height: 280))
                 : _LineChart(data: d, series: series),
           ),
         ],
@@ -977,7 +1189,9 @@ class _FlowChartCard extends StatelessWidget {
   static double _dailyAverage(FinancePeriodData d) {
     final past = d.buckets.where((b) => !b.isFuture).toList();
     if (past.isEmpty) return 0;
-    final days = d.period == FinancePeriod.ano ? past.length * 30.4 : past.length.toDouble();
+    final days = d.period == FinancePeriod.ano
+        ? past.length * 30.4
+        : past.length.toDouble();
     return d.income / days;
   }
 }
@@ -1034,7 +1248,9 @@ class _PeriodPills extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: p == value ? scheme.onPrimary : tokens.textMuted,
+                            color: p == value
+                                ? scheme.onPrimary
+                                : tokens.textMuted,
                           ),
                           child: Text(p.label),
                         ),
@@ -1069,9 +1285,7 @@ class _Legend extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           label,
-          style: Theme.of(context)
-              .textTheme
-              .labelMedium
+          style: Theme.of(context).textTheme.labelMedium
               ?.copyWith(color: JolajuTokens.of(context).textBody),
         ),
       ],
@@ -1098,12 +1312,16 @@ class _LineChartState extends State<_LineChart> {
   static const _bottom = 26.0;
 
   String _label(DateTime start) => switch (widget.data.period) {
-        FinancePeriod.semana =>
-          DateFormat('EEE d', 'pt_PT').format(start).replaceAll('.', ''),
-        FinancePeriod.mes => '${start.day}',
-        FinancePeriod.ano =>
-          DateFormat('MMM', 'pt_PT').format(start).replaceAll('.', ''),
-      };
+    FinancePeriod.semana => DateFormat(
+      'EEE d',
+      'pt_PT',
+    ).format(start).replaceAll('.', ''),
+    FinancePeriod.mes => '${start.day}',
+    FinancePeriod.ano => DateFormat(
+      'MMM',
+      'pt_PT',
+    ).format(start).replaceAll('.', ''),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1115,7 +1333,9 @@ class _LineChartState extends State<_LineChart> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final plotWidth = constraints.maxWidth - _left;
-        final step = buckets.length == 1 ? 0.0 : plotWidth / (buckets.length - 1);
+        final step = buckets.length == 1
+            ? 0.0
+            : plotWidth / (buckets.length - 1);
         final hover = _hover;
         final b = hover == null ? null : buckets[hover];
 
@@ -1142,7 +1362,9 @@ class _LineChartState extends State<_LineChart> {
                       series: widget.series,
                       grid: tokens.borderSubtle,
                       axis: tokens.borderDefault,
-                      labelStyle: theme.textTheme.labelSmall!.copyWith(color: tokens.textMuted),
+                      labelStyle: theme.textTheme.labelSmall!.copyWith(
+                        color: tokens.textMuted,
+                      ),
                       surface: theme.colorScheme.surface,
                       progress: t,
                       hover: hover,
@@ -1155,8 +1377,10 @@ class _LineChartState extends State<_LineChart> {
               ),
               if (b != null)
                 Positioned(
-                  left: (_left + hover! * step + 12)
-                      .clamp(0.0, math.max(0.0, constraints.maxWidth - 190)),
+                  left: (_left + hover! * step + 12).clamp(
+                    0.0,
+                    math.max(0.0, constraints.maxWidth - 190),
+                  ),
                   top: 4,
                   child: IgnorePointer(
                     child: Container(
@@ -1181,12 +1405,20 @@ class _LineChartState extends State<_LineChart> {
                           Text(
                             widget.data.period == FinancePeriod.ano
                                 ? Formats.month(b.start)
-                                : DateFormat('EEEE, d MMM', 'pt_PT').format(b.start),
-                            style: theme.textTheme.labelMedium?.copyWith(color: tokens.textStrong),
+                                : DateFormat(
+                                    'EEEE, d MMM',
+                                    'pt_PT',
+                                  ).format(b.start),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: tokens.textStrong,
+                            ),
                           ),
                           const SizedBox(height: 6),
                           if (b.isFuture)
-                            Text('Ainda por acontecer', style: theme.textTheme.bodySmall)
+                            Text(
+                              'Ainda por acontecer',
+                              style: theme.textTheme.bodySmall,
+                            )
                           else ...[
                             _TipRow(
                               color: widget.series.income,
@@ -1199,7 +1431,10 @@ class _LineChartState extends State<_LineChart> {
                               value: Formats.money(b.expense),
                             ),
                             const Divider(height: 10),
-                            _TipRow(label: 'Resultado', value: _signed(b.income - b.expense)),
+                            _TipRow(
+                              label: 'Resultado',
+                              value: _signed(b.income - b.expense),
+                            ),
                           ],
                         ],
                       ),
@@ -1240,10 +1475,17 @@ class _TipRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textMuted,
+              ),
             ),
           ),
-          Text(value, style: theme.textTheme.labelMedium?.copyWith(color: tokens.textStrong)),
+          Text(
+            value,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: tokens.textStrong,
+            ),
+          ),
         ],
       ),
     );
@@ -1286,7 +1528,12 @@ class _LinePainter extends CustomPainter {
     return 10 * e;
   }
 
-  void _text(Canvas canvas, String text, Offset at, {TextAlign align = TextAlign.left}) {
+  void _text(
+    Canvas canvas,
+    String text,
+    Offset at, {
+    TextAlign align = TextAlign.left,
+  }) {
     final tp = TextPainter(
       text: TextSpan(text: text, style: labelStyle),
       textDirection: ui.TextDirection.ltr,
@@ -1305,7 +1552,10 @@ class _LinePainter extends CustomPainter {
     final plotW = size.width - left;
     final plotH = size.height - bottom;
     final top = _niceMax(
-      buckets.fold<double>(0, (m, b) => math.max(m, math.max(b.income, b.expense))),
+      buckets.fold<double>(
+        0,
+        (m, b) => math.max(m, math.max(b.income, b.expense)),
+      ),
     );
     final step = buckets.length == 1 ? 0.0 : plotW / (buckets.length - 1);
 
@@ -1320,7 +1570,12 @@ class _LinePainter extends CustomPainter {
           ..color = i == 0 ? axis : grid
           ..strokeWidth = 1,
       );
-      _text(canvas, _short(top * i / lines), Offset(left - 10, y), align: TextAlign.right);
+      _text(
+        canvas,
+        _short(top * i / lines),
+        Offset(left - 10, y),
+        align: TextAlign.right,
+      );
     }
 
     // Rótulos do eixo temporal, espaçados para não se sobreporem.
@@ -1341,11 +1596,19 @@ class _LinePainter extends CustomPainter {
 
     if (hover != null && hover! < buckets.length) {
       final x = left + hover! * step;
-      canvas.drawLine(Offset(x, 0), Offset(x, plotH), Paint()..color = axis..strokeWidth = 1);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, plotH),
+        Paint()
+          ..color = axis
+          ..strokeWidth = 1,
+      );
     }
 
-    Offset point(int i, double v) =>
-        Offset(left + i * step, plotH - (v / top).clamp(0.0, 1.0) * plotH * progress);
+    Offset point(int i, double v) => Offset(
+      left + i * step,
+      plotH - (v / top).clamp(0.0, 1.0) * plotH * progress,
+    );
 
     void drawSeries(double Function(FinanceBucket) value, Color color) {
       final pts = [for (var i = 0; i < count; i++) point(i, value(buckets[i]))];
@@ -1380,7 +1643,11 @@ class _LinePainter extends CustomPainter {
       // Marcadores quando há poucos pontos, ou no ponto sob o cursor.
       for (var i = 0; i < pts.length; i++) {
         if (pts.length <= 12 || i == hover) {
-          canvas.drawCircle(pts[i], i == hover ? 6 : 4.5, Paint()..color = surface);
+          canvas.drawCircle(
+            pts[i],
+            i == hover ? 6 : 4.5,
+            Paint()..color = surface,
+          );
           canvas.drawCircle(pts[i], i == hover ? 4 : 3, Paint()..color = color);
         }
       }
@@ -1419,11 +1686,6 @@ class _SummaryBand extends StatelessWidget {
     final rate = data.deliveriesToday == 0
         ? null
         : data.deliveriesDone / data.deliveriesToday * 100;
-    final flowPerBucket = [
-      for (final b in period?.buckets ?? const <FinanceBucket>[])
-        if (!b.isFuture) b.income + b.expense,
-    ];
-
     return Container(
       padding: const EdgeInsets.all(JolajuSpacing.x6),
       decoration: BoxDecoration(
@@ -1436,8 +1698,8 @@ class _SummaryBand extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
+      child: Builder(
+        builder: (context) {
           final left = _BandHalf(
             title: 'Operação de hoje',
             icon: Icons.emoji_events_rounded,
@@ -1450,26 +1712,8 @@ class _SummaryBand extends StatelessWidget {
             bars: perHour,
             barsHint: 'Entregas agendadas por hora (7h–20h)',
           );
-          final right = _BandHalf(
-            title: 'Tesouraria',
-            icon: Icons.account_balance_rounded,
-            value: data.accumulatedBalance,
-            format: _short,
-            caption: 'Saldo acumulado (Kz)',
-            detail: 'A pagar em 30 dias: ${Formats.compactMoney(data.dueNext30Days)}',
-            bars: flowPerBucket,
-            barsHint: 'Dinheiro movimentado por intervalo do período',
-          );
-          if (constraints.maxWidth < 760) {
-            return Column(children: [left, const SizedBox(height: JolajuSpacing.x6), right]);
-          }
-          return Row(
-            children: [
-              Expanded(child: left),
-              const SizedBox(width: JolajuSpacing.x8),
-              Expanded(child: right),
-            ],
-          );
+          // O saldo está no cartão do topo; a faixa mostra só a operação.
+          return left;
         },
       ),
     );
@@ -1536,12 +1780,20 @@ class _BandHalf extends StatelessWidget {
                     format: format,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       color: Colors.white,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Text(caption, style: theme.textTheme.bodySmall?.copyWith(color: soft)),
+                  Text(
+                    caption,
+                    style: theme.textTheme.bodySmall?.copyWith(color: soft),
+                  ),
                   const SizedBox(height: JolajuSpacing.x2),
-                  Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: Colors.white)),
+                  Text(
+                    detail,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.white,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1562,7 +1814,9 @@ class _BandHalf extends StatelessWidget {
                           for (final v in shown)
                             Expanded(
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
                                 child: TweenAnimationBuilder<double>(
                                   tween: Tween(begin: 0, end: v / top),
                                   duration: _Motion.of(context, _Motion.count),
@@ -1570,7 +1824,9 @@ class _BandHalf extends StatelessWidget {
                                   builder: (context, f, _) => Container(
                                     height: v == 0 ? 2 : math.max(3, 72 * f),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: v == 0 ? 0.3 : 0.92),
+                                      color: Colors.white.withValues(
+                                        alpha: v == 0 ? 0.3 : 0.92,
+                                      ),
                                       borderRadius: const BorderRadius.vertical(
                                         top: Radius.circular(2),
                                       ),
@@ -1626,16 +1882,24 @@ class _PayablesCard extends StatelessWidget {
                     : '${data.overduePayables} vencidas',
                 value: data.overdueTotal,
                 color: data.overduePayables > 0 ? tokens.danger : null,
-                icon: data.overduePayables > 0 ? Icons.warning_amber_rounded : null,
+                icon: data.overduePayables > 0
+                    ? Icons.warning_amber_rounded
+                    : null,
               ),
               _Mini(label: 'Próximos 7 dias', value: data.dueNext7Days),
             ],
           ),
           const SizedBox(height: JolajuSpacing.x3),
+          Divider(height: 1, color: tokens.borderSubtle),
           if (rows.isEmpty)
             const _Empty('Não há contas a pagar em aberto.')
           else
-            for (final p in rows) _PayableRow(payable: p, onPay: () => onPay(p)),
+            _RowList(
+              children: [
+                for (final p in rows)
+                  _PayableRow(payable: p, onPay: () => onPay(p)),
+              ],
+            ),
         ],
       ),
     );
@@ -1643,7 +1907,12 @@ class _PayablesCard extends StatelessWidget {
 }
 
 class _Mini extends StatelessWidget {
-  const _Mini({required this.label, required this.value, this.color, this.icon});
+  const _Mini({
+    required this.label,
+    required this.value,
+    this.color,
+    this.icon,
+  });
 
   final String label;
   final double value;
@@ -1668,7 +1937,9 @@ class _Mini extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(color: color ?? tokens.textMuted),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: color ?? tokens.textMuted,
+                  ),
                 ),
               ),
             ],
@@ -1700,24 +1971,18 @@ class _PayableRow extends StatelessWidget {
     final tokens = JolajuTokens.of(context);
     final status = payable.effectiveStatus;
     final (tone, icon) = switch (status) {
-      PayableStatus.vencida => (SemanticTone.danger, Icons.warning_amber_rounded),
+      PayableStatus.vencida => (
+        SemanticTone.danger,
+        Icons.warning_amber_rounded,
+      ),
       PayableStatus.aVencer => (
-          SemanticTone.warning,
-          Icons.notifications_active_outlined,
-        ),
+        SemanticTone.warning,
+        Icons.notifications_active_outlined,
+      ),
       _ => (SemanticTone.neutral, Icons.event_note_outlined),
     };
-    return Container(
-      margin: const EdgeInsets.only(top: JolajuSpacing.x2),
-      padding: const EdgeInsets.symmetric(
-        horizontal: JolajuSpacing.x3,
-        vertical: JolajuSpacing.x2,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.surfaceSubtle,
-        borderRadius: JolajuRadius.allMd,
-        border: Border.all(color: tokens.borderSubtle),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
       child: Row(
         children: [
           Expanded(
@@ -1727,12 +1992,16 @@ class _PayableRow extends StatelessWidget {
                 Text(
                   payable.name,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(color: tokens.textStrong),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: tokens.textStrong,
+                  ),
                 ),
                 Text(
                   '${payable.payee} · vence ${Formats.date(payable.dueDate)}',
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
                 ),
               ],
             ),
@@ -1789,7 +2058,9 @@ class _CategoryCard extends StatelessWidget {
               children: [
                 for (final row in rows)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x2),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: JolajuSpacing.x2,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1807,7 +2078,9 @@ class _CategoryCard extends StatelessWidget {
                             ),
                             Text(
                               '${Formats.money(row.amount)} · ${(row.amount / total * 100).round()}%',
-                              style: theme.textTheme.labelMedium?.copyWith(color: tokens.textMuted),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: tokens.textMuted,
+                              ),
                             ),
                           ],
                         ),
@@ -1860,8 +2133,10 @@ class _TodayDeliveries extends StatelessWidget {
       ),
       child: rows.isEmpty
           ? const _Empty('Não há entregas agendadas para hoje.')
-          : Column(
-              children: [for (final d in rows) _DeliveryRow(delivery: d, onTap: onOpen)],
+          : _RowList(
+              children: [
+                for (final d in rows) _DeliveryRow(delivery: d, onTap: onOpen),
+              ],
             ),
     );
   }
@@ -1878,11 +2153,18 @@ class _DeliveryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
     final today =
-        Formats.isoDate(DateTime.now()) == Formats.isoDate(delivery.scheduledAt);
+        Formats.isoDate(DateTime.now()) ==
+        Formats.isoDate(delivery.scheduledAt);
     final (tone, icon) = switch (delivery.status) {
       DeliveryStatus.agendada => (SemanticTone.neutral, Icons.schedule),
-      DeliveryStatus.emRota => (SemanticTone.aqua, Icons.local_shipping_outlined),
-      DeliveryStatus.concluida => (SemanticTone.success, Icons.check_circle_outline),
+      DeliveryStatus.emRota => (
+        SemanticTone.aqua,
+        Icons.local_shipping_outlined,
+      ),
+      DeliveryStatus.concluida => (
+        SemanticTone.success,
+        Icons.check_circle_outline,
+      ),
       DeliveryStatus.parcial => (SemanticTone.warning, Icons.rule),
       DeliveryStatus.falhada => (SemanticTone.danger, Icons.error_outline),
       DeliveryStatus.remarcada => (SemanticTone.info, Icons.event_repeat),
@@ -1919,15 +2201,21 @@ class _DeliveryRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    delivery.clientName.isEmpty ? 'Cliente' : delivery.clientName,
+                    delivery.clientName.isEmpty
+                        ? 'Cliente'
+                        : delivery.clientName,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(color: tokens.textStrong),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: tokens.textStrong,
+                    ),
                   ),
                   Text(
                     '${delivery.code} · ${delivery.courierName.isEmpty ? 'Entregador por atribuir' : delivery.courierName}',
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: delivery.courierName.isEmpty ? tokens.warning : tokens.textMuted,
+                      color: delivery.courierName.isEmpty
+                          ? tokens.warning
+                          : tokens.textMuted,
                     ),
                   ),
                 ],
@@ -1960,7 +2248,9 @@ class _RecentMovements extends StatelessWidget {
       ),
       child: movements.isEmpty
           ? const _Empty('Ainda não há movimentos registados.')
-          : Column(children: [for (final m in movements) _MovementRow(movement: m)]),
+          : _RowList(
+              children: [for (final m in movements) _MovementRow(movement: m)],
+            ),
     );
   }
 }
@@ -2002,12 +2292,16 @@ class _MovementRow extends StatelessWidget {
                 Text(
                   movement.description,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(color: tokens.textStrong),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: tokens.textStrong,
+                  ),
                 ),
                 Text(
                   '${movement.category} · ${Formats.dateTime(movement.occurredAt)}',
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
                 ),
               ],
             ),

@@ -32,7 +32,11 @@ class ApiError {
     if (data is Map<String, dynamic>) {
       final error = ApiError.fromJson(data);
       if (error.status != 0) return error;
-      return ApiError(status: statusCode, code: error.code, message: error.message);
+      return ApiError(
+        status: statusCode,
+        code: error.code,
+        message: error.message,
+      );
     }
     if (data is Map) {
       return ApiError.fromJson(Map<String, dynamic>.from(data));
@@ -88,7 +92,8 @@ class ApiException implements Exception {
 
   factory ApiException.network([String? message]) {
     return ApiException(
-      message: message ??
+      message:
+          message ??
           'Sem ligação à API Jolaju. Pode continuar a trabalhar offline.',
       code: 'NETWORK_ERROR',
       isNetworkError: true,

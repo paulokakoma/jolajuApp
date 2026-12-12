@@ -312,7 +312,8 @@ class ApiClient {
     return [
       if (data is List)
         for (final item in data)
-          if (item is Map) ManagedUser.fromApiJson(Map<String, dynamic>.from(item)),
+          if (item is Map)
+            ManagedUser.fromApiJson(Map<String, dynamic>.from(item)),
     ];
   }
 
@@ -366,6 +367,99 @@ class ApiClient {
     );
   }
 
+  // --------------------------------------------------------- Conta do gestor
+
+  Future<void> updateMe({required String fullName}) async {
+    await _request(
+      () => _dio.patch(
+        '${AppConfig.apiPrefix}/me',
+        data: {'fullName': fullName},
+      ),
+    );
+  }
+
+  Future<void> changeMyPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/me/password',
+        data: {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+        },
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- Produtos
+
+  Future<List<Map<String, dynamic>>> listProducts() async {
+    final response = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/products'),
+    );
+    final data = response.data;
+    return [
+      if (data is List)
+        for (final item in data)
+          if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Future<Map<String, dynamic>> saveProduct({
+    String? id,
+    required String name,
+    String? sizeLabel,
+    required double unitPrice,
+    required bool active,
+  }) async {
+    final body = {
+      'name': name,
+      'sizeLabel': sizeLabel,
+      'unitPrice': unitPrice,
+      'active': active,
+    };
+    final response = await _request(
+      () => id == null
+          ? _dio.post('${AppConfig.apiPrefix}/products', data: body)
+          : _dio.put('${AppConfig.apiPrefix}/products/$id', data: body),
+    );
+    return _asMap(response.data);
+  }
+
+  // ---------------------------------------------------- Categorias financeiras
+
+  Future<List<Map<String, dynamic>>> listFinanceCategories() async {
+    final response = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/finance/categories'),
+    );
+    final data = response.data;
+    return [
+      if (data is List)
+        for (final item in data)
+          if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Future<Map<String, dynamic>> saveFinanceCategory({
+    String? id,
+    required String name,
+    required String type,
+    bool active = true,
+  }) async {
+    final body = {'name': name, 'type': type, 'active': active};
+    final response = await _request(
+      () => id == null
+          ? _dio.post('${AppConfig.apiPrefix}/finance/categories', data: body)
+          : _dio.patch(
+              '${AppConfig.apiPrefix}/finance/categories/$id',
+              data: body,
+            ),
+    );
+    return _asMap(response.data);
+  }
+
   // --------------------------------------------------------------- Garrafões
 
   /// Saldos agregados por estado e detentor (`GET /bottles/balances`).
@@ -417,7 +511,11 @@ class ApiClient {
     return response.data as List<int>;
   }
 
-  static Map<String, dynamic> _reportQuery(DateTime from, DateTime to, String? status) {
+  static Map<String, dynamic> _reportQuery(
+    DateTime from,
+    DateTime to,
+    String? status,
+  ) {
     String day(DateTime d) =>
         '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     return {

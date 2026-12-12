@@ -8,7 +8,10 @@ import '../../core/utils/formats.dart';
 import '../../data/models/delivery.dart';
 import '../widgets/courier_picker.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/filter_bar.dart';
+import '../widgets/segmented.dart';
 import '../widgets/section_card.dart';
+import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
 
 class DeliveriesScreen extends StatefulWidget {
@@ -26,6 +29,15 @@ class DeliveriesScreen extends StatefulWidget {
 }
 
 class _DeliveriesScreenState extends State<DeliveriesScreen> {
+  /// Estados com segmento próprio; os restantes ficam em "Outros estados".
+  static const List<DeliveryStatus?> _mainStatuses = [
+    null,
+    DeliveryStatus.agendada,
+    DeliveryStatus.emRota,
+    DeliveryStatus.concluida,
+    DeliveryStatus.falhada,
+  ];
+
   late final TextEditingController _courierFilterController;
   DeliveryStatus? _statusFilter;
   List<Delivery> _deliveries = const [];
@@ -46,6 +58,8 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   }
 
   Future<void> _load() async {
+    // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -174,6 +188,8 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   }
 
   Future<void> _completeDelivery(Delivery delivery) async {
+    final price = await context.read<AppDependencies>().settings.bottlePrice();
+    if (!mounted) return;
     final deliveredCtrl = TextEditingController(
       text: delivery.bottlesDelivered > 0
           ? '${delivery.bottlesDelivered}'
@@ -185,7 +201,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     final amountCtrl = TextEditingController(
       text: delivery.amountCollected > 0
           ? delivery.amountCollected.toStringAsFixed(0)
-          : '1500',
+          : (price *
+                    (delivery.bottlesDelivered > 0
+                        ? delivery.bottlesDelivered
+                        : 1))
+                .toStringAsFixed(0),
     );
     final notesCtrl = TextEditingController(text: delivery.notes ?? '');
 
@@ -350,52 +370,63 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
+          FilterBar(
+            leading: [
+              Segmented<DeliveryStatus?>(
+                semanticsLabel: 'Estado',
+                // Com outro estado escolhido, nenhum segmento fica ativo.
+                selected: _statusFilter,
+                onChanged: (status) {
+                  setState(() => _statusFilter = status);
+                  _load();
+                },
+                options: [
+                  const SegmentOption(null, 'Todas'),
+                  for (final status in _mainStatuses.skip(1))
+                    SegmentOption(status, status!.label),
+                ],
+              ),
+              PopupMenuButton<DeliveryStatus>(
+                tooltip: 'Outros estados',
+                position: PopupMenuPosition.under,
+                onSelected: (status) {
+                  setState(() => _statusFilter = status);
+                  _load();
+                },
+                itemBuilder: (_) => [
+                  for (final status in DeliveryStatus.values)
+                    if (!_mainStatuses.contains(status))
+                      PopupMenuItem(value: status, child: Text(status.label)),
+                ],
+                child: FilterChipButton(
+                  label: _mainStatuses.contains(_statusFilter)
+                      ? 'Outros estados'
+                      : _statusFilter!.label,
+                  icon: Icons.tune_rounded,
+                  active: !_mainStatuses.contains(_statusFilter),
+                  hasMenu: true,
+                  onPressed: null,
+                ),
+              ),
               SizedBox(
-                width: 260,
+                width: 240,
+                height: 36,
                 child: TextField(
                   controller: _courierFilterController,
                   onChanged: (_) => _load(),
                   decoration: const InputDecoration(
-                    hintText: 'Filtrar por entregador...',
-                    prefixIcon: Icon(Icons.search_rounded, size: 18),
-                  ),
-                ),
-              ),
-              const SizedBox(width: JolajuSpacing.x4),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ChoiceChip(
-                        label: const Text('Todas'),
-                        selected: _statusFilter == null,
-                        onSelected: (_) {
-                          setState(() => _statusFilter = null);
-                          _load();
-                        },
-                      ),
-                      const SizedBox(width: JolajuSpacing.x2),
-                      for (final status in DeliveryStatus.values) ...[
-                        ChoiceChip(
-                          label: Text(status.label),
-                          selected: _statusFilter == status,
-                          onSelected: (_) {
-                            setState(() => _statusFilter = status);
-                            _load();
-                          },
-                        ),
-                        const SizedBox(width: JolajuSpacing.x2),
-                      ],
-                    ],
+                    hintText: 'Entregador',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.person_outline_rounded, size: 18),
                   ),
                 ),
               ),
             ],
+            summary:
+                '${_deliveries.length} ${_deliveries.length == 1 ? 'entrega' : 'entregas'}'
+                ' · atualizado às ${Formats.time(DateTime.now())}',
           ),
-          const SizedBox(height: JolajuSpacing.x5),
+          const SizedBox(height: JolajuSpacing.x2),
 
           Expanded(
             child: SectionCard(
@@ -403,13 +434,14 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
               subtitle: '${_deliveries.length} entrega(s) na lista',
               padding: EdgeInsets.zero,
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const TableSkeleton(columns: 7)
                   : _error != null
                   ? EmptyState(
                       icon: Icons.error_outline,
                       title: 'Erro ao carregar entregas',
                       message: _error!,
                       actionLabel: 'Tentar novamente',
+                      actionIcon: Icons.refresh_rounded,
                       onAction: _load,
                     )
                   : _deliveries.isEmpty

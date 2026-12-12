@@ -82,39 +82,42 @@ class Delivery {
       courierName: map['courier_name'] as String? ?? '',
       courierId: map['courier_id'] as String?,
       status: DeliveryStatus.fromCode(map['status'] as String?),
-      scheduledAt: DateTime.tryParse(map['scheduled_at']?.toString() ?? '') ??
+      scheduledAt:
+          DateTime.tryParse(map['scheduled_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       completedAt: DateTime.tryParse(map['completed_at']?.toString() ?? ''),
       bottlesDelivered: (map['bottles_delivered'] as int?) ?? 0,
       bottlesCollected: (map['bottles_collected'] as int?) ?? 0,
       amountCollected: (map['amount_collected'] as num?)?.toDouble() ?? 0,
       notes: map['notes'] as String?,
-      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+      createdAt:
+          DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
-      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       syncStatus: map['sync_status'] as String? ?? 'PENDENTE',
     );
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'code': code,
-        'order_id': orderId,
-        'client_id': clientId,
-        'client_name': clientName,
-        'client_phone': clientPhone,
-        'courier_name': courierName,
-        'courier_id': courierId,
-        'status': status.code,
-        'scheduled_at': scheduledAt.toUtc().toIso8601String(),
-        'completed_at': completedAt?.toUtc().toIso8601String(),
-        'bottles_delivered': bottlesDelivered,
-        'bottles_collected': bottlesCollected,
-        'amount_collected': amountCollected,
-        'notes': notes,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_status': syncStatus,
-      };
+    'id': id,
+    'code': code,
+    'order_id': orderId,
+    'client_id': clientId,
+    'client_name': clientName,
+    'client_phone': clientPhone,
+    'courier_name': courierName,
+    'courier_id': courierId,
+    'status': status.code,
+    'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+    'completed_at': completedAt?.toUtc().toIso8601String(),
+    'bottles_delivered': bottlesDelivered,
+    'bottles_collected': bottlesCollected,
+    'amount_collected': amountCollected,
+    'notes': notes,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_status': syncStatus,
+  };
 }

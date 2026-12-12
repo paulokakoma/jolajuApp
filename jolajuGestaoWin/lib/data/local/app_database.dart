@@ -65,6 +65,7 @@ class AppDatabase {
 
   static Future<AppDatabase> open({String? databasePath}) async {
     final path = databasePath ?? await _defaultPath();
+    await _applyPendingRestore(path);
     final database = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -76,7 +77,26 @@ class AppDatabase {
         onUpgrade: _onUpgrade,
       ),
     );
+    await _ensureIndexes(database);
     return AppDatabase._(database);
+  }
+
+  /// Índices nas datas usadas pelo painel, listas e relatórios.
+  static Future<void> _ensureIndexes(Database db) async {
+    const indexes = [
+      'CREATE INDEX IF NOT EXISTS idx_deliveries_scheduled '
+          'ON deliveries (scheduled_at)',
+      'CREATE INDEX IF NOT EXISTS idx_deliveries_courier '
+          'ON deliveries (courier_id)',
+      'CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_clients_created ON clients (created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_clients_updated ON clients (updated_at)',
+      'CREATE INDEX IF NOT EXISTS idx_finance_client '
+          'ON finance_movements (client_id)',
+    ];
+    for (final sql in indexes) {
+      await db.execute(sql);
+    }
   }
 
   static Future<AppDatabase> openInMemory() async {
@@ -261,7 +281,9 @@ class AppDatabase {
       )
     ''');
     batch.execute('CREATE INDEX idx_payables_due ON payables (due_date)');
-    batch.execute('CREATE INDEX idx_payables_template ON payables (payable_id)');
+    batch.execute(
+      'CREATE INDEX idx_payables_template ON payables (payable_id)',
+    );
     batch.execute('CREATE INDEX idx_payables_status ON payables (status)');
 
     batch.execute('''
@@ -422,4 +444,61 @@ class AppDatabase {
   }
 
   Future<void> close() => db.close();
+
+  // ------------------------------------------------------ Cópias de segurança
+
+  /// Pasta das cópias, ao lado da base.
+  Directory get backupDirectory =>
+      Directory(p.join(p.dirname(db.path), 'copias'));
+
+  /// Cópia consistente da base aberta (`VACUUM INTO`).
+  Future<File> createBackup() async {
+    final folder = backupDirectory;
+    if (!await folder.exists()) await folder.create(recursive: true);
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final name =
+        'jolaju-${now.year}${two(now.month)}${two(now.day)}-'
+        '${two(now.hour)}${two(now.minute)}${two(now.second)}.db';
+    final target = p.join(folder.path, name);
+    await db.execute('VACUUM INTO ?', [target]);
+    return File(target);
+  }
+
+  /// Cópias existentes, as mais recentes primeiro.
+  Future<List<File>> listBackups() async {
+    final folder = backupDirectory;
+    if (!await folder.exists()) return const [];
+    final files = await folder
+        .list()
+        .where((e) => e is File && e.path.endsWith('.db'))
+        .cast<File>()
+        .toList();
+    files.sort((a, b) => b.path.compareTo(a.path));
+    return files;
+  }
+
+  /// Marca [backup] para substituir a base no próximo arranque (não se
+  /// substitui um ficheiro SQLite aberto).
+  Future<void> scheduleRestore(File backup) async {
+    await File('${db.path}.restaurar').writeAsString(backup.path, flush: true);
+  }
+
+  static Future<void> _applyPendingRestore(String path) async {
+    final marker = File('$path.restaurar');
+    if (!await marker.exists()) return;
+    final source = File((await marker.readAsString()).trim());
+    if (await source.exists()) {
+      final current = File(path);
+      if (await current.exists()) {
+        await current.copy('$path.antes-restauro.bak');
+      }
+      for (final suffix in const ['-wal', '-shm']) {
+        final side = File('$path$suffix');
+        if (await side.exists()) await side.delete();
+      }
+      await source.copy(path);
+    }
+    await marker.delete();
+  }
 }

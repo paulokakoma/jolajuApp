@@ -62,7 +62,8 @@ class Order {
   final DateTime updatedAt;
   final String syncStatus;
 
-  bool get isPendingSync => syncStatus == 'PENDENTE' || syncStatus == 'REJEITADO';
+  bool get isPendingSync =>
+      syncStatus == 'PENDENTE' || syncStatus == 'REJEITADO';
 
   factory Order.fromDbMap(Map<String, dynamic> map) {
     return Order(
@@ -78,29 +79,31 @@ class Order {
       totalAmount: (map['total_amount'] as num?)?.toDouble() ?? 0,
       notes: map['notes'] as String?,
       deliveryId: map['delivery_id'] as String?,
-      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
+      createdAt:
+          DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
-      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+      updatedAt:
+          DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
       syncStatus: map['sync_status'] as String? ?? 'PENDENTE',
     );
   }
 
   Map<String, dynamic> toDbMap() => {
-        'id': id,
-        'code': code,
-        'client_id': clientId,
-        'client_name': clientName,
-        'client_phone': clientPhone,
-        'status': status.code,
-        'description': description,
-        'bottles_full': bottlesFull,
-        'bottles_empty': bottlesEmpty,
-        'total_amount': totalAmount,
-        'notes': notes,
-        'delivery_id': deliveryId,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_status': syncStatus,
-      };
+    'id': id,
+    'code': code,
+    'client_id': clientId,
+    'client_name': clientName,
+    'client_phone': clientPhone,
+    'status': status.code,
+    'description': description,
+    'bottles_full': bottlesFull,
+    'bottles_empty': bottlesEmpty,
+    'total_amount': totalAmount,
+    'notes': notes,
+    'delivery_id': deliveryId,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_status': syncStatus,
+  };
 }

@@ -18,7 +18,7 @@ Future<ManagedUser?> showCourierPicker(
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Ainda não há entregadores. Crie-os em Utilizadores e sincronize.',
+          'Ainda não há entregadores. Crie-os no ecrã Entregadores.',
         ),
       ),
     );
