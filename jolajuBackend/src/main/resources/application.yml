@@ -2,7 +2,7 @@ spring:
   application:
     name: jolaju-api
   datasource:
-    # JOLAJU_DB_URL completo (Fly, local) ou em partes (Render).
+    # JOLAJU_DB_URL completo (local) ou em partes (Render).
     url: ${JOLAJU_DB_URL:jdbc:postgresql://${JOLAJU_DB_HOST:localhost}:${JOLAJU_DB_PORT:5432}/${JOLAJU_DB_NAME:jolaju}}
     username: ${JOLAJU_DB_USERNAME:jolaju}
     password: ${JOLAJU_DB_PASSWORD:jolaju}

@@ -1,5 +1,4 @@
 # Ambiente de DESENVOLVIMENTO da API Jolaju no Render (Blueprint).
-# Produção fica na Fly.io (jolajuBackend/fly.toml).
 #
 # No Render: New → Blueprint → escolher este repositório. Cria a API, o
 # Postgres e o Redis (Key Value) e liga-os pelas variáveis abaixo.
