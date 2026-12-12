@@ -21,15 +21,15 @@ class HttpRemoteApiService implements RemoteApiService {
     required String baseUrl,
     required LocalStorageService storage,
     this.deviceId = 'entregador-android',
-  })  : _storage = storage,
-        _dio = Dio(
-          BaseOptions(
-            baseUrl: '${_normalize(baseUrl)}/api/v1',
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 20),
-            contentType: 'application/json',
-          ),
-        ) {
+  }) : _storage = storage,
+       _dio = Dio(
+         BaseOptions(
+           baseUrl: '${_normalize(baseUrl)}/api/v1',
+           connectTimeout: const Duration(seconds: 15),
+           receiveTimeout: const Duration(seconds: 20),
+           contentType: 'application/json',
+         ),
+       ) {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -65,6 +65,7 @@ class HttpRemoteApiService implements RemoteApiService {
 
   static const _accessKey = 'api.access_token';
   static const _refreshKey = 'api.refresh_token';
+  static const _ownerKey = 'api.token_owner';
 
   String? _cachedAccess;
 
@@ -75,18 +76,28 @@ class HttpRemoteApiService implements RemoteApiService {
     try {
       final response = await _dio.post(
         '/auth/login',
-        data: {'username': nome.trim(), 'password': senha, 'deviceId': deviceId},
+        data: {
+          'username': nome.trim(),
+          'password': senha,
+          'deviceId': deviceId,
+        },
         options: Options(extra: {'noAuth': true}),
       );
       final data = _map(response.data);
       final user = _map(data['user']);
-      final roles = {for (final r in (user['roles'] as List? ?? const [])) r.toString()};
+      final roles = {
+        for (final r in (user['roles'] as List? ?? const [])) r.toString(),
+      };
       if (!roles.contains('COURIER')) {
         throw AuthException(
           'Esta conta não tem o perfil Entregador. Peça à gestão para o ativar.',
         );
       }
-      await _saveTokens(data['accessToken']?.toString(), data['refreshToken']?.toString());
+      await _saveTokens(
+        data['accessToken']?.toString(),
+        data['refreshToken']?.toString(),
+      );
+      await _storage.writeValue(_ownerKey, user['id']?.toString() ?? '');
       return Driver(
         id: user['id']?.toString() ?? '',
         nome: user['fullName']?.toString() ?? nome,
@@ -98,12 +109,12 @@ class HttpRemoteApiService implements RemoteApiService {
       if (error.response?.statusCode == 401) {
         throw AuthException('Nome de utilizador ou senha incorretos.');
       }
-      if (error.response == null) {
-        throw AuthException(
-          'Sem ligação ao servidor. O primeiro login precisa de internet.',
-        );
+      if (error.response == null || (error.response!.statusCode ?? 0) >= 500) {
+        throw OfflineAuthException('Sem ligação ao servidor.');
       }
-      throw AuthException(_message(error) ?? 'Não foi possível iniciar sessão.');
+      throw AuthException(
+        _message(error) ?? 'Não foi possível iniciar sessão.',
+      );
     }
   }
 
@@ -121,9 +132,18 @@ class HttpRemoteApiService implements RemoteApiService {
         // Sem rede: as credenciais locais são apagadas na mesma.
       }
     }
+    await clearSession();
+  }
+
+  @override
+  Future<String?> sessionOwner() => _storage.readValue(_ownerKey);
+
+  @override
+  Future<void> clearSession() async {
     _cachedAccess = null;
     await _storage.deleteValue(_accessKey);
     await _storage.deleteValue(_refreshKey);
+    await _storage.deleteValue(_ownerKey);
   }
 
   Future<String?> _accessToken() async =>
@@ -139,8 +159,8 @@ class HttpRemoteApiService implements RemoteApiService {
   Future<bool>? _refreshing;
 
   Future<bool> _refresh() => _refreshing ??= _doRefresh().whenComplete(() {
-        _refreshing = null;
-      });
+    _refreshing = null;
+  });
 
   Future<bool> _doRefresh() async {
     final refresh = await _storage.readValue(_refreshKey);
@@ -152,7 +172,10 @@ class HttpRemoteApiService implements RemoteApiService {
         options: Options(extra: {'noAuth': true}),
       );
       final data = _map(response.data);
-      await _saveTokens(data['accessToken']?.toString(), data['refreshToken']?.toString());
+      await _saveTokens(
+        data['accessToken']?.toString(),
+        data['refreshToken']?.toString(),
+      );
       return true;
     } on DioException {
       return false;
@@ -166,14 +189,18 @@ class HttpRemoteApiService implements RemoteApiService {
     required String driverId,
     required int syncCycle,
   }) async {
-    final from = DateTime.now().toUtc().subtract(const Duration(days: 14));
+    // O entregador só tem acesso aos últimos 15 dias (o servidor também o
+    // impõe).
+    final from = DateTime.now().toUtc().subtract(const Duration(days: 15));
     final page = _map(
-      (await _get('/deliveries', query: {
-        'dateFrom': from.toIso8601String(),
-        'size': 200,
-        'sort': 'scheduledFor,asc',
-      }))
-          .data,
+      (await _get(
+        '/deliveries',
+        query: {
+          'dateFrom': from.toIso8601String(),
+          'size': 200,
+          'sort': 'scheduledFor,asc',
+        },
+      )).data,
     );
     final deliveries = [
       for (final item in (page['content'] as List? ?? const []))
@@ -188,10 +215,14 @@ class HttpRemoteApiService implements RemoteApiService {
     for (final d in deliveries) {
       final orderId = d['orderId']?.toString();
       if (orderId == null) continue;
-      final order = orders[orderId] ??= _map((await _get('/orders/$orderId')).data);
+      final order = orders[orderId] ??= _map(
+        (await _get('/orders/$orderId')).data,
+      );
       final clientId = order['clientId']?.toString();
       if (clientId == null) continue;
-      final client = clients[clientId] ??= _map((await _get('/clients/$clientId')).data);
+      final client = clients[clientId] ??= _map(
+        (await _get('/clients/$clientId')).data,
+      );
       final codes = bottles[clientId] ??= await _clientBottleCodes(clientId);
       result.add(_toDelivery(d, order, client, codes));
     }
@@ -201,12 +232,10 @@ class HttpRemoteApiService implements RemoteApiService {
   Future<List<String>> _clientBottleCodes(String clientId) async {
     try {
       final page = _map(
-        (await _get('/bottles', query: {
-          'holderType': 'CLIENTE',
-          'holderId': clientId,
-          'size': 50,
-        }))
-            .data,
+        (await _get(
+          '/bottles',
+          query: {'holderType': 'CLIENTE', 'holderId': clientId, 'size': 50},
+        )).data,
       );
       return [
         for (final b in (page['content'] as List? ?? const []))
@@ -265,7 +294,8 @@ class HttpRemoteApiService implements RemoteApiService {
       dataAgendada: DateTime.tryParse(
         (d['rescheduledFor'] ?? d['scheduledFor'])?.toString() ?? '',
       )?.toLocal(),
-      atualizadoEm: DateTime.tryParse(d['updatedAt']?.toString() ?? '')?.toLocal(),
+      atualizadoEm: DateTime.tryParse(d['updatedAt']?.toString() ?? '')
+          ?.toLocal(),
       descricao: items.join(', '),
       valorTotal: (order['totalAmount'] as num?)?.toDouble() ?? 0,
       isSynced: true,
@@ -281,7 +311,8 @@ class HttpRemoteApiService implements RemoteApiService {
       try {
         final current = _map((await _get('/deliveries/${local.id}')).data);
         final status = current['status']?.toString();
-        final closed = status == 'CONCLUIDA' ||
+        final closed =
+            status == 'CONCLUIDA' ||
             status == 'PARCIAL' ||
             status == 'CANCELADA';
         if (closed) {
@@ -296,7 +327,8 @@ class HttpRemoteApiService implements RemoteApiService {
           case DeliveryStatus.naoRealizada:
             if (status != 'FALHADA') {
               await _post('/deliveries/${local.id}/fail', {
-                'reason': (local.motivoNaoRealizacao?.trim().isNotEmpty ?? false)
+                'reason':
+                    (local.motivoNaoRealizacao?.trim().isNotEmpty ?? false)
                     ? local.motivoNaoRealizacao!.trim()
                     : 'Não realizada',
               });
@@ -305,9 +337,12 @@ class HttpRemoteApiService implements RemoteApiService {
             final date = local.dataAgendada;
             if (date != null) {
               await _post('/deliveries/${local.id}/reschedule', {
-                'scheduledFor': DateTime(date.year, date.month, date.day, 9)
-                    .toUtc()
-                    .toIso8601String(),
+                'scheduledFor': DateTime(
+                  date.year,
+                  date.month,
+                  date.day,
+                  9,
+                ).toUtc().toIso8601String(),
                 'reason': 'Remarcada pelo entregador',
               });
             }

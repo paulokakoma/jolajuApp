@@ -128,12 +128,20 @@ public class DeliveryService {
 		return response;
 	}
 
+	/** Dias de histórico a que um entregador tem acesso. */
+	static final int COURIER_HISTORY_DAYS = 15;
+
 	@Transactional(readOnly = true)
 	public PageResponse<DeliveryResponse> list(DeliveryStatus status, UUID courierId, UUID clientId, UUID orderId,
 			Instant dateFrom, Instant dateTo, Pageable pageable, AuthenticatedUser actor) {
 		if (actor != null && actor.hasRole("COURIER")
 				&& !actor.hasAnyRole("ADMIN", "MANAGER", "FINANCE", "WAREHOUSE")) {
 			courierId = actor.id();
+			// O entregador só tem acesso aos últimos 15 dias.
+			Instant limit = Instant.now().minus(java.time.Duration.ofDays(COURIER_HISTORY_DAYS));
+			if (dateFrom == null || dateFrom.isBefore(limit)) {
+				dateFrom = limit;
+			}
 		}
 		Specification<Delivery> spec = (root, query, cb) -> cb.conjunction();
 		if (status != null) {

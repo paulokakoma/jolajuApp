@@ -534,17 +534,6 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _observacoesController,
-                      enabled: isPending,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Observações',
-                        hintText: 'Notas adicionais da entrega...',
-                        prefixIcon: Icon(Icons.notes_rounded),
-                      ),
-                    ),
                   ],
                 ),
               ),

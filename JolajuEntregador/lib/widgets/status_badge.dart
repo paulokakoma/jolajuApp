@@ -12,20 +12,20 @@ class StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (Color textColor, Color bgColor, IconData icon) = switch (status) {
       DeliveryStatus.pendente => (
-          AppTheme.warningAmber,
-          AppTheme.warningBg,
-          Icons.schedule_rounded,
-        ),
+        AppTheme.warningAmber,
+        AppTheme.warningBg,
+        Icons.schedule_rounded,
+      ),
       DeliveryStatus.entregue => (
-          AppTheme.successGreen,
-          AppTheme.successBg,
-          Icons.check_circle_rounded,
-        ),
+        AppTheme.successGreen,
+        AppTheme.successBg,
+        Icons.check_circle_rounded,
+      ),
       DeliveryStatus.naoRealizada => (
-          AppTheme.errorRed,
-          AppTheme.errorBg,
-          Icons.cancel_rounded,
-        ),
+        AppTheme.errorRed,
+        AppTheme.errorBg,
+        Icons.cancel_rounded,
+      ),
     };
 
     return Container(

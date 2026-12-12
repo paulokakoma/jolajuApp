@@ -28,7 +28,24 @@ Future<void> performSyncWithFeedback(BuildContext context) async {
     return;
   }
 
-  final driverId = auth.currentDriver?.id ?? 'drv-01';
+  final driverId = auth.currentDriver?.id;
+  if (driverId == null) return;
+  // Quem entrou sem internet abre agora a sessão no servidor.
+  if (!await auth.ensureServerSession()) {
+    if (!context.mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Não foi possível abrir a sessão no servidor. As alterações '
+          'continuam guardadas neste telefone; termine a sessão e entre de '
+          'novo com internet.',
+        ),
+        backgroundColor: AppTheme.warningAmber,
+      ),
+    );
+    return;
+  }
   final result = await deliveryController.sync(driverId: driverId);
   if (!context.mounted) return;
 

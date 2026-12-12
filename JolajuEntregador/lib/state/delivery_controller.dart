@@ -93,7 +93,8 @@ class DeliveryController extends ChangeNotifier {
       _deliveries = await _repository.loadDeliveries(driverId: driverId);
       _lastSyncAt = await _repository.getLastSyncAt(driverId: driverId);
     } catch (_) {
-      _errorMessage = 'Não foi possível carregar as entregas. '
+      _errorMessage =
+          'Não foi possível carregar as entregas. '
           'Verifique a ligação e sincronize.';
     } finally {
       _isLoading = false;

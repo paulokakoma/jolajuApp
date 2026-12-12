@@ -7,6 +7,7 @@ import 'data/services/local_storage_service.dart';
 import 'data/services/http_remote_api_service.dart';
 import 'data/services/remote_api_service.dart';
 import 'screens/login_screen.dart';
+import 'screens/splash_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'services/biometric_service.dart';
 import 'services/connectivity_service.dart';
@@ -93,16 +94,22 @@ class JolajuEntregadorApp extends StatelessWidget {
   }
 }
 
-class _RootGate extends StatelessWidget {
+class _RootGate extends StatefulWidget {
   const _RootGate();
+
+  @override
+  State<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<_RootGate> {
+  /// A animação de arranque corre uma vez, ao abrir a app.
+  bool _splashDone = false;
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
-    if (!auth.initialized) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+    if (!_splashDone || !auth.initialized) {
+      return SplashScreen(onDone: () => setState(() => _splashDone = true));
     }
     return auth.isLoggedIn ? const MainShellScreen() : const LoginScreen();
   }

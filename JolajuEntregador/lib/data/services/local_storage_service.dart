@@ -28,7 +28,7 @@ class LocalStorageService {
     final db = await dbFactory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
         singleInstance: singleInstance,
@@ -85,7 +85,21 @@ class LocalStorageService {
         value TEXT NOT NULL
       )
     ''');
+    await _createOfflineCredentials(db);
   }
+
+  /// Verificador da senha de cada entregador que já entrou neste telefone
+  /// (para entrar sem internet). Nunca guarda a senha.
+  static Future<void> _createOfflineCredentials(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS offline_credentials (
+      username TEXT PRIMARY KEY,
+      driver_json TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      iterations INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  ''');
 
   static Future<void> _onUpgrade(
     Database db,
@@ -104,6 +118,9 @@ class LocalStorageService {
       await db.execute(
         'ALTER TABLE deliveries ADD COLUMN galaoes_registados_json TEXT',
       );
+    }
+    if (oldVersion < 6) {
+      await _createOfflineCredentials(db);
     }
     if (oldVersion < 5) {
       for (final column in const [
@@ -124,7 +141,11 @@ class LocalStorageService {
 
   // --- Deliveries (scoped by driverId) ---
 
+  /// Dias de histórico guardados no telefone.
+  static const historyDays = 15;
+
   Future<List<Delivery>> getDeliveries(String driverId) async {
+    await _purgeOld(driverId);
     final rows = await _db.query(
       'deliveries',
       where: 'driver_id = ?',
@@ -132,6 +153,60 @@ class LocalStorageService {
       orderBy: 'sort_order ASC',
     );
     return rows.map(_deliveryFromRow).toList();
+  }
+
+  /// Apaga as entregas já sincronizadas com mais de [historyDays] dias.
+  /// As que ainda têm alterações por enviar ficam até sincronizarem.
+  Future<void> _purgeOld(String driverId) async {
+    final cutoff = DateTime.now()
+        .subtract(const Duration(days: historyDays))
+        .toIso8601String();
+    await _db.delete(
+      'deliveries',
+      where:
+          'driver_id = ? AND is_synced = 1 AND data_agendada IS NOT NULL '
+          'AND data_agendada < ?',
+      whereArgs: [driverId, cutoff],
+    );
+  }
+
+  // --- Credenciais offline (uma por entregador) ---
+
+  Future<void> saveOfflineCredential({
+    required String username,
+    required Driver driver,
+    required String salt,
+    required String hash,
+    required int iterations,
+  }) async {
+    await _db.insert('offline_credentials', {
+      'username': username.trim().toLowerCase(),
+      'driver_json': jsonEncode(driver.toJson()),
+      'salt': salt,
+      'hash': hash,
+      'iterations': iterations,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<({Driver driver, String salt, String hash, int iterations})?>
+  getOfflineCredential(String username) async {
+    final rows = await _db.query(
+      'offline_credentials',
+      where: 'username = ?',
+      whereArgs: [username.trim().toLowerCase()],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    return (
+      driver: Driver.fromJson(
+        jsonDecode(row['driver_json'] as String) as Map<String, dynamic>,
+      ),
+      salt: row['salt'] as String,
+      hash: row['hash'] as String,
+      iterations: row['iterations'] as int,
+    );
   }
 
   Future<void> saveDeliveries(

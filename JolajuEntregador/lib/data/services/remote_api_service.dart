@@ -9,6 +9,11 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
+/// O servidor não respondeu (sem rede): o login pode ser feito offline.
+class OfflineAuthException extends AuthException {
+  OfflineAuthException(super.message);
+}
+
 /// Contrato de API remota para futura integração com o backend
 /// compartilhado com o sistema de gestão da Jolaju.
 abstract class RemoteApiService {
@@ -25,6 +30,12 @@ abstract class RemoteApiService {
 
   /// Termina a sessão no servidor e apaga as credenciais guardadas.
   Future<void> logout();
+
+  /// Entregador a quem pertencem os tokens guardados (ou `null`).
+  Future<String?> sessionOwner();
+
+  /// Apaga os tokens guardados neste telefone, sem falar com o servidor.
+  Future<void> clearSession();
 }
 
 /// Implementação simulada (mock) enquanto o backend compartilhado não está conectado.
@@ -216,6 +227,12 @@ class MockRemoteApiService implements RemoteApiService {
 
   @override
   Future<void> logout() async {}
+
+  @override
+  Future<String?> sessionOwner() async => null;
+
+  @override
+  Future<void> clearSession() async {}
 
   @override
   Future<Set<String>> pushDeliveryUpdates(List<Delivery> updates) async {

@@ -14,8 +14,8 @@ class DeviceConnectivityService implements ConnectivityService {
   DeviceConnectivityService({
     Connectivity? connectivity,
     Future<bool> Function()? internetProbe,
-  })  : _connectivity = connectivity ?? Connectivity(),
-        _internetProbe = internetProbe ?? _defaultInternetProbe;
+  }) : _connectivity = connectivity ?? Connectivity(),
+       _internetProbe = internetProbe ?? _defaultInternetProbe;
 
   final Connectivity _connectivity;
   final Future<bool> Function() _internetProbe;
@@ -29,7 +29,9 @@ class DeviceConnectivityService implements ConnectivityService {
   Stream<bool> get onStatusChanged {
     if (!_listening) {
       _listening = true;
-      _subscription = _connectivity.onConnectivityChanged.listen((results) async {
+      _subscription = _connectivity.onConnectivityChanged.listen((
+        results,
+      ) async {
         final online = await _evaluateResults(results);
         if (!_statusController.isClosed) {
           _statusController.add(online);

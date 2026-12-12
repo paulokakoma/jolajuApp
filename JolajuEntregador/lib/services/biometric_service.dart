@@ -2,10 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 class BiometricAuthResult {
-  const BiometricAuthResult({
-    required this.authenticated,
-    this.errorMessage,
-  });
+  const BiometricAuthResult({required this.authenticated, this.errorMessage});
 
   final bool authenticated;
   final String? errorMessage;
@@ -18,7 +15,7 @@ abstract class BiometricService {
 
 class DeviceBiometricService implements BiometricService {
   DeviceBiometricService({LocalAuthentication? localAuth})
-      : _localAuth = localAuth ?? LocalAuthentication();
+    : _localAuth = localAuth ?? LocalAuthentication();
 
   final LocalAuthentication _localAuth;
 

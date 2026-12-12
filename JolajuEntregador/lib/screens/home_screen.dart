@@ -246,12 +246,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.arrow_back_rounded),
               ),
         title: selectedSummary == null
-            ? const Row(
-                children: [
-                  Icon(Icons.water_drop_rounded, color: AppTheme.primaryBlue),
-                  SizedBox(width: 8),
-                  Text('Jolaju'),
-                ],
+            // Logo oficial do kit de marca, no lugar da gota.
+            ? Image.asset(
+                'assets/branding/logo.png',
+                height: 36,
+                fit: BoxFit.contain,
+                alignment: Alignment.centerLeft,
+                semanticLabel: 'Jolaju',
               )
             : Text(
                 selectedSummary.title,
