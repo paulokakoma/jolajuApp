@@ -52,6 +52,10 @@ services:
           type: keyvalue
           name: jolaju-redis-dev
           property: port
+      # O bloqueio de sincronização tem fallback em memória: o health check
+      # não depende do Redis (evita falhas de deploy num arranque a frio).
+      - key: JOLAJU_REDIS_HEALTH_ENABLED
+        value: "false"
       - key: JOLAJU_JWT_SECRET
         generateValue: true
       - key: JOLAJU_ADMIN_USERNAME
