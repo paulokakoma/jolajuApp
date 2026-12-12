@@ -14,6 +14,9 @@ class AppConfig {
   static const String appVersion = '1.0.0';
   static const String companyName = 'Jolaju';
 
+  /// Se o URL da API foi indicado no arranque (--dart-define=JOLAJU_API_URL).
+  static const bool apiUrlDefined = bool.hasEnvironment('JOLAJU_API_URL');
+
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
     defaultValue: 'http://localhost:8080',

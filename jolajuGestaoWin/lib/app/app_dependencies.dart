@@ -141,9 +141,12 @@ class AppDependencies {
     final outboxActor = OutboxActor();
     final outbox = OutboxService(database: database, actor: outboxActor);
     final api = ApiClient(
-      baseUrl: (savedUrl != null && savedUrl.trim().isNotEmpty)
-          ? savedUrl.trim()
-          : AppConfig.defaultApiBaseUrl,
+      // --dart-define=JOLAJU_API_URL manda (dev: Render, prod: Fly); sem ele,
+      // vale o endereço guardado neste computador.
+      baseUrl:
+          AppConfig.apiUrlDefined || savedUrl == null || savedUrl.trim().isEmpty
+          ? AppConfig.defaultApiBaseUrl
+          : savedUrl.trim(),
       deviceId: 'windows-local',
     );
     final sessionStore = sessionStoreOverride ?? SessionStore();
