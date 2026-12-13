@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../app/app_dependencies.dart';
 import '../../core/api/api_error.dart';
@@ -18,9 +19,9 @@ import '../widgets/table_scroll.dart';
 /// Contas dos entregadores. O sistema tem um único gestor; aqui só se criam
 /// e alteram as contas com que os entregadores entram na app Entregador.
 ///
-/// As alterações são feitas no servidor (a conta tem de existir lá para o
-/// entregador entrar). Sem ligação, mostra os entregadores guardados neste
-/// computador, só para consulta.
+/// Offline-first: cada alteração fica neste computador e segue pela fila de
+/// sincronização; o entregador entra na app depois de a conta chegar ao
+/// servidor.
 class CouriersScreen extends StatefulWidget {
   const CouriersScreen({super.key, required this.onDataChanged});
 
@@ -34,8 +35,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
   List<ManagedUser> _couriers = const [];
   bool _loading = true;
 
-  /// Lista vinda da base local (sem ligação ou sem sessão online).
-  bool _offline = false;
 
   @override
   void initState() {
@@ -57,7 +56,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
         if (!mounted) return;
         setState(() {
           _couriers = users.where((u) => u.isCourier).toList();
-          _offline = false;
           _loading = false;
         });
         return;
@@ -69,10 +67,39 @@ class _CouriersScreenState extends State<CouriersScreen> {
     if (!mounted) return;
     setState(() {
       _couriers = local;
-      _offline = true;
       _loading = false;
     });
   }
+
+  /// Guarda já no computador e envia o evento pela fila (sem depender de rede).
+  Future<void> _queue(
+    ManagedUser courier,
+    String eventType,
+    Map<String, dynamic> payload,
+  ) async {
+    final deps = context.read<AppDependencies>();
+    await deps.database.db.transaction((txn) async {
+      await deps.outbox.enqueue(
+        txn,
+        eventType: eventType,
+        aggregateType: 'USER',
+        aggregateId: courier.id,
+        payload: {'user_id': courier.id, ...payload},
+      );
+    });
+    await deps.users.upsertManaged([courier]);
+    await deps.sync.syncNow();
+  }
+
+  ManagedUser _with(ManagedUser c, {String? fullName, bool? active}) =>
+      ManagedUser(
+        id: c.id,
+        username: c.username,
+        fullName: fullName ?? c.fullName,
+        roles: c.roles,
+        active: active ?? c.active,
+        email: c.email,
+      );
 
   Future<void> _run(Future<void> Function() action, String success) async {
     try {
@@ -97,15 +124,22 @@ class _CouriersScreenState extends State<CouriersScreen> {
       builder: (_) => const _CourierDialog(),
     );
     if (result == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
+    final courier = ManagedUser(
+      id: const Uuid().v4(),
+      username: result.username.trim().toLowerCase(),
+      fullName: result.fullName.trim(),
+      roles: {UserRole.courier.code},
+      active: true,
+      email: result.email,
+    );
     await _run(
-      () => api.createUser(
-        username: result.username,
-        fullName: result.fullName,
-        password: result.password!,
-        roles: {UserRole.courier.code},
-        email: result.email,
-      ),
+      () => _queue(courier, 'COURIER_CREATED', {
+        'username': courier.username,
+        'full_name': courier.fullName,
+        'password': result.password!,
+        if (result.email != null && result.email!.trim().isNotEmpty)
+          'email': result.email!.trim(),
+      }),
       'Conta de ${result.fullName} criada. Já pode entrar na app Entregador '
       'com "${result.username}".',
     );
@@ -117,9 +151,12 @@ class _CouriersScreenState extends State<CouriersScreen> {
       builder: (_) => _CourierDialog(courier: courier),
     );
     if (result == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
     await _run(
-      () => api.updateUser(courier.id, fullName: result.fullName),
+      () => _queue(
+        _with(courier, fullName: result.fullName.trim()),
+        'COURIER_UPDATED',
+        {'full_name': result.fullName.trim()},
+      ),
       'Conta de ${result.fullName} atualizada.',
     );
   }
@@ -137,9 +174,10 @@ class _CouriersScreenState extends State<CouriersScreen> {
       );
       if (!confirmed || !mounted) return;
     }
-    final api = context.read<AppDependencies>().api;
     await _run(
-      () => api.updateUser(courier.id, active: !courier.active),
+      () => _queue(_with(courier, active: !courier.active), 'COURIER_UPDATED', {
+        'status': courier.active ? 'DISABLED' : 'ACTIVE',
+      }),
       courier.active
           ? '${courier.fullName} desativado.'
           : '${courier.fullName} reativado.',
@@ -152,9 +190,8 @@ class _CouriersScreenState extends State<CouriersScreen> {
       builder: (_) => _PasswordDialog(name: courier.fullName),
     );
     if (password == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
     await _run(
-      () => api.resetUserPassword(courier.id, password),
+      () => _queue(courier, 'COURIER_PASSWORD_RESET', {'password': password}),
       'Palavra-passe de ${courier.fullName} alterada.',
     );
   }
@@ -187,7 +224,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
               trailing: FilledButton.icon(
                 // Criar conta precisa do servidor: sem ele, o botão fica
                 // inativo, sem avisos.
-                onPressed: _offline || _loading ? null : _create,
+                onPressed: _loading ? null : _create,
                 icon: const Icon(Icons.person_add_alt_outlined, size: 18),
                 label: const Text('Novo entregador'),
               ),
@@ -201,8 +238,8 @@ class _CouriersScreenState extends State<CouriersScreen> {
                       message:
                           'Crie uma conta para cada entregador. É com ela que '
                           'entra na app Entregador e recebe as entregas.',
-                      actionLabel: _offline ? null : 'Novo entregador',
-                      onAction: _offline ? null : _create,
+                      actionLabel: 'Novo entregador',
+                      onAction: _create,
                     )
                   : TableScroll(
                       child: DataTable(
@@ -240,32 +277,27 @@ class _CouriersScreenState extends State<CouriersScreen> {
                                   ),
                                 ),
                                 DataCell(
-                                  _offline
-                                      ? const SizedBox.shrink()
-                                      : Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            TextButton(
-                                              onPressed: () => _edit(c),
-                                              child: const Text('Editar'),
-                                            ),
-                                            TextButton(
-                                              onPressed: () =>
-                                                  _resetPassword(c),
-                                              child: const Text(
-                                                'Mudar palavra-passe',
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: () => _toggleActive(c),
-                                              child: Text(
-                                                c.active
-                                                    ? 'Desativar'
-                                                    : 'Reativar',
-                                              ),
-                                            ),
-                                          ],
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      TextButton(
+                                        onPressed: () => _edit(c),
+                                        child: const Text('Editar'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _resetPassword(c),
+                                        child: const Text(
+                                          'Mudar palavra-passe',
                                         ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _toggleActive(c),
+                                        child: Text(
+                                          c.active ? 'Desativar' : 'Reativar',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),

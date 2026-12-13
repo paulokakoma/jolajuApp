@@ -55,14 +55,29 @@ public class UserAdminService {
 
 	@Transactional
 	public UserView create(CreateUserRequest request, AuthenticatedUser actor, String deviceId) {
+		return create(null, request, actor, deviceId);
+	}
+
+	/** Com o id gerado no dispositivo (conta criada offline na gestão). */
+	@Transactional
+	public UserView create(UUID id, CreateUserRequest request, AuthenticatedUser actor, String deviceId) {
+		if (id != null) {
+			User existing = userRepository.findById(id).orElse(null);
+			if (existing != null) {
+				return UserView.from(existing);
+			}
+		}
 		String username = request.username().trim().toLowerCase(Locale.ROOT);
 		if (userRepository.findByUsernameIgnoreCase(username).isPresent()) {
 			throw ApiException.conflict("USERNAME_TAKEN", "Já existe um utilizador com este nome de acesso.");
 		}
 		// Só existem contas de entregador; o perfil pedido é ignorado.
 		Set<Role> roles = new HashSet<>(Set.of(courierRole()));
-		User user = User.create(username, blankToNull(request.email()),
-				passwordEncoder.encode(request.password()), request.fullName().trim(), roles);
+		User user = id == null
+				? User.create(username, blankToNull(request.email()),
+						passwordEncoder.encode(request.password()), request.fullName().trim(), roles)
+				: new User(id, username, blankToNull(request.email()), passwordEncoder.encode(request.password()),
+						request.fullName().trim(), roles, java.time.Instant.now());
 		userRepository.save(user);
 		publish("USER_CREATED", "CREATED", user, actor, deviceId,
 				Map.of("username", username, "roles", user.roleCodes()));

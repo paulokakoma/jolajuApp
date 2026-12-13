@@ -11,6 +11,7 @@ import '../../data/sync/outbox_sync.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
+import 'couriers_page.dart';
 import 'plans_page.dart';
 
 class MoreTab extends StatelessWidget {
@@ -58,6 +59,12 @@ class MoreTab extends StatelessWidget {
                 title: const Text('Encomendas'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => open('Encomendas', const _OrdersView()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.delivery_dining_outlined),
+                title: const Text('Entregadores'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open('Entregadores', const CouriersPage()),
               ),
               ListTile(
                 leading: const Icon(Icons.event_repeat),

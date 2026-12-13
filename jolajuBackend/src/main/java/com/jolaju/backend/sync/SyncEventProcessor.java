@@ -114,6 +114,7 @@ public class SyncEventProcessor {
 	private final com.jolaju.backend.delivery.DeliveryContext deliveryContext;
 	private final com.jolaju.backend.delivery.DeliveryService deliveryService;
 	private final SubscriptionService subscriptionService;
+	private final com.jolaju.backend.user.UserAdminService userAdminService;
 
 	public SyncEventProcessor(SyncEventResultRepository resultRepository, SyncChangeRepository changeRepository,
 			SyncChangeRecorder changeRecorder, EventRecorder eventRecorder, CodeSequenceService codeSequenceService,
@@ -125,7 +126,9 @@ public class SyncEventProcessor {
 			PayableOccurrenceRepository payableOccurrenceRepository, BottleRepository bottleRepository,
 			BottleService bottleService, UserRepository userRepository,
 			com.jolaju.backend.delivery.DeliveryContext deliveryContext,
-			com.jolaju.backend.delivery.DeliveryService deliveryService, SubscriptionService subscriptionService) {
+			com.jolaju.backend.delivery.DeliveryService deliveryService, SubscriptionService subscriptionService,
+			com.jolaju.backend.user.UserAdminService userAdminService) {
+		this.userAdminService = userAdminService;
 		this.deliveryContext = deliveryContext;
 		this.deliveryService = deliveryService;
 		this.subscriptionService = subscriptionService;
@@ -209,6 +212,9 @@ public class SyncEventProcessor {
 			case "SUBSCRIPTION_CREATED" -> applySubscriptionCreated(deviceId, actor, event);
 			case "SUBSCRIPTION_ENDED" -> applySubscriptionEnded(deviceId, actor, event);
 			case "SUBSCRIPTION_EXTRA" -> applySubscriptionExtra(deviceId, actor, event);
+			case "COURIER_CREATED" -> applyCourierCreated(deviceId, actor, event);
+			case "COURIER_UPDATED" -> applyCourierUpdated(deviceId, actor, event);
+			case "COURIER_PASSWORD_RESET" -> applyCourierPassword(deviceId, actor, event);
 			default -> throw ApiException.badRequest("UNKNOWN_EVENT_TYPE",
 					"Tipo de evento não suportado: " + eventType + ".");
 		}
@@ -736,6 +742,50 @@ public class SyncEventProcessor {
 		}
 		Integer bottles = p.get("bottles") == null ? null : Math.max(1, integer(p.get("bottles"), 1));
 		subscriptionService.extra(id, new ExtraRequest(date, bottles), actor, deviceId);
+	}
+
+	// ------------------------------------------------------------------ entregadores
+
+	private void applyCourierCreated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("user_id"), event.aggregateId()), "user_id");
+		String username = text(p.get("username"));
+		String fullName = text(p.get("full_name"));
+		String password = text(p.get("password"));
+		if (!StringUtils.hasText(username) || !StringUtils.hasText(fullName) || password == null
+				|| password.length() < 6) {
+			throw ApiException.badRequest("INVALID_PAYLOAD",
+					"Indique utilizador, nome e uma palavra-passe com pelo menos 6 caracteres.");
+		}
+		if (!username.trim().matches("^[A-Za-z0-9._-]{3,60}$")) {
+			throw ApiException.badRequest("INVALID_USERNAME",
+					"Use apenas letras, números, ponto, hífen ou sublinhado (3 a 60).");
+		}
+		userAdminService.create(id, new com.jolaju.backend.user.dto.CreateUserRequest(username.trim(),
+				fullName.trim(), text(p.get("email")), password, null), actor, deviceId);
+	}
+
+	private void applyCourierUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("user_id"), event.aggregateId()), "user_id");
+		String status = text(p.get("status"));
+		userAdminService.update(id, new com.jolaju.backend.user.dto.UpdateUserRequest(text(p.get("full_name")),
+				null, null, StringUtils.hasText(status)
+						? com.jolaju.backend.user.UserStatus.valueOf(status.trim().toUpperCase()) : null),
+				actor, deviceId);
+	}
+
+	private void applyCourierPassword(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("user_id"), event.aggregateId()), "user_id");
+		String password = text(p.get("password"));
+		if (password == null || password.length() < 6) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "A palavra-passe tem de ter pelo menos 6 caracteres.");
+		}
+		userAdminService.resetPassword(id, password, actor, deviceId);
 	}
 
 	private void requireManager(AuthenticatedUser actor) {

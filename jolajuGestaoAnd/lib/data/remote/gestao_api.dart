@@ -115,15 +115,66 @@ class GestaoApi {
 
   // ------------------------------------------------------------- Utilizadores
 
-  Future<List<Json>> couriers() => _cached('couriers', remoteCouriers);
+  /// Entregadores ativos (para atribuir entregas).
+  Future<List<Json>> couriers() async =>
+      (await allCouriers()).where((u) => u.str('status', 'ACTIVE') == 'ACTIVE').toList();
 
-  Future<List<Json>> remoteCouriers() async {
-    final data = await _api.get('/users', query: {'role': 'COURIER'});
-    return [
-      if (data is List)
-        for (final u in data)
-          if (u is Map && u['status'] == 'ACTIVE') Map<String, dynamic>.from(u),
+  /// Todas as contas de entregador, incluindo as desativadas.
+  Future<List<Json>> allCouriers() async =>
+      (await _cached('couriers', remoteCouriers))
+        ..sort((a, b) => a.str('fullName').toLowerCase().compareTo(b.str('fullName').toLowerCase()));
+
+  Future<List<Json>> remoteCouriers() async =>
+      _list(await _api.get('/users', query: {'role': 'COURIER'}));
+
+  /// Cria ou altera a conta no telemóvel e envia pela fila.
+  Future<void> saveCourier({
+    String? id,
+    required String fullName,
+    String? username,
+    String? password,
+  }) async {
+    final creating = id == null;
+    id ??= _uuid.v4();
+    final list = await allCouriers();
+    final current = list.where((u) => u.str('id') == id).firstOrNull;
+    await _saveCourierLocally({
+      ...?current,
+      'id': id,
+      'fullName': fullName,
+      if (creating) ...{
+        'username': username,
+        'status': 'ACTIVE',
+        'roles': ['COURIER'],
+      },
+    });
+    await _event(creating ? 'COURIER_CREATED' : 'COURIER_UPDATED', 'USER', id, {
+      'user_id': id,
+      'full_name': fullName,
+      if (creating) 'username': username,
+      if (creating) 'password': password,
+    });
+  }
+
+  Future<void> setCourierActive(Json courier, bool active) async {
+    final status = active ? 'ACTIVE' : 'DISABLED';
+    await _saveCourierLocally({...courier, 'status': status});
+    await _event('COURIER_UPDATED', 'USER', courier.str('id'), {
+      'user_id': courier.str('id'),
+      'status': status,
+    });
+  }
+
+  Future<void> resetCourierPassword(String id, String password) =>
+      _event('COURIER_PASSWORD_RESET', 'USER', id, {'user_id': id, 'password': password});
+
+  Future<void> _saveCourierLocally(Json courier) async {
+    final list = [
+      for (final u in await allCouriers())
+        if (u.str('id') != courier.str('id')) u,
+      courier,
     ];
+    await local.saveSnapshot('couriers', list);
   }
 
   // --------------------------------------------------------------- Financeiro

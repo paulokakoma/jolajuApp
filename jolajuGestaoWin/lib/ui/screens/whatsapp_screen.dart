@@ -247,39 +247,43 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
                             itemBuilder: (context, index) {
                               final c = _conversations[index];
                               final selected = _selected?.id == c.id;
-                              return ListTile(
-                                selected: selected,
-                                onTap: () => _selectConversation(c),
-                                title: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        c.contactName,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    if (c.unreadCount > 0)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: scheme.primary,
-                                          borderRadius: JolajuRadius.allPill,
-                                        ),
+                              // Material próprio: o fundo do painel escondia o realce.
+                              return Material(
+                                type: MaterialType.transparency,
+                                child: ListTile(
+                                  selected: selected,
+                                  onTap: () => _selectConversation(c),
+                                  title: Row(
+                                    children: [
+                                      Expanded(
                                         child: Text(
-                                          '${c.unreadCount}',
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(color: Colors.white),
+                                          c.contactName,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                  ],
-                                ),
-                                subtitle: Text(
-                                  c.lastMessage ?? c.phone,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                      if (c.unreadCount > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: scheme.primary,
+                                            borderRadius: JolajuRadius.allPill,
+                                          ),
+                                          child: Text(
+                                            '${c.unreadCount}',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(color: Colors.white),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  subtitle: Text(
+                                    c.lastMessage ?? c.phone,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               );
                             },

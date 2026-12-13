@@ -65,6 +65,12 @@ services:
       # Igual à palavra-passe local da app (para entrar com e sem servidor).
       - key: JOLAJU_ADMIN_PASSWORD
         sync: false
+      # WhatsApp Cloud API: token escolhido por nós (igual ao do painel da Meta)
+      # e o App Secret da app da Meta (valida a assinatura dos webhooks).
+      - key: JOLAJU_WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: JOLAJU_WHATSAPP_APP_SECRET
+        sync: false
       - key: JOLAJU_CORS_ORIGINS
         value: "*"
       - key: JAVA_OPTS

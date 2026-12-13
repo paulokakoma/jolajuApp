@@ -165,6 +165,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               leftFlex: 3,
                               rightFlex: 9,
                               left: _PeriodCards(data: p),
+                              stackedLeftHeight: 300,
                               right: _FlowChartCard(
                                 data: p,
                                 period: _period,
@@ -316,12 +317,16 @@ class _Skeleton extends StatelessWidget {
               ],
             ),
             const SizedBox(height: _gap),
-            Row(
-              children: [
-                Expanded(flex: 3, child: block(340)),
-                const SizedBox(width: _gap),
-                Expanded(flex: 9, child: block(340)),
-              ],
+            // Ocupa o espaço que sobra (não transborda em janelas baixas).
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 3, child: block(double.infinity)),
+                  const SizedBox(width: _gap),
+                  Expanded(flex: 9, child: block(double.infinity)),
+                ],
+              ),
             ),
           ],
         ),
@@ -433,8 +438,12 @@ class _Split extends StatelessWidget {
     required this.breakpoint,
     this.leftFlex = 1,
     this.rightFlex = 1,
+    this.stackedLeftHeight,
   });
 
+  /// Altura do lado esquerdo quando fica empilhado (para conteúdo com
+  /// Expanded, que numa coluna com scroll não tem altura).
+  final double? stackedLeftHeight;
   final Widget left;
   final Widget right;
   final double breakpoint;
@@ -449,7 +458,10 @@ class _Split extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              left,
+              if (stackedLeftHeight == null)
+                left
+              else
+                SizedBox(height: stackedLeftHeight, child: left),
               const SizedBox(height: _gap),
               right,
             ],
