@@ -19,7 +19,8 @@ class AppConfig {
 
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
-    defaultValue: 'http://localhost:8080',
+    // Desenvolvimento no Render. Outro servidor: --dart-define=JOLAJU_API_URL=…
+    defaultValue: 'https://api-dev.jolaju.shop',
   );
 
   static const bool requireLogin = bool.fromEnvironment(

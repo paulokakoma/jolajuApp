@@ -66,17 +66,9 @@ class AuthController extends ChangeNotifier {
       api.deviceId = await store.ensureDeviceId();
       _credentials = await store.readCredentials();
       api.onSessionRefreshed = _persistRefreshedSession;
-      final stored = await store.read();
-      if (stored != null) {
-        await userRepository.cacheAuthenticatedUser(stored.user);
-        _session = stored;
-        if (stored.offline) {
-          api.clearSession();
-        } else {
-          api.setSession(stored);
-        }
-        _syncActor(stored);
-      }
+      // A app abre sempre no login (gestor ou operador escolhem a conta);
+      // a sessão anterior não é retomada.
+      await store.clear();
     } finally {
       _initialized = true;
       notifyListeners();
@@ -93,6 +85,18 @@ class AuthController extends ChangeNotifier {
     _notice = null;
     notifyListeners();
     try {
+      // Offline-first: a base local deste computador decide primeiro. Se a
+      // conta e a palavra-passe estão cá, entra já; o servidor (Render) é
+      // contactado depois, em segundo plano.
+      final local = await userRepository.authenticateOffline(
+        username: username,
+        password: password,
+      );
+      if (local != null) {
+        await _startLocalSession(local, username, password);
+        Future.microtask(tryGoOnline);
+        return true;
+      }
       final session = await api.login(
         username: username.trim(),
         password: password,
@@ -108,7 +112,9 @@ class AuthController extends ChangeNotifier {
       return true;
     } on ApiException catch (exception) {
       // Sem rede ou servidor indisponível: entra com a base local.
-      if (_serverUnavailable(exception)) {
+      // Conta criada aqui e ainda na fila: o servidor ainda não a conhece.
+      if (_serverUnavailable(exception) ||
+          await userRepository.hasPendingAccountChange(username)) {
         return _loginOffline(username: username, password: password);
       }
       _error = wrongCredentials;
@@ -140,6 +146,16 @@ class AuthController extends ChangeNotifier {
       _error = wrongCredentials;
       return false;
     }
+    await _startLocalSession(offlineUser, username, password);
+    return true;
+  }
+
+  /// Sessão com a base local (sem token do servidor).
+  Future<void> _startLocalSession(
+    UserSummary offlineUser,
+    String username,
+    String password,
+  ) async {
     final offlineSession = AuthSession(
       accessToken: '',
       refreshToken: '',
@@ -153,7 +169,6 @@ class AuthController extends ChangeNotifier {
     await _remember(username, password);
     _notice = null;
     _syncActor(offlineSession);
-    return true;
   }
 
   /// Garante sessão no servidor sem pedir nada à pessoa: se a sessão é

@@ -151,8 +151,8 @@ class GestaoApi {
         u,
   ];
 
-  /// Cria ou altera a conta no telemóvel e envia pela fila.
-  Future<void> saveCourier({
+  /// Cria ou altera a conta no telemóvel e envia pela fila. Devolve o id.
+  Future<String> saveCourier({
     String? id,
     required String fullName,
     String? username,
@@ -180,6 +180,7 @@ class GestaoApi {
       if (creating) 'password': password,
       if (creating) 'role': role,
     });
+    return id;
   }
 
   Future<void> setCourierActive(Json courier, bool active) async {
@@ -344,11 +345,40 @@ class GestaoApi {
 
   // ------------------------------------------- Planos, promoções, subscrições
 
-  Future<List<Json>> plans() async => (await local.all(plan_))
-    ..sort(
+  /// Planos de 30 dias (ids fixos, iguais aos do servidor).
+  static const defaultPlans = [
+    {
+      'id': '00000000-0000-4000-9000-000000000001',
+      'name': 'Plano Normal (5 em 5 dias)',
+      'refillsPerCycle': 6,
+      'intervalDays': 5,
+      'bottlesPerRefill': 1,
+      'price': 6000,
+      'active': true,
+    },
+    {
+      'id': '00000000-0000-4000-9000-000000000002',
+      'name': 'Plano 3 em 3 dias',
+      'refillsPerCycle': 10,
+      'intervalDays': 3,
+      'bottlesPerRefill': 1,
+      'price': 10000,
+      'active': true,
+    },
+  ];
+
+  Future<List<Json>> plans() async {
+    final saved = await local.all(plan_);
+    return [
+      ...saved,
+      for (final d in defaultPlans)
+        if (!saved.any((p) => p.str('id') == d['id']))
+          Map<String, dynamic>.from(d),
+    ]..sort(
       (a, b) =>
           a.str('name').toLowerCase().compareTo(b.str('name').toLowerCase()),
     );
+  }
 
   Future<void> savePlan(String? id, Json body) async {
     id ??= _uuid.v4();
@@ -399,14 +429,16 @@ class GestaoApi {
           .toList()
         ..sort((a, b) => a.str('startsOn').compareTo(b.str('startsOn')));
 
-  Future<void> subscribe({
+  Future<String> subscribe({
     required String clientId,
     required String planId,
     String? promotionId,
     required DateTime startsOn,
   }) async {
     final id = _uuid.v4();
-    final plan = await local.get(plan_, planId) ?? const <String, dynamic>{};
+    final plan =
+        (await plans()).where((p) => p.str('id') == planId).firstOrNull ??
+        const <String, dynamic>{};
     final promo = promotionId == null
         ? null
         : await local.get(promotion_, promotionId);
@@ -439,6 +471,7 @@ class GestaoApi {
       'deliveriesInCycle': refills + free,
       'doneInCycle': 0,
       'nextDelivery': isoDay(startsOn),
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
     });
     await _event('SUBSCRIPTION_CREATED', 'SUBSCRIPTION', id, {
       'subscription_id': id,
@@ -447,6 +480,204 @@ class GestaoApi {
       'promotion_id': promotionId,
       'starts_on': isoDay(startsOn),
     });
+    return id;
+  }
+
+  /// Regista um cliente no telemóvel e envia pela fila. Devolve o id.
+  Future<String> createClient({
+    required String name,
+    required String phone,
+    required String phoneRaw,
+    required String block,
+    required String residenceType,
+    required String building,
+    String? apartment,
+    required String reference,
+    String source = 'PORTA_A_PORTA',
+    String? customerType,
+  }) async {
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await local.put(client_, id, {
+      'id': id,
+      'code': '—',
+      'name': name,
+      'phone': phone,
+      'phoneRaw': phoneRaw,
+      'block': block,
+      'residenceType': residenceType,
+      'building': building,
+      'apartment': apartment,
+      'locationReference': reference,
+      'status': 'INTERESSADO',
+      'source': source,
+      'customerType': customerType,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+    await _event('CLIENT_CREATED', 'CLIENT', id, {
+      'client_id': id,
+      'name': name,
+      'phone': phone,
+      'phone_raw': phoneRaw,
+      'block': block,
+      'residence_type': residenceType,
+      'building': building,
+      if (apartment != null) 'apartment': apartment,
+      'location_reference': reference,
+      'consent_operational': true,
+      'source': source,
+      'status': 'INTERESSADO',
+      if (customerType != null) 'customer_type': customerType,
+    });
+    return id;
+  }
+
+  // ------------------------------------------------------------ Venda rápida
+
+  /// Produtos da venda rápida: ids fixos (os mesmos em todos os aparelhos);
+  /// o preço é o da gestão, ou o inicial.
+  static const quickProducts = [
+    ('00000000-0000-4000-8000-000000000005', '5 L', 150.0),
+    ('00000000-0000-4000-8000-000000000006', '6 L', 200.0),
+    ('00000000-0000-4000-8000-000000000020', '20 L', 900.0),
+  ];
+
+  static const quickCategory = 'Venda rápida';
+
+  Future<Map<String, double>> quickPrices() async {
+    final saved = {
+      for (final p in _list(await local.snapshot('products')))
+        p.str('id'): p.amount('unitPrice'),
+    };
+    return {
+      for (final (id, _, price) in quickProducts)
+        id: (saved[id] ?? 0) > 0 ? saved[id]! : price,
+    };
+  }
+
+  /// A gestão altera o preço de um produto da venda rápida.
+  Future<void> saveQuickPrice(String id, String label, double price) async {
+    final list = [
+      for (final p in _list(await local.snapshot('products')))
+        if (p.str('id') != id) p,
+      {
+        'id': id,
+        'name': 'Água $label (venda rápida)',
+        'sizeLabel': label,
+        'unitPrice': price,
+        'active': true,
+      },
+    ];
+    await local.saveSnapshot('products', list);
+    await _event('PRODUCT_SAVED', 'PRODUCT', id, {
+      'product_id': id,
+      'name': 'Água $label (venda rápida)',
+      'size_label': label,
+      'unit_price': price,
+      'active': true,
+    });
+  }
+
+  /// Venda confirmada: entrada no financeiro (no telemóvel e pela fila).
+  /// [price] é o preço de um bidão; o movimento leva o total.
+  Future<void> recordQuickSale(
+    String label,
+    double unitPrice,
+    int quantity,
+  ) async {
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    final price = unitPrice * quantity;
+    final description =
+        'Venda rápida · $label${quantity > 1 ? ' × $quantity' : ''}';
+    await local.put(movement_, id, {
+      'id': id,
+      'movementType': 'ENTRADA',
+      'amount': price,
+      'occurredAt': now,
+      'category': quickCategory,
+      'description': description,
+      'paymentMethod': 'DINHEIRO',
+      'createdAt': now,
+    });
+    await _event('FINANCE_MOVEMENT_RECORDED', 'FINANCIAL_MOVEMENT', id, {
+      'movement_id': id,
+      'movement_type': 'ENTRADA',
+      'amount': price,
+      'category': quickCategory,
+      'description': description,
+      'payment_method': 'DINHEIRO',
+      'occurred_at': now,
+      'created_offline': true,
+    });
+  }
+
+  /// Total e quantidades das vendas rápidas de hoje.
+  Future<(double, int, Map<String, int>)> quickSalesToday() async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    var total = 0.0, count = 0;
+    final bySize = <String, int>{};
+    for (final m in await local.all(movement_)) {
+      if (!m.str('description').startsWith('Venda rápida · ')) continue;
+      final at = m.date('occurredAt');
+      if (at == null || at.isBefore(start)) continue;
+      total += m.amount('amount');
+      count++;
+      final bits = m.str('description').split('· ').last.split(' × ');
+      final label = bits.first;
+      final qty = bits.length > 1 ? int.tryParse(bits[1]) ?? 1 : 1;
+      bySize[label] = (bySize[label] ?? 0) + qty;
+    }
+    return (total, count, bySize);
+  }
+
+  /// Dinheiro recebido numa venda (entrada no financeiro).
+  Future<void> recordPayment({
+    required String clientId,
+    required double amount,
+    required String method,
+    required String description,
+    String category = 'Venda de subscrição',
+  }) async {
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await local.put(movement_, id, {
+      'id': id,
+      'movementType': 'ENTRADA',
+      'amount': amount,
+      'occurredAt': now,
+      'category': category,
+      'description': description,
+      'paymentMethod': method,
+      'clientId': clientId,
+      'createdAt': now,
+    });
+    await _event('FINANCE_MOVEMENT_RECORDED', 'FINANCIAL_MOVEMENT', id, {
+      'movement_id': id,
+      'movement_type': 'ENTRADA',
+      'amount': amount,
+      'category': category,
+      'description': description,
+      'payment_method': method,
+      'client_id': clientId,
+      'occurred_at': now,
+      'created_offline': true,
+    });
+  }
+
+  /// Clientes e subscrições criados hoje neste telemóvel (lista do operador).
+  Future<List<Json>> todaySubscriptions() async {
+    final today = isoDay(DateTime.now());
+    return [
+      for (final s in await local.all(subscription_))
+        if ((s.date('createdAt') ?? DateTime(2000))
+            .toLocal()
+            .toString()
+            .startsWith(today))
+          s,
+    ];
   }
 
   Future<void> endSubscription(String id, String reason) async {
@@ -505,6 +736,7 @@ class GestaoApi {
       'couriers': remoteCouriers,
       'categories': remoteCategories,
       'occurrences': remoteOccurrences,
+      'products': () async => _list(await _api.get('/products')),
     };
     for (final e in sources.entries) {
       try {

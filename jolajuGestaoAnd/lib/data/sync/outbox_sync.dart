@@ -96,8 +96,8 @@ class OutboxSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Grava o evento e tenta enviá-lo já. Devolve a mensagem de erro do
-  /// servidor se o evento foi recusado; `null` se foi aceite ou ficou em fila.
+  /// Grava o evento na fila local e devolve logo (`null`). O envio ao
+  /// servidor corre em segundo plano; recusas aparecem em Sincronização.
   Future<String?> submit({
     required String eventType,
     required String aggregateType,
@@ -134,26 +134,15 @@ class OutboxSync extends ChangeNotifier {
       'created_at': now.toIso8601String(),
       'updated_at': now.toIso8601String(),
     });
-    await sync();
-    final rows = await db.query(
-      'outbox',
-      columns: ['status', 'last_error'],
-      where: 'event_id = ?',
-      whereArgs: [eventId],
-    );
-    final status = rows.isEmpty ? null : rows.first['status'];
-    if (status == OutboxStatus.rejected.dbValue ||
-        status == OutboxStatus.conflict.dbValue) {
-      return rows.first['last_error'] as String? ?? 'O servidor recusou a operação.';
-    }
+    // Offline-first: fica gravado aqui; o servidor recebe em segundo plano.
+    unawaited(sync());
+    await refreshCounts();
     return null;
   }
 
   /// Envia a fila pendente. Seguro de chamar várias vezes.
   Future<void> sync() async {
     if (syncing || !session.isLoggedIn || session.isDemo) return;
-    // O operador ainda não usa os dados da gestão.
-    if (session.user?.isOperator ?? false) return;
     syncing = true;
     lastError = null;
     notifyListeners();

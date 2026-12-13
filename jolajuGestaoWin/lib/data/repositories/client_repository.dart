@@ -128,6 +128,7 @@ class ClientRepository {
     String? campaignId,
     String? registeredBy,
     String consentVersion = 'v1',
+    String? customerType,
   }) async {
     final trimmedName = name.trim();
     if (trimmedName.length < 2) {
@@ -201,7 +202,10 @@ class ClientRepository {
     );
 
     await database.db.transaction((txn) async {
-      await txn.insert('clients', client.toDbMap());
+      await txn.insert('clients', {
+        ...client.toDbMap(),
+        'customer_type': ?customerType,
+      });
       await outbox.enqueue(
         txn,
         eventType: OutboxEvents.clientCreated,
@@ -224,6 +228,7 @@ class ClientRepository {
           'consent_operational': client.consentOperational,
           'consent_marketing': client.consentMarketing,
           'consent_version': client.consentVersion,
+          'customer_type': ?customerType,
         },
         occurredAt: now,
       );

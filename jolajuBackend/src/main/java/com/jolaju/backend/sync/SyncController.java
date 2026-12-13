@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/sync")
 @Tag(name = "Sincronização", description = "Push idempotente e pull incremental da outbox offline")
 @SecurityRequirement(name = "bearerAuth")
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE','WAREHOUSE','COURIER')")
+@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE','WAREHOUSE','COURIER','OPERATOR')")
 public class SyncController {
 
 	private final SyncService service;

@@ -22,6 +22,20 @@ public class ProductService {
 		product.update(request.name().trim(), trim(request.sizeLabel()), request.unitPrice(), request.active() == null || request.active(), Instant.now());
 		return ProductResponse.from(repository.save(product));
 	}
+	/** Criado ou alterado offline: o id vem do dispositivo. */
+	@Transactional
+	public ProductResponse upsert(UUID id, ProductRequest request) {
+		Product product = repository.findById(id).orElse(null);
+		if (product == null) {
+			product = new Product(id, request.name().trim(), trim(request.sizeLabel()), request.unitPrice(),
+					request.active() == null || request.active(), Instant.now());
+		}
+		else {
+			product.update(request.name().trim(), trim(request.sizeLabel()), request.unitPrice(),
+					request.active() == null || request.active(), Instant.now());
+		}
+		return ProductResponse.from(repository.save(product));
+	}
 	@Transactional(readOnly = true)
 	public List<ProductResponse> list() { return repository.findAll().stream().map(ProductResponse::from).toList(); }
 	@Transactional(readOnly = true)

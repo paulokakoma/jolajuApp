@@ -29,7 +29,8 @@ public record ClientResponse(
 		String consentVersion,
 		Instant inactiveAt,
 		Instant createdAt,
-		Instant updatedAt) {
+		Instant updatedAt,
+		String customerType) {
 
 	public static ClientResponse from(Client client) {
 		return new ClientResponse(
@@ -53,7 +54,8 @@ public record ClientResponse(
 				client.getConsentVersion(),
 				client.getInactiveAt(),
 				client.getCreatedAt(),
-				client.getUpdatedAt());
+				client.getUpdatedAt(),
+				client.getCustomerType());
 	}
 
 }

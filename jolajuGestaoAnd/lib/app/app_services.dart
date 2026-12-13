@@ -9,7 +9,8 @@ import '../data/sync/outbox_sync.dart';
 
 /// Dependências da app de gestão Android, criadas uma vez no arranque.
 class AppServices {
-  AppServices._({
+  /// Normalmente criado por [create]; público para os testes.
+  AppServices({
     required this.session,
     required this.api,
     required this.outbox,
@@ -39,7 +40,7 @@ class AppServices {
     final outbox = OutboxSync(database: database, session: session, api: api);
     api.send = outbox.submit;
     outbox.start();
-    return AppServices._(
+    return AppServices(
       session: session,
       api: api,
       outbox: outbox,

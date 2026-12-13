@@ -37,13 +37,7 @@ Future<bool> submitEvent(
   );
   services.outbox.revision++;
   if (!context.mounted) return error == null;
-  final queued = services.outbox.pending > 0 && error == null;
-  notify(
-    context,
-    error ??
-        (queued ? '$success Será enviado quando houver ligação.' : success),
-    error: error != null,
-  );
+  notify(context, error ?? success, error: error != null);
   return error == null;
 }
 

@@ -282,6 +282,9 @@ class SyncController extends ChangeNotifier {
 
   /// Verdadeiro quando a sessão não usa os dados da gestão (ex.: operador).
   bool Function() isPaused = _never;
+
+  /// Corre depois de uma sincronização com o servidor (em segundo plano).
+  Future<void> Function()? afterSync;
   static bool _never() => false;
 
   Future<SyncOutcome?> syncNow() async {
@@ -300,6 +303,7 @@ class SyncController extends ChangeNotifier {
       }
       lastSyncedAt = DateTime.now().toUtc();
       serverReachable = !outcome.unavailable;
+      if (!outcome.unavailable) await afterSync?.call();
       if (outcome.unavailable) {
         lastError = outcome.message;
       }

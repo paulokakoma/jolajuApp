@@ -42,7 +42,7 @@ public class SubscriptionController {
 	}
 
 	@GetMapping("/plans")
-	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE')")
+	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE','OPERATOR')")
 	@Operation(summary = "Listar planos")
 	public List<PlanResponse> plans() { return service.listPlans(); }
 
@@ -57,7 +57,7 @@ public class SubscriptionController {
 	}
 
 	@GetMapping("/promotions")
-	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE')")
+	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE','OPERATOR')")
 	@Operation(summary = "Listar promoções")
 	public List<PromotionResponse> promotions() { return service.listPromotions(); }
 
@@ -74,7 +74,7 @@ public class SubscriptionController {
 	}
 
 	@GetMapping("/subscriptions")
-	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE')")
+	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE','OPERATOR')")
 	@Operation(summary = "Subscrições de um cliente (ou de todos)")
 	public List<SubscriptionResponse> list(@RequestParam(required = false) UUID clientId) { return service.listByClient(clientId); }
 

@@ -1,28 +1,1184 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_services.dart';
 import '../../core/auth/session_controller.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/phone_normalizer.dart';
+import '../../data/remote/gestao_api.dart';
+import '../forms.dart';
+import '../labels.dart';
+import '../widgets/common.dart';
 
-/// Ecrã do operador (perfil OPERATOR). Começa em branco: é aqui que se
-/// constrói a área do operador.
-class OperatorScreen extends StatelessWidget {
+/// Secções do operador (vendas rápidas e cadastro porta-a-porta).
+enum OperatorSection {
+  sale('Venda rápida', Icons.point_of_sale_outlined, Icons.point_of_sale),
+  deliveries(
+    'Entregas do dia',
+    Icons.local_shipping_outlined,
+    Icons.local_shipping,
+  ),
+  newClient(
+    'Novo cliente',
+    Icons.person_add_alt_outlined,
+    Icons.person_add_alt_1,
+  ),
+  clients('Clientes', Icons.groups_outlined, Icons.groups),
+  today('Vendas de hoje', Icons.receipt_long_outlined, Icons.receipt_long);
+
+  const OperatorSection(this.label, this.icon, this.selectedIcon);
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+/// Ecrã do operador (perfil OPERATOR), com menu lateral próprio. O conteúdo
+/// de cada secção é construído a seguir.
+class OperatorScreen extends StatefulWidget {
   const OperatorScreen({super.key});
 
   @override
+  State<OperatorScreen> createState() => _OperatorScreenState();
+}
+
+class _OperatorScreenState extends State<OperatorScreen> {
+  OperatorSection _section = OperatorSection.sale;
+
+  @override
   Widget build(BuildContext context) {
-    final session = context.read<SessionController>();
+    final session = context.watch<SessionController>();
+    final name = session.user?.fullName ?? '';
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bem-vindo, operador'),
-        actions: [
-          IconButton(
-            tooltip: 'Sair',
-            onPressed: session.logout,
-            icon: const Icon(Icons.logout_rounded),
+      appBar: AppBar(title: Text(_section.label)),
+      drawer: NavigationDrawer(
+        selectedIndex: _section.index,
+        onDestinationSelected: (i) {
+          setState(() => _section = OperatorSection.values[i]);
+          Navigator.pop(context);
+        },
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 20, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name.isEmpty ? 'Operador' : name,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Text('Operador'),
+              ],
+            ),
+          ),
+          for (final s in OperatorSection.values)
+            NavigationDrawerDestination(
+              icon: Icon(s.icon),
+              selectedIcon: Icon(s.selectedIcon),
+              label: Text(s.label),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+            child: Divider(),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ListTile(
+              leading: const Icon(Icons.logout_rounded),
+              title: const Text('Sair'),
+              onTap: session.logout,
+            ),
           ),
         ],
       ),
-      body: const SizedBox.expand(),
+      body: switch (_section) {
+        OperatorSection.sale => const _QuickSaleView(),
+        OperatorSection.deliveries => const _TodayDeliveriesView(),
+        OperatorSection.newClient => const _NewClientView(),
+        // Restantes secções: a construir.
+        _ => const SizedBox.expand(),
+      },
+    );
+  }
+}
+
+/// Venda rápida: três cartões (5 L, 6 L, 20 L); um toque pede confirmação.
+/// As vendas ficam no telemóvel e o total de hoje acumula.
+class _QuickSaleView extends StatefulWidget {
+  const _QuickSaleView();
+
+  @override
+  State<_QuickSaleView> createState() => _QuickSaleViewState();
+}
+
+class _QuickSaleViewState extends State<_QuickSaleView> {
+  Map<String, double> _prices = const {};
+  (double, int, Map<String, int>) _today = (0, 0, const {});
+
+  GestaoApi get _api => context.read<AppServices>().api;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = _api;
+    final prices = await api.quickPrices();
+    final today = await api.quickSalesToday();
+    if (!mounted) return;
+    setState(() {
+      _prices = prices;
+      _today = today;
+    });
+  }
+
+  Future<void> _sell(String id, String label, double fallback) async {
+    final price = _prices[id] ?? fallback;
+    final api = _api;
+    final quantity = await _confirmSale(context, label, price);
+    if (quantity == null || quantity < 1 || !mounted) return;
+    await api.recordQuickSale(label, price, quantity);
+    await _load();
+    if (mounted) {
+      notify(
+        context,
+        '$quantity × $label · ${Formatters.money(price * quantity)}',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (total, count, bySize) = _today;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            for (final (id, label, fallback) in GestaoApi.quickProducts) ...[
+              if (id != GestaoApi.quickProducts.first.$1)
+                const SizedBox(width: 12),
+              Expanded(
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _sell(id, label, fallback),
+                    child: SizedBox(
+                      height: 150,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.water_drop_outlined,
+                            color: scheme.primary,
+                            size: 30,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            label,
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(Formatters.money(_prices[id] ?? fallback)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 24),
+        const Text('Total de hoje'),
+        Text(
+          Formatters.money(total),
+          style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800),
+        ),
+        Text(
+          count == 0
+              ? 'Ainda sem vendas hoje'
+              : '$count ${count == 1 ? 'venda' : 'vendas'} · bidões: '
+                    '${[for (final (_, label, _) in GestaoApi.quickProducts)
+                      if ((bySize[label] ?? 0) > 0) '${bySize[label]} × $label'].join(' · ')}',
+        ),
+      ],
+    );
+  }
+}
+
+/// Confirmação da venda: grande, animada, verde para confirmar e vermelho
+/// para cancelar, com a quantidade de bidões (1 por omissão). Devolve a
+/// quantidade confirmada, ou `null`. Tocar fora cancela.
+Future<int?> _confirmSale(
+  BuildContext context,
+  String label,
+  double price,
+) async {
+  final reduceMotion = MediaQuery.of(context).disableAnimations;
+  return showGeneralDialog<int>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Cancelar',
+    barrierColor: Colors.black.withValues(alpha: 0.45),
+    transitionDuration: Duration(milliseconds: reduceMotion ? 1 : 280),
+    pageBuilder: (context, _, _) =>
+        _SaleConfirmDialog(label: label, price: price),
+    transitionBuilder: (context, animation, _, child) => FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+      child: ScaleTransition(
+        scale: Tween(begin: 0.88, end: 1.0).animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutBack,
+            reverseCurve: Curves.easeInCubic,
+          ),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _SaleConfirmDialog extends StatefulWidget {
+  const _SaleConfirmDialog({required this.label, required this.price});
+
+  final String label;
+  final double price;
+
+  @override
+  State<_SaleConfirmDialog> createState() => _SaleConfirmDialogState();
+}
+
+class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
+  int _quantity = 1;
+
+  String get label => widget.label;
+  double get price => widget.price;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+
+    Widget button(String text, IconData icon, Color bg, int? value) => Expanded(
+      child: SizedBox(
+        height: 58,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: bg,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          onPressed: () => Navigator.of(context).pop(value),
+          icon: Icon(icon, size: 24),
+          label: Text(text),
+        ),
+      ),
+    );
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Material(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(24),
+          elevation: 12,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 32, 24, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: reduceMotion ? 1 : 0.6, end: 1),
+                    duration: const Duration(milliseconds: 420),
+                    curve: Curves.elasticOut,
+                    builder: (context, v, child) =>
+                        Transform.scale(scale: v, child: child),
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.successBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.water_drop_rounded,
+                        size: 42,
+                        color: AppTheme.success,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Confirmar venda',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Água $label',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Quantos bidões vai abastecer (1 por omissão).
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton.filledTonal(
+                        iconSize: 30,
+                        onPressed: _quantity > 1
+                            ? () => setState(() => _quantity--)
+                            : null,
+                        icon: const Icon(Icons.remove_rounded),
+                      ),
+                      SizedBox(
+                        width: 110,
+                        child: Column(
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 160),
+                              transitionBuilder: (child, a) =>
+                                  ScaleTransition(scale: a, child: child),
+                              child: Text(
+                                '$_quantity',
+                                key: ValueKey(_quantity),
+                                style: const TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _quantity == 1 ? 'bidão' : 'bidões',
+                              style: const TextStyle(
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton.filledTonal(
+                        iconSize: 30,
+                        onPressed: () => setState(() => _quantity++),
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (_quantity > 1)
+                    Text(
+                      '$_quantity × ${Formatters.money(price)}',
+                      style: const TextStyle(color: AppTheme.textSecondary),
+                    ),
+                  Text(
+                    Formatters.money(price * _quantity),
+                    style: const TextStyle(
+                      fontSize: 40,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.success,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Row(
+                    children: [
+                      button(
+                        'Cancelar',
+                        Icons.close_rounded,
+                        AppTheme.danger,
+                        null,
+                      ),
+                      const SizedBox(width: 12),
+                      button(
+                        'Confirmar',
+                        Icons.check_rounded,
+                        AppTheme.success,
+                        _quantity,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Entregas de hoje (e as expiradas ainda por resolver), do telemóvel.
+class _TodayDeliveriesView extends StatefulWidget {
+  const _TodayDeliveriesView();
+
+  @override
+  State<_TodayDeliveriesView> createState() => _TodayDeliveriesViewState();
+}
+
+class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
+  static const _pageSize = 7;
+  int _page = 0;
+
+  static Future<List<Json>> _load(GestaoApi api) async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final all = await api.deliveries();
+    bool today(Json d) {
+      final at = d.date('rescheduledFor') ?? d.date('scheduledFor');
+      return at != null &&
+          !at.isBefore(start) &&
+          at.isBefore(start.add(const Duration(days: 1)));
+    }
+
+    bool expired(Json d) => Labels.deadline(d)?.$1 == 'Expirada';
+    return all.where((d) => today(d) || expired(d)).toList()..sort((a, b) {
+      final ea = expired(a) ? 0 : 1, eb = expired(b) ? 0 : 1;
+      if (ea != eb) return ea - eb;
+      final x = a.date('rescheduledFor') ?? a.date('scheduledFor');
+      final y = b.date('rescheduledFor') ?? b.date('scheduledFor');
+      return x == null || y == null ? 0 : x.compareTo(y);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.read<AppServices>().api;
+    return AsyncView<List<Json>>(
+      load: () => _load(api),
+      builder: (context, items, reload) {
+        if (items.isEmpty) {
+          return const MessageView(
+            icon: Icons.local_shipping_outlined,
+            title: 'Sem entregas hoje',
+          );
+        }
+        final done = items.where((d) => d.str('status') == 'CONCLUIDA').length;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              '$done de ${items.length} concluídas',
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            for (final d in items.skip(_page * _pageSize).take(_pageSize))
+              _card(context, d, reload),
+            if (items.length > _pageSize)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    label: const Text('Anterior'),
+                  ),
+                  Text('${_page + 1} de ${(items.length / _pageSize).ceil()}'),
+                  TextButton.icon(
+                    onPressed: (_page + 1) * _pageSize < items.length
+                        ? () => setState(() => _page++)
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    label: const Text('Seguinte'),
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  static Widget _card(BuildContext context, Json d, VoidCallback reload) {
+    final open = const {
+      'PENDENTE',
+      'EM_ROTA',
+      'REMARCADA',
+    }.contains(d.str('status'));
+    final (label, tone, icon) =
+        Labels.deadline(d) ?? Labels.delivery(d.str('status'));
+    final courier = d.str('courierName');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Panel(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  Formatters.time(
+                    d.date('rescheduledFor') ?? d.date('scheduledFor'),
+                  ),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    d.str('clientName', 'Cliente'),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                StatusPill(label, tone: tone, icon: icon),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${d.str('code')} · ${courier.isEmpty ? 'Sem entregador' : courier}',
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+            if (open) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await rescheduleDelivery(context, d);
+                  reload();
+                },
+                icon: const Icon(Icons.event_repeat, size: 18),
+                label: const Text('Remarcar'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Novo cliente (porta-a-porta): nome, telefone, endereço da Caála e tipo
+/// (subscrito com plano, ou independente com kit). Enquanto escreve, procura
+/// no telemóvel clientes com o mesmo nome ou telefone. Depois de gravar,
+/// mantém a quadra para a casa seguinte.
+class _NewClientView extends StatefulWidget {
+  const _NewClientView();
+
+  @override
+  State<_NewClientView> createState() => _NewClientViewState();
+}
+
+class _NewClientViewState extends State<_NewClientView> {
+  static const kitPrice = 10000.0;
+
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _block = TextEditingController();
+  final _house = TextEditingController();
+  final _apartment = TextEditingController();
+  final _nameFocus = FocusNode();
+
+  bool _building = false;
+  bool _subscribed = true;
+  String? _planId;
+  List<Json> _plans = const [];
+  List<Json> _sameName = const [];
+  Json? _samePhone;
+  Timer? _debounce;
+  String? _error;
+  bool _saving = false;
+
+  GestaoApi get _api => context.read<AppServices>().api;
+
+  @override
+  void initState() {
+    super.initState();
+    _api.plans().then((plans) {
+      if (!mounted) return;
+      final active = plans.where((p) => p['active'] != false).toList();
+      setState(() {
+        _plans = active;
+        _planId ??= active.isEmpty ? null : active.first.str('id');
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    for (final c in [_name, _phone, _block, _house, _apartment]) {
+      c.dispose();
+    }
+    _nameFocus.dispose();
+    super.dispose();
+  }
+
+  void _check() {
+    _debounce?.cancel();
+    final api = _api;
+    _debounce = Timer(const Duration(milliseconds: 250), () async {
+      final name = _name.text.trim().toLowerCase();
+      final phone = _validPhone.hasMatch(_phone.text)
+          ? PhoneNormalizer.tryNormalize(_phone.text)
+          : null;
+      final all = await api.clients(query: name.length >= 3 ? name : null);
+      final byPhone = phone == null
+          ? null
+          : (await api.clients(query: phone.substring(4)))
+                .where((c) => c.str('phone') == phone)
+                .firstOrNull;
+      if (!mounted) return;
+      setState(() {
+        _sameName = name.length < 3
+            ? const []
+            : all
+                  .where((c) => c.str('name').toLowerCase().contains(name))
+                  .toList();
+        _samePhone = byPhone;
+      });
+    });
+  }
+
+  static const _nameMax = 60;
+
+  /// Nome com espaços normalizados.
+  String get _cleanName => _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// Pelo menos nome e apelido, cada um com 2 letras ou mais.
+  bool get _hasTwoNames {
+    final parts = _cleanName.split(' ');
+    return parts.length >= 2 && parts.every((p) => p.length >= 2);
+  }
+
+  static final _vowel = RegExp(
+    r"[aeiouyáàâãéèêíìîóòôõúùûü]",
+    caseSensitive: false,
+  );
+  static final _consonantRun = RegExp(
+    r"[bcdfghjklmnpqrstvwxzç]{4,}",
+    caseSensitive: false,
+  );
+  static final _tripleLetter = RegExp(r"(.)\1\1", caseSensitive: false);
+  // Começo com 3 consoantes só em casos reais (Ndjamba, Christopher…).
+  static final _badStart = RegExp(
+    r"^(?!ndj|chr|sch|str|spr|scr|nts|ngw|nkw|mbw)[bcdfghjklmnpqrstvwxzç]{3}",
+    caseSensitive: false,
+  );
+  static final _badEnd = RegExp(
+    r"[bcdfghjklmnpqrstvwxzç]{3}$",
+    caseSensitive: false,
+  );
+  static final _qWithoutU = RegExp(r"q(?!u)", caseSensitive: false);
+
+  /// Parece um nome a sério (rejeita "sxfasdfasnhg", "qwe", "asdf"): cada
+  /// palavra (1.º, 2.º, 3.º nome…) tem vogais, no máximo 3 consoantes
+  /// seguidas, não começa nem acaba com 3 consoantes, "q" só com "u", sem
+  /// letras repetidas 3 vezes e, nas palavras longas, pelo menos 1 vogal em
+  /// cada 4 letras. Aceita Nzinga, Mbuta, Ndjamba, Schmidt…
+  static bool _plausibleWord(String word) {
+    final w = word.replaceAll(RegExp(r"['-]"), '');
+    if (w.isEmpty) return true;
+    if (w.length > 20) return false;
+    if (_vowel.allMatches(w).isEmpty) return false;
+    final core = w.replaceFirst(
+      RegExp(r'^(sch|chr)', caseSensitive: false),
+      '',
+    );
+    if (_consonantRun.hasMatch(core) || _tripleLetter.hasMatch(w)) {
+      return false;
+    }
+    if (_badStart.hasMatch(w) || _badEnd.hasMatch(w)) return false;
+    if (_qWithoutU.hasMatch(w)) return false;
+    if (core.length >= 5 &&
+        _vowel.allMatches(core).length / core.length < 0.25) {
+      return false;
+    }
+    return true;
+  }
+
+  bool get _plausibleName => _cleanName.split(' ').every(_plausibleWord);
+
+  bool get _validName => _hasTwoNames && _plausibleName;
+
+  String? get _nameError => _cleanName.isNotEmpty && !_plausibleName
+      ? 'Nome inválido: verifique a escrita'
+      : null;
+
+  String? get _nameHelper =>
+      _cleanName.isNotEmpty && _plausibleName && !_hasTwoNames
+      ? 'Escreva o nome e o apelido'
+      : null;
+
+  /// Telefone angolano: 9 dígitos, a começar por 9.
+  static final _validPhone = RegExp(r'^9\d{8}$');
+
+  String? get _phoneError {
+    final d = _phone.text;
+    if (d.isNotEmpty && !d.startsWith('9'))
+      return 'O número deve começar por 9';
+    return null;
+  }
+
+  String? get _phoneHelper {
+    final d = _phone.text;
+    if (d.isEmpty || !d.startsWith('9') || d.length == 9) return null;
+    final left = 9 - d.length;
+    return 'Faltam $left ${left == 1 ? 'dígito' : 'dígitos'}';
+  }
+
+  double get _planPrice =>
+      _plans
+          .where((p) => p.str('id') == _planId)
+          .firstOrNull
+          ?.amount('price') ??
+      0;
+
+  Future<void> _save() async {
+    final block = _block.text.trim();
+    final house = _house.text.trim();
+    final apt = _apartment.text.trim();
+    final phone = PhoneNormalizer.tryNormalize(_phone.text);
+    String? error;
+    if (!_plausibleName) {
+      error = 'Nome inválido: verifique a escrita.';
+    } else if (!_hasTwoNames) {
+      error = 'Indique o nome e o apelido.';
+    } else if (phone == null || !_validPhone.hasMatch(_phone.text)) {
+      error = 'Telefone inválido: 9 dígitos, a começar por 9.';
+    } else if (_samePhone != null) {
+      error = 'Este telefone já é de ${_samePhone!.str('name')}.';
+    } else if ((int.tryParse(block) ?? 0) <= 0) {
+      error = 'Indique o número da quadra.';
+    } else if (house.isEmpty) {
+      error = _building
+          ? 'Indique o número do prédio.'
+          : 'Indique o número da casa.';
+    } else if (_building && apt.isEmpty) {
+      error = 'Indique o número do apartamento.';
+    } else if (_subscribed && _planId == null) {
+      error = 'Escolha o plano.';
+    }
+    setState(() => _error = error);
+    if (error != null) return;
+    setState(() => _saving = true);
+    final api = _api;
+    try {
+      final name = _cleanName;
+      final id = await api.createClient(
+        name: name,
+        phone: phone!,
+        phoneRaw: _phone.text.trim(),
+        block: block,
+        residenceType: _building ? 'PREDIO' : 'CASA',
+        building: house,
+        apartment: _building ? apt : null,
+        reference: _building
+            ? 'Quadra $block, Prédio $house, Ap. $apt'
+            : 'Quadra $block, Casa $house',
+        customerType: _subscribed ? 'SUBSCRITO' : 'INDEPENDENTE',
+      );
+      if (_subscribed) {
+        await api.subscribe(
+          clientId: id,
+          planId: _planId!,
+          startsOn: DateTime.now(),
+        );
+      }
+      final amount = _subscribed ? _planPrice : kitPrice;
+      if (amount > 0) {
+        await api.recordPayment(
+          clientId: id,
+          amount: amount,
+          method: 'DINHEIRO',
+          category: _subscribed ? 'Subscrição' : 'Kit galão + dispensador',
+          description: _subscribed
+              ? 'Subscrição · $name'
+              : 'Kit galão + dispensador · $name',
+        );
+      }
+      if (!mounted) return;
+      notify(context, '$name registado.');
+      // Casa seguinte: mantém a quadra, o tipo e o plano.
+      setState(() {
+        _name.clear();
+        _phone.clear();
+        _house.clear();
+        _apartment.clear();
+        _sameName = const [];
+        _samePhone = null;
+      });
+      _nameFocus.requestFocus();
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const gap = Padding(
+      padding: EdgeInsets.symmetric(vertical: 14),
+      child: Divider(height: 1),
+    );
+
+    /// Título de cada bloco (ícone + nome), sem numeração.
+    Widget step(IconData icon, String title) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 17, color: scheme.primary),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+
+    Widget hint(String text, Color color, IconData icon) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: TextStyle(color: color)),
+          ),
+        ],
+      ),
+    );
+
+    final total = _subscribed ? _planPrice : kitPrice;
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+            children: [
+              step(Icons.person_outline_rounded, 'Nome'),
+              TextField(
+                controller: _name,
+                focusNode: _nameFocus,
+                textCapitalization: TextCapitalization.words,
+                // Só letras (com acentos), espaços, hífen e apóstrofo; até 60.
+                maxLength: _nameMax,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(
+                    RegExp(r"[A-Za-zÀ-ÖØ-öø-ÿ' -]"),
+                  ),
+                ],
+                decoration: InputDecoration(
+                  hintText: 'Nome e apelido',
+                  helperText: _nameHelper,
+                  errorText: _nameError,
+                ),
+                onChanged: (_) {
+                  setState(() {});
+                  _check();
+                },
+              ),
+              if (_sameName.isNotEmpty)
+                hint(
+                  'Já existe: ${_sameName.take(3).map((c) => '${c.str('name')} (${c.str('phone')}, Q${c.str('block')})').join('; ')}',
+                  AppTheme.warning,
+                  Icons.info_outline_rounded,
+                ),
+              gap,
+              step(Icons.phone_outlined, 'Telefone'),
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                // Só números, no máximo 9 dígitos (o +244 já vem fixo).
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(9),
+                ],
+                decoration: InputDecoration(
+                  hintText: '923456789',
+                  prefixText: '+244 ',
+                  counterText: '',
+                  errorText: _phoneError,
+                  helperText: _phoneHelper,
+                ),
+                onChanged: (_) {
+                  setState(() {});
+                  _check();
+                },
+              ),
+              if (_samePhone != null)
+                hint(
+                  'Este telefone já é de ${_samePhone!.str('name')} (Quadra ${_samePhone!.str('block')}).',
+                  AppTheme.danger,
+                  Icons.error_outline_rounded,
+                ),
+              gap,
+              step(Icons.place_outlined, 'Endereço'),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: _block,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(2),
+                      ],
+                      decoration: const InputDecoration(labelText: 'Quadra'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _FieldToggle<bool>(
+                      value: _building,
+                      onChanged: (v) => setState(() => _building = v),
+                      options: const [
+                        (false, Icons.house_outlined, 'Casa'),
+                        (true, Icons.apartment_outlined, 'Prédio'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _house,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(4),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: _building ? 'Nº do prédio' : 'Nº da casa',
+                      ),
+                    ),
+                  ),
+                  if (_building) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _apartment,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(4),
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Nº do apartamento',
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              gap,
+              step(Icons.badge_outlined, 'Tipo de cliente'),
+              _FieldToggle<bool>(
+                value: _subscribed,
+                onChanged: (v) => setState(() => _subscribed = v),
+                options: const [
+                  (true, Icons.event_repeat, 'Subscrito'),
+                  (false, Icons.water_drop_outlined, 'Independente'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_subscribed)
+                DropdownButtonFormField<String>(
+                  initialValue: _planId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Plano'),
+                  items: [
+                    for (final p in _plans)
+                      DropdownMenuItem(
+                        value: p.str('id'),
+                        child: Text(
+                          '${p.str('name')} · ${Formatters.money(p.amount('price'))}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _planId = v),
+                )
+              else
+                Text(
+                  'Compra galão + dispensador (${Formatters.money(kitPrice)}). Depois abastece quando ligar.',
+                  style: const TextStyle(color: AppTheme.textSecondary),
+                ),
+              if (_error != null)
+                hint(_error!, AppTheme.danger, Icons.error_outline_rounded),
+            ],
+          ),
+        ),
+        // Barra fixa: total e registar.
+        Material(
+          elevation: 8,
+          color: scheme.surface,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Total',
+                          style: TextStyle(
+                            color: AppTheme.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            Formatters.money(total),
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.success,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _saving || _samePhone != null ? null : _save,
+                      icon: const Icon(Icons.check_rounded),
+                      label: const Text('Registar'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Escolha entre opções com o mesmo formato dos campos de texto (altura,
+/// cantos e contorno); a opção escolhida fica realçada.
+class _FieldToggle<T> extends StatelessWidget {
+  const _FieldToggle({
+    required this.value,
+    required this.onChanged,
+    required this.options,
+  });
+
+  final T value;
+  final ValueChanged<T> onChanged;
+  final List<(T, IconData, String)> options;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Row(
+        // Cada opção ocupa a altura toda da caixa.
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (v, icon, label) in options)
+            Expanded(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                decoration: BoxDecoration(
+                  color: v == value ? scheme.primary : Colors.transparent,
+                  boxShadow: v == value
+                      ? [
+                          BoxShadow(
+                            color: scheme.primary.withValues(alpha: 0.28),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: () => onChanged(v),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: v == value
+                            ? scheme.onPrimary
+                            : AppTheme.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: v == value ? scheme.onPrimary : null,
+                            fontWeight: v == value
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

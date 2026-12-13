@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -33,6 +35,15 @@ class CouriersScreen extends StatefulWidget {
 
 class _CouriersScreenState extends State<CouriersScreen> {
   List<ManagedUser> _couriers = const [];
+
+  /// Filtro da lista: todos, só entregadores ou só operadores.
+  UserRole? _filter;
+
+  bool _matches(ManagedUser u) => switch (_filter) {
+    UserRole.operator => u.isOperator,
+    UserRole.courier => u.isCourier,
+    _ => true,
+  };
   bool _loading = true;
 
   @override
@@ -45,29 +56,28 @@ class _CouriersScreenState extends State<CouriersScreen> {
     // O ecrã pode ter sido recriado (dados alterados) antes de carregar.
     if (!mounted) return;
     final deps = context.read<AppDependencies>();
-    setState(() => _loading = true);
-    await context.read<AuthController>().tryGoOnline();
-    if (!mounted) return;
-    if (deps.api.hasSession) {
-      try {
-        final users = await deps.api.listUsers();
-        await deps.users.upsertManaged(users);
-        if (!mounted) return;
-        setState(() {
-          _couriers = users.where((u) => u.isCourier || u.isOperator).toList();
-          _loading = false;
-        });
-        return;
-      } on ApiException {
-        // Servidor indisponível: mostra o que está guardado localmente.
-      }
-    }
+    // Offline-first: mostra já as contas guardadas neste computador.
     final local = await deps.users.staff();
     if (!mounted) return;
     setState(() {
       _couriers = local;
       _loading = false;
     });
+    unawaited(_refreshFromServer());
+  }
+
+  /// Em segundo plano: traz as contas do servidor para a base local.
+  Future<void> _refreshFromServer() async {
+    final deps = context.read<AppDependencies>();
+    final auth = context.read<AuthController>();
+    if (!await auth.tryGoOnline() || !deps.api.hasSession) return;
+    try {
+      await deps.users.upsertManaged(await deps.api.listUsers());
+    } on ApiException {
+      return;
+    }
+    final local = await deps.users.staff();
+    if (mounted) setState(() => _couriers = local);
   }
 
   /// Guarda já no computador e envia o evento pela fila (sem depender de rede).
@@ -87,7 +97,8 @@ class _CouriersScreenState extends State<CouriersScreen> {
       );
     });
     await deps.users.upsertManaged([courier]);
-    await deps.sync.syncNow();
+    // O servidor recebe em segundo plano.
+    unawaited(deps.sync.syncNow());
   }
 
   ManagedUser _with(ManagedUser c, {String? fullName, bool? active}) =>
@@ -131,15 +142,22 @@ class _CouriersScreenState extends State<CouriersScreen> {
       active: true,
       email: result.email,
     );
+    final users = context.read<AppDependencies>().users;
     await _run(
-      () => _queue(courier, 'COURIER_CREATED', {
-        'username': courier.username,
-        'full_name': courier.fullName,
-        'password': result.password!,
-        'role': result.role.code,
-        if (result.email != null && result.email!.trim().isNotEmpty)
-          'email': result.email!.trim(),
-      }),
+      () async {
+        await _queue(courier, 'COURIER_CREATED', {
+          'username': courier.username,
+          'full_name': courier.fullName,
+          'password': result.password!,
+          'role': result.role.code,
+          if (result.email != null && result.email!.trim().isNotEmpty)
+            'email': result.email!.trim(),
+        });
+        // O operador entra neste computador mesmo sem ligação.
+        if (result.role == UserRole.operator) {
+          await users.rememberOfflinePassword(courier.id, result.password!);
+        }
+      },
       result.role == UserRole.operator
           ? 'Conta de operador de ${result.fullName} criada. Entra na Gestão '
                 'com "${result.username}".'
@@ -193,10 +211,13 @@ class _CouriersScreenState extends State<CouriersScreen> {
       builder: (_) => _PasswordDialog(name: courier.fullName),
     );
     if (password == null || !mounted) return;
-    await _run(
-      () => _queue(courier, 'COURIER_PASSWORD_RESET', {'password': password}),
-      'Palavra-passe de ${courier.fullName} alterada.',
-    );
+    final users = context.read<AppDependencies>().users;
+    await _run(() async {
+      await _queue(courier, 'COURIER_PASSWORD_RESET', {'password': password});
+      if (courier.isOperator) {
+        await users.rememberOfflinePassword(courier.id, password);
+      }
+    }, 'Palavra-passe de ${courier.fullName} alterada.');
   }
 
   /// Entregador aberto na página de detalhes (dentro deste ecrã).
@@ -219,17 +240,38 @@ class _CouriersScreenState extends State<CouriersScreen> {
         children: [
           Expanded(
             child: SectionCard(
-              title: 'Entregadores',
+              title: 'Entregadores e operadores',
               subtitle: _couriers.isEmpty
-                  ? 'Contas para entrar na app Entregador'
+                  ? 'Contas para entrar na app Entregador ou na Gestão'
                   : '$active ${active == 1 ? 'ativo' : 'ativos'} · '
                         '${_couriers.length} no total',
-              trailing: FilledButton.icon(
-                // Criar conta precisa do servidor: sem ele, o botão fica
-                // inativo, sem avisos.
-                onPressed: _loading ? null : _create,
-                icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-                label: const Text('Nova conta'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SegmentedButton<UserRole?>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: null, label: Text('Todos')),
+                      ButtonSegment(
+                        value: UserRole.courier,
+                        label: Text('Entregadores'),
+                      ),
+                      ButtonSegment(
+                        value: UserRole.operator,
+                        label: Text('Operadores'),
+                      ),
+                    ],
+                    selected: {_filter},
+                    onSelectionChanged: (s) =>
+                        setState(() => _filter = s.first),
+                  ),
+                  const SizedBox(width: JolajuSpacing.x3),
+                  FilledButton.icon(
+                    onPressed: _loading ? null : _create,
+                    icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+                    label: const Text('Nova conta'),
+                  ),
+                ],
               ),
               padding: EdgeInsets.zero,
               child: _loading
@@ -255,7 +297,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
                           DataColumn(label: Text('')),
                         ],
                         rows: [
-                          for (final c in _couriers)
+                          for (final c in _couriers.where(_matches))
                             DataRow(
                               onSelectChanged: (_) =>
                                   setState(() => _opened = c),

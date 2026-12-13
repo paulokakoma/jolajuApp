@@ -96,7 +96,11 @@ public class UserAdminService {
 		if (request.email() != null) {
 			user.changeEmail(blankToNull(request.email()));
 		}
-		// O perfil não muda: a conta continua a ser de entregador.
+		// Só se troca entre Entregador e Operador.
+		if (request.roles() != null && !request.roles().isEmpty()) {
+			boolean operator = request.roles().stream().anyMatch(r -> RoleCode.OPERATOR.name().equalsIgnoreCase(r));
+			user.replaceRoles(new HashSet<>(Set.of(operator ? role(RoleCode.OPERATOR) : courierRole())));
+		}
 		if (request.status() != null) {
 			if (actor != null && actor.id().equals(id) && request.status() != UserStatus.ACTIVE) {
 				throw ApiException.badRequest("CANNOT_DISABLE_SELF", "Não pode desativar a sua própria conta.");

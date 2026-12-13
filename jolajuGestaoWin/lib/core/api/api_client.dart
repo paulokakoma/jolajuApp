@@ -536,6 +536,34 @@ class ApiClient {
     return _asList(r.data);
   }
 
+  /// Subscrições de todos os clientes (cópia local da gestão).
+  Future<List<Map<String, dynamic>>> allSubscriptions() async {
+    final r = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/subscriptions'),
+    );
+    return _asList(r.data);
+  }
+
+  /// Todos os garrafões (cópia local da gestão), página a página.
+  Future<List<Map<String, dynamic>>> allBottles() async {
+    final all = <Map<String, dynamic>>[];
+    for (var page = 0; page < 50; page++) {
+      final response = await _request(
+        () => _dio.get(
+          '${AppConfig.apiPrefix}/bottles',
+          queryParameters: {'page': page, 'size': 500, 'sort': 'code,asc'},
+        ),
+      );
+      final data = _asMap(response.data);
+      final content = data['content'] as List? ?? const [];
+      for (final item in content) {
+        if (item is Map) all.add(Map<String, dynamic>.from(item));
+      }
+      if (data['last'] == true || content.isEmpty) break;
+    }
+    return all;
+  }
+
   Future<void> subscribe({
     required String clientId,
     required String planId,

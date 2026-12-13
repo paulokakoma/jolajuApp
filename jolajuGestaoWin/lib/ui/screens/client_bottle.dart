@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -12,23 +14,19 @@ import '../widgets/sync_actions.dart';
 
 /// Garrafão em nome do cliente. O primeiro é atribuído pela gestão logo que
 /// o cliente é registado (com aprovação); pode ser retirado por rescisão do
-/// contrato. Tudo isto é feito no servidor: precisa de ligação.
+/// contrato. Fica na base local e segue para o servidor em segundo plano.
 
 /// Propõe a atribuição do primeiro garrafão a [client]. Devolve `true` se o
 /// gestor aprovou e a atribuição foi feita.
 Future<bool> proposeFirstBottle(BuildContext context, Client client) async {
   final deps = context.read<AppDependencies>();
-  if (!await ensureOnline(context)) return false;
-  // O cliente acabado de registar tem de chegar primeiro ao servidor.
-  await deps.sync.syncNow();
   try {
-    if (!await deps.api.clientExists(client.id)) return false;
-    final held = await deps.api.bottlesOf(
+    final held = await deps.catalog.bottlesOf(
       holderType: 'CLIENTE',
       holderId: client.id,
     );
     if (held.isNotEmpty) return false;
-    final stock = await deps.api.bottlesOf(holderType: 'ARMAZEM', size: 100);
+    final stock = await deps.catalog.bottlesOf(holderType: 'ARMAZEM', size: 100);
     final next = stock.firstWhere(
       (b) => b['physicalState'] == 'CHEIO',
       orElse: () => const {},
@@ -47,7 +45,7 @@ Future<bool> proposeFirstBottle(BuildContext context, Client client) async {
     );
     if (!approved || !context.mounted) return false;
 
-    await deps.api.adjustBottles(
+    await deps.catalog.adjustBottles(
       bottleIds: [next['id'].toString()],
       toState: 'CHEIO',
       toHolderType: 'CLIENTE',
@@ -56,7 +54,7 @@ Future<bool> proposeFirstBottle(BuildContext context, Client client) async {
     );
     if (client.status != ClientStatus.ativo) {
       await deps.clients.changeStatus(client, ClientStatus.ativo);
-      await deps.sync.syncNow();
+      unawaited(deps.sync.syncNow());
     }
     if (context.mounted) {
       showJolajuSnack(context, '${next['code']} atribuído a ${client.name}.');
@@ -99,11 +97,12 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
   Future<void> _load() async {
     if (!mounted) return;
     final deps = context.read<AppDependencies>();
-    final online = await ensureOnline(context);
+    // Offline-first: lê sempre a cópia local.
+    const online = true;
     List<Map<String, dynamic>> bottles = const [];
     if (online) {
       try {
-        bottles = await deps.api.bottlesOf(
+        bottles = await deps.catalog.bottlesOf(
           holderType: 'CLIENTE',
           holderId: widget.client.id,
         );
@@ -146,7 +145,7 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
     final deps = context.read<AppDependencies>();
     try {
       for (final b in bottles) {
-        await deps.api.adjustBottles(
+        await deps.catalog.adjustBottles(
           bottleIds: [b['id'].toString()],
           toState: b['physicalState']?.toString() ?? 'VAZIO',
           toHolderType: 'ARMAZEM',
@@ -159,7 +158,7 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
           ClientStatus.inativo,
           reason: 'Rescisão do contrato: $reason',
         );
-        await deps.sync.syncNow();
+        unawaited(deps.sync.syncNow());
       }
       if (!mounted) return;
       showJolajuSnack(context, 'Garrafão retirado de ${widget.client.name}.');

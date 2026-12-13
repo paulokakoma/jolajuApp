@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../app/app_dependencies.dart';
@@ -10,12 +13,12 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../../data/repositories/quick_sale.dart';
 import '../../data/sync/sync_service.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
 import '../widgets/status_chip.dart';
-import '../widgets/sync_actions.dart';
 import '../widgets/skeleton.dart';
 import 'plans_settings.dart';
 
@@ -285,22 +288,45 @@ class _ProductsCardState extends State<_ProductsCard> {
   Future<void> _load() async {
     if (!mounted) return;
     final deps = context.read<AppDependencies>();
-    final online = await ensureOnline(context);
-    var products = await deps.settings.cachedProducts();
-    if (online) {
-      try {
-        products = await deps.api.listProducts();
-        await deps.settings.cacheProducts(products);
-      } on ApiException {
-        // Servidor indisponível: fica a lista guardada.
-      }
-    }
+    // Offline-first: a lista guardada neste computador aparece já.
+    final products = _withQuick(await deps.settings.cachedProducts());
     if (!mounted) return;
     setState(() {
       _products = products;
-      _online = online;
+      _online = true;
       _loading = false;
     });
+    unawaited(_refreshProducts(deps));
+  }
+
+  /// Junta os produtos da venda rápida (5 L, 6 L, 20 L) que ainda não
+  /// existam, com os preços iniciais, para a gestão os poder editar.
+  static List<Map<String, dynamic>> _withQuick(
+    List<Map<String, dynamic>> products,
+  ) => [
+    ...products,
+    for (final q in QuickProduct.all)
+      if (!products.any((p) => p['id']?.toString() == q.id))
+        {
+          'id': q.id,
+          'name': 'Água ${q.label} (venda rápida)',
+          'sizeLabel': q.label,
+          'unitPrice': q.defaultPrice,
+          'active': true,
+        },
+  ];
+
+  /// Em segundo plano: atualiza a lista com o servidor (se houver ligação
+  /// e nada por enviar daqui).
+  Future<void> _refreshProducts(AppDependencies deps) async {
+    if (!deps.api.hasSession || deps.sync.pendingCount > 0) return;
+    try {
+      final remote = await deps.api.listProducts();
+      await deps.settings.cacheProducts(remote);
+      if (mounted) setState(() => _products = _withQuick(remote));
+    } on ApiException {
+      // Sem ligação: fica a lista guardada.
+    }
   }
 
   Future<void> _edit([Map<String, dynamic>? product]) async {
@@ -309,14 +335,39 @@ class _ProductsCardState extends State<_ProductsCard> {
       builder: (_) => _ProductDialog(product: product),
     );
     if (result == null || !mounted) return;
+    final deps = context.read<AppDependencies>();
     try {
-      await context.read<AppDependencies>().api.saveProduct(
-        id: product?['id']?.toString(),
-        name: result.name,
-        sizeLabel: result.size,
-        unitPrice: result.price,
-        active: result.active,
-      );
+      // Grava neste computador e segue para o servidor pela fila.
+      final id = product?['id']?.toString() ?? const Uuid().v4();
+      final saved = <String, dynamic>{
+        ...?product,
+        'id': id,
+        'name': result.name,
+        'sizeLabel': result.size,
+        'unitPrice': result.price,
+        'active': result.active,
+      };
+      await deps.settings.cacheProducts([
+        for (final p in _products)
+          if (p['id']?.toString() != id) p,
+        saved,
+      ]);
+      await deps.database.db.transaction((txn) async {
+        await deps.outbox.enqueue(
+          txn,
+          eventType: 'PRODUCT_SAVED',
+          aggregateType: 'PRODUCT',
+          aggregateId: id,
+          payload: {
+            'product_id': id,
+            'name': result.name,
+            'size_label': result.size,
+            'unit_price': result.price,
+            'active': result.active,
+          },
+        );
+      });
+      unawaited(deps.sync.syncNow());
       await _load();
       if (!mounted) return;
       showJolajuSnack(context, 'Produto ${result.name} guardado.');
@@ -572,15 +623,10 @@ class _CategoriesCardState extends State<_CategoriesCard> {
   Future<void> _load() async {
     if (!mounted) return;
     final deps = context.read<AppDependencies>();
-    final online = await ensureOnline(context);
-    if (online) {
-      try {
-        final remote = await deps.api.listFinanceCategories();
-        await _storeLocally(remote);
-      } on ApiException {
-        // Servidor indisponível: ficam as categorias guardadas.
-      }
-    }
+    // Offline-first: as categorias guardadas aparecem já; o servidor só
+    // atualiza em segundo plano.
+    const online = true;
+    unawaited(_refreshCategories(deps));
     final rows = await deps.database.db.query(
       'finance_categories',
       orderBy: 'name COLLATE NOCASE',
@@ -590,6 +636,20 @@ class _CategoriesCardState extends State<_CategoriesCard> {
       _categories = rows;
       _online = online;
     });
+  }
+
+  Future<void> _refreshCategories(AppDependencies deps) async {
+    if (!deps.api.hasSession || deps.sync.pendingCount > 0) return;
+    try {
+      await _storeLocally(await deps.api.listFinanceCategories());
+    } on ApiException {
+      return;
+    }
+    final rows = await deps.database.db.query(
+      'finance_categories',
+      orderBy: 'name COLLATE NOCASE',
+    );
+    if (mounted) setState(() => _categories = rows);
   }
 
   Future<void> _storeLocally(List<Map<String, dynamic>> items) async {
@@ -616,15 +676,25 @@ class _CategoriesCardState extends State<_CategoriesCard> {
     );
     if (result == null || !mounted) return;
     try {
-      final saved = await context
-          .read<AppDependencies>()
-          .api
-          .saveFinanceCategory(
-            id: category?['id'] as String?,
-            name: result.$1,
-            type: result.$2,
-          );
-      await _storeLocally([saved]);
+      final deps = context.read<AppDependencies>();
+      final id = (category?['id'] as String?) ?? const Uuid().v4();
+      // Grava neste computador e segue para o servidor pela fila.
+      await deps.database.db.transaction((txn) async {
+        await txn.insert('finance_categories', {
+          'id': id,
+          'name': result.$1,
+          'movement_type': result.$2,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await deps.outbox.enqueue(
+          txn,
+          eventType: 'FINANCE_CATEGORY_SAVED',
+          aggregateType: 'FINANCE_CATEGORY',
+          aggregateId: id,
+          payload: {'category_id': id, 'name': result.$1, 'type': result.$2},
+        );
+      });
+      unawaited(deps.sync.syncNow());
       widget.onDataChanged();
       await _load();
       if (!mounted) return;

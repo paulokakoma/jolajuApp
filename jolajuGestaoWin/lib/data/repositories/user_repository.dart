@@ -212,7 +212,9 @@ class UserRepository {
   }) async {
     final rows = await database.db.query(
       'users',
-      where: 'username = ? COLLATE NOCASE AND offline_enabled = 1',
+      where:
+          "username = ? COLLATE NOCASE AND offline_enabled = 1 "
+          "AND COALESCE(status, 'ACTIVE') = 'ACTIVE'",
       whereArgs: [username.trim()],
       limit: 1,
     );
@@ -243,6 +245,39 @@ class UserRepository {
       fullName: row['full_name'] as String,
       email: row['email'] as String?,
       roles: decodedRoles.map((role) => role.toString()).toSet(),
+    );
+  }
+
+  /// A conta foi criada (ou mudou de palavra-passe) neste computador e isso
+  /// ainda não chegou ao servidor: o login vale com a base local.
+  Future<bool> hasPendingAccountChange(String username) async {
+    final rows = await database.db.rawQuery(
+      '''
+      SELECT 1 FROM outbox o JOIN users u ON u.id = o.aggregate_id
+      WHERE u.username = ? COLLATE NOCASE
+        AND o.event_type IN ('COURIER_CREATED', 'COURIER_PASSWORD_RESET')
+        AND o.status IN ('PENDENTE', 'ENVIADO')
+      LIMIT 1
+      ''',
+      [username.trim()],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// Guarda o verificador offline de uma conta criada aqui pelo gestor
+  /// (ex.: operador): entra neste computador mesmo sem ligação.
+  Future<void> rememberOfflinePassword(String userId, String password) async {
+    final credential = await _passwordHasher._hash(password);
+    await database.db.update(
+      'users',
+      {
+        'offline_salt': credential.salt,
+        'offline_hash': credential.hash,
+        'offline_iterations': credential.iterations,
+        'offline_enabled': 1,
+      },
+      where: 'id = ?',
+      whereArgs: [userId],
     );
   }
 

@@ -9,6 +9,7 @@ import '../../app/app_dependencies.dart';
 import '../../core/api/api_error.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../../data/repositories/report_export.dart';
 import '../../data/repositories/reports_repository.dart';
 import 'detail_parts.dart';
 import '../widgets/empty_state.dart';
@@ -111,9 +112,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
         to: period.end,
       );
     });
-    // A exportação usa o servidor: entra sozinho em segundo plano.
-    final online = await ensureOnline(context);
-    if (mounted && online) setState(() {});
   }
 
   Future<void> _pickCustom() async {
@@ -132,16 +130,20 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _export(String format) async {
-    final api = context.read<AppDependencies>().api;
     final period = _period;
+    final future = _future;
+    if (future == null) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await api.exportReport(
-        _report.key,
-        format,
-        from: period.start,
-        to: period.end,
-      );
+      // Gerado neste computador com os dados locais (sem servidor).
+      final report = await future;
+      final title = 'Relatório · ${_report.label}';
+      final range = _report.usesPeriod
+          ? '${Formats.date(period.start)} a ${Formats.date(period.end)}'
+          : 'Situação a ${Formats.date(DateTime.now())}';
+      final bytes = format == 'pdf'
+          ? await ReportExport.pdf(report, title, range)
+          : ReportExport.csv(report, title, range);
       final folder =
           await getDownloadsDirectory() ??
           await getApplicationDocumentsDirectory();
@@ -160,10 +162,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         ),
       );
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
     } on FileSystemException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -261,16 +259,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 spacing: JolajuSpacing.x2,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _exporting || !api.hasSession
-                        ? null
-                        : () => _export('csv'),
+                    onPressed: _exporting ? null : () => _export('csv'),
                     icon: const Icon(Icons.table_view_outlined, size: 18),
                     label: const Text('Exportar CSV'),
                   ),
                   FilledButton.icon(
-                    onPressed: _exporting || !api.hasSession
-                        ? null
-                        : () => _export('pdf'),
+                    onPressed: _exporting ? null : () => _export('pdf'),
                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                     label: Text(_exporting ? 'A exportar…' : 'Exportar PDF'),
                   ),

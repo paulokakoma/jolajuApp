@@ -18,8 +18,36 @@ public record SyncEventEnvelope(
 		@JsonProperty("device_id") String deviceId,
 		@JsonProperty("app_version") String appVersion,
 		@JsonProperty("aggregate_type") String aggregateType,
-		@JsonProperty("aggregate_id") UUID aggregateId,
-		@JsonProperty("correlation_id") UUID correlationId,
-		@JsonProperty("causation_id") UUID causationId,
+		@JsonProperty("aggregate_id") String aggregateIdText,
+		@JsonProperty("correlation_id") String correlationIdText,
+		@JsonProperty("causation_id") String causationIdText,
 		@JsonProperty("payload") Map<String, Object> payload) {
+
+	// Os ids opcionais chegam como texto: um valor que não seja UUID (ex.: dados
+	// de demonstração) fica nulo e o evento é recusado sozinho, sem tornar
+	// inválido o lote inteiro.
+
+	public UUID aggregateId() {
+		return uuid(aggregateIdText);
+	}
+
+	public UUID correlationId() {
+		return uuid(correlationIdText);
+	}
+
+	public UUID causationId() {
+		return uuid(causationIdText);
+	}
+
+	private static UUID uuid(String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		try {
+			return UUID.fromString(value.trim());
+		}
+		catch (IllegalArgumentException exception) {
+			return null;
+		}
+	}
 }

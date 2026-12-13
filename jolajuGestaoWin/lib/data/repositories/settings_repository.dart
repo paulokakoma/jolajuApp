@@ -1,3 +1,4 @@
+import 'quick_sale.dart';
 import 'dart:convert';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -39,6 +40,8 @@ class SettingsRepository {
   Future<double> bottlePrice() async {
     for (final p in await cachedProducts()) {
       if (p['active'] == false) continue;
+      // Os produtos da venda rápida (5 L, 6 L, 20 L) não contam aqui.
+      if (QuickProduct.isQuick(p['id']?.toString())) continue;
       final price = (p['unitPrice'] as num?)?.toDouble();
       if (price != null && price > 0) return price;
     }

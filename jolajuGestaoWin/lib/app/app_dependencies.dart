@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api/api_client.dart';
+import '../core/api/api_error.dart';
 import '../core/auth/auth_controller.dart';
 import '../core/auth/session_store.dart';
 import '../core/config/app_config.dart';
 import '../data/local/app_database.dart';
 import '../dev/demo_seed.dart';
 import '../data/outbox/outbox_service.dart';
+import '../data/repositories/offline_catalog.dart';
 import '../data/repositories/bottle_repository.dart';
 import '../data/repositories/client_repository.dart';
 import '../data/repositories/dashboard_repository.dart';
@@ -96,6 +98,7 @@ class AppDependencies {
     required this.details,
     required this.reports,
     required this.whatsapp,
+    required this.catalog,
     required this.syncService,
     required this.sync,
     required this.themeMode,
@@ -119,6 +122,9 @@ class AppDependencies {
   final DetailsRepository details;
   final ReportsRepository reports;
   final WhatsAppRepository whatsapp;
+
+  /// Planos, promoções, subscrições e garrafões (offline-first).
+  final OfflineCatalog catalog;
   final SyncService syncService;
   final SyncController sync;
   final ThemeModeController themeMode;
@@ -144,7 +150,11 @@ class AppDependencies {
       // --dart-define=JOLAJU_API_URL manda (ex.: Render); sem ele,
       // vale o endereço guardado neste computador.
       baseUrl:
-          AppConfig.apiUrlDefined || savedUrl == null || savedUrl.trim().isEmpty
+          AppConfig.apiUrlDefined ||
+              savedUrl == null ||
+              savedUrl.trim().isEmpty ||
+              // Antigo valor por omissão (servidor local): passa ao Render.
+              savedUrl.trim() == 'http://localhost:8080'
           ? AppConfig.defaultApiBaseUrl
           : savedUrl.trim(),
       deviceId: 'windows-local',
@@ -170,6 +180,7 @@ class AppDependencies {
     final bottles = BottleRepository(database: database, outbox: outbox);
     final finance = FinanceRepository(database: database, outbox: outbox);
     final whatsapp = WhatsAppRepository(database: database, outbox: outbox);
+    final catalog = OfflineCatalog(database: database, outbox: outbox);
     final syncService = SyncService(
       api: api,
       outbox: outbox,
@@ -178,8 +189,18 @@ class AppDependencies {
       bottles: bottles,
     );
     final sync = SyncController(service: syncService)
-      // O operador ainda não usa os dados da gestão.
-      ..isPaused = () => auth.user?.isOperator ?? false;
+      // Depois de cada sincronização, atualiza a cópia local do catálogo.
+      ..afterSync = () async {
+        await catalog.refreshFromServer(api);
+        // Preços dos produtos (inclui a venda rápida), se nada estiver por
+        // enviar daqui.
+        if (!api.hasSession || await outbox.pendingCount() > 0) return;
+        try {
+          await settings.cacheProducts(await api.listProducts());
+        } on ApiException {
+          // Sem ligação: ficam os preços guardados.
+        }
+      };
     if (startSyncTimer) {
       sync.start();
     } else {
@@ -208,6 +229,7 @@ class AppDependencies {
       details: DetailsRepository(database: database),
       reports: ReportsRepository(database: database),
       whatsapp: whatsapp,
+      catalog: catalog,
       syncService: syncService,
       sync: sync,
       themeMode: ThemeModeController(

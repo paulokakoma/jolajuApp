@@ -31,7 +31,7 @@ enum GestaoSection {
   clients('Clientes', Icons.groups_outlined, Icons.groups),
   orders('Encomendas', Icons.receipt_long_outlined, Icons.receipt_long),
   deliveries('Entregas', Icons.local_shipping_outlined, Icons.local_shipping),
-  couriers('Entregadores', Icons.badge_outlined, Icons.badge),
+  couriers('Equipa', Icons.badge_outlined, Icons.badge),
   bottles('Garrafões', Icons.water_drop_outlined, Icons.water_drop),
   finance(
     'Financeiro',

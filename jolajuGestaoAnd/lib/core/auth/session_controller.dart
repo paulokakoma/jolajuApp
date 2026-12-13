@@ -58,22 +58,9 @@ class SessionController extends ChangeNotifier implements TokenSource {
   Future<void> initialize() async {
     _deviceId ??= await _loadOrCreateDeviceId();
     await _ensureBootstrapVerifier();
-    final stored = StoredSession.decode(
-      await _store.read(SecureSessionStore.sessionKey),
-    );
-
-    if (stored != null) {
-      _applyStored(stored);
-      final needsRefresh =
-          !stored.isDemo &&
-          (stored.accessToken.isEmpty ||
-              stored.expiresAt.isBefore(
-                DateTime.now().add(const Duration(seconds: 30)),
-              ));
-      if (needsRefresh && stored.canRefresh) {
-        await refresh();
-      }
-    }
+    // A app abre sempre no login (gestor ou operador escolhem a conta);
+    // a sessão anterior não é retomada.
+    await _store.delete(SecureSessionStore.sessionKey);
 
     _initialized = true;
     notifyListeners();
@@ -100,6 +87,13 @@ class SessionController extends ChangeNotifier implements TokenSource {
     notifyListeners();
 
     try {
+      // Offline-first: a base local deste telemóvel decide primeiro. Se a
+      // conta e a senha estão cá, entra já; o servidor é contactado depois,
+      // em segundo plano.
+      if (await _loginOffline(username, password)) {
+        Future.microtask(refresh);
+        return;
+      }
       final deviceId = _deviceId ?? await _loadOrCreateDeviceId();
       _deviceId = deviceId;
       final data = await _authService.login(
@@ -138,8 +132,22 @@ class SessionController extends ChangeNotifier implements TokenSource {
   /// A única mensagem de erro do login.
   static const String wrongCredentials = 'Utilizador ou senha incorretos.';
 
+  /// Um verificador por conta: o gestor e os operadores entram offline.
+  static String _verifierFor(String username) =>
+      '$_verifierKey:${username.trim().toLowerCase()}';
+
+  /// Conta criada aqui pelo gestor (ex.: operador): entra neste telemóvel
+  /// mesmo sem ligação.
+  Future<void> rememberAccount(
+    String username,
+    String password,
+    UserProfile user,
+  ) => _saveVerifier(username, password, user);
+
   Future<bool> _loginOffline(String username, String password) async {
-    final raw = await _store.read(_verifierKey);
+    final raw =
+        await _store.read(_verifierFor(username)) ??
+        await _store.read(_verifierKey);
     if (raw == null) return false;
     final saved = jsonDecode(raw) as Map<String, dynamic>;
     if ((saved['username'] as String).toLowerCase() !=
@@ -175,7 +183,7 @@ class SessionController extends ChangeNotifier implements TokenSource {
   ) async {
     final v = await _hasher.hash(password);
     await _store.write(
-      _verifierKey,
+      _verifierFor(username),
       jsonEncode({
         'username': username.trim(),
         'user': user.toJson(),
@@ -188,7 +196,10 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   /// Primeiro arranque: o gestor inicial (o mesmo da API) já entra offline.
   Future<void> _ensureBootstrapVerifier() async {
-    if (await _store.read(_verifierKey) != null) return;
+    if (await _store.read(_verifierFor(AppConfig.bootstrapUsername)) != null ||
+        await _store.read(_verifierKey) != null) {
+      return;
+    }
     await _saveVerifier(
       AppConfig.bootstrapUsername,
       AppConfig.bootstrapPassword,

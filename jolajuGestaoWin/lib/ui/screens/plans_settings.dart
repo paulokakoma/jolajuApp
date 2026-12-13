@@ -34,8 +34,9 @@ class _PlansCardState extends State<PlansCard> {
 
   Future<void> _load() async {
     if (!mounted) return;
-    final api = context.read<AppDependencies>().api;
-    final online = await ensureOnline(context);
+    final api = context.read<AppDependencies>().catalog;
+    // Offline-first: lê sempre a cópia local.
+    const online = true;
     var plans = const <Map<String, dynamic>>[];
     var promos = const <Map<String, dynamic>>[];
     if (online) {
@@ -73,7 +74,7 @@ class _PlansCardState extends State<PlansCard> {
       builder: (_) => _PlanDialog(plan: plan),
     );
     if (body == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
+    final api = context.read<AppDependencies>().catalog;
     await _save(
       () => api.savePlan(id: plan?['id']?.toString(), body: body),
       'Plano ${body['name']} guardado.',
@@ -86,7 +87,7 @@ class _PlansCardState extends State<PlansCard> {
       builder: (_) => _PromotionDialog(promotion: promo),
     );
     if (body == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
+    final api = context.read<AppDependencies>().catalog;
     await _save(
       () => api.savePromotion(id: promo?['id']?.toString(), body: body),
       'Promoção ${body['name']} guardada.',

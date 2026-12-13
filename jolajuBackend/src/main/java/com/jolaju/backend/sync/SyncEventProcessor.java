@@ -115,6 +115,8 @@ public class SyncEventProcessor {
 	private final com.jolaju.backend.delivery.DeliveryService deliveryService;
 	private final SubscriptionService subscriptionService;
 	private final com.jolaju.backend.user.UserAdminService userAdminService;
+	private final com.jolaju.backend.product.ProductService productService;
+	private final com.jolaju.backend.finance.FinanceService financeService;
 
 	public SyncEventProcessor(SyncEventResultRepository resultRepository, SyncChangeRepository changeRepository,
 			SyncChangeRecorder changeRecorder, EventRecorder eventRecorder, CodeSequenceService codeSequenceService,
@@ -127,8 +129,12 @@ public class SyncEventProcessor {
 			BottleService bottleService, UserRepository userRepository,
 			com.jolaju.backend.delivery.DeliveryContext deliveryContext,
 			com.jolaju.backend.delivery.DeliveryService deliveryService, SubscriptionService subscriptionService,
-			com.jolaju.backend.user.UserAdminService userAdminService) {
+			com.jolaju.backend.user.UserAdminService userAdminService,
+			com.jolaju.backend.product.ProductService productService,
+			com.jolaju.backend.finance.FinanceService financeService) {
 		this.userAdminService = userAdminService;
+		this.productService = productService;
+		this.financeService = financeService;
 		this.deliveryContext = deliveryContext;
 		this.deliveryService = deliveryService;
 		this.subscriptionService = subscriptionService;
@@ -213,6 +219,8 @@ public class SyncEventProcessor {
 			case "SUBSCRIPTION_ENDED" -> applySubscriptionEnded(deviceId, actor, event);
 			case "SUBSCRIPTION_EXTRA" -> applySubscriptionExtra(deviceId, actor, event);
 			case "COURIER_CREATED" -> applyCourierCreated(deviceId, actor, event);
+			case "PRODUCT_SAVED" -> applyProductSaved(actor, event);
+			case "FINANCE_CATEGORY_SAVED" -> applyCategorySaved(deviceId, actor, event);
 			case "COURIER_UPDATED" -> applyCourierUpdated(deviceId, actor, event);
 			case "COURIER_PASSWORD_RESET" -> applyCourierPassword(deviceId, actor, event);
 			default -> throw ApiException.badRequest("UNKNOWN_EVENT_TYPE",
@@ -263,6 +271,10 @@ public class SyncEventProcessor {
 				clientStatus(payload.get("status"), ClientStatus.PROSPECTO),
 				clientSource(payload.get("source")), uuid(payload.get("campaign_id")),
 				actorId, true, bool(payload.get("consent_marketing")), text(payload.get("consent_version")), now);
+		String customerType = text(payload.get("customer_type"));
+		if ("SUBSCRITO".equalsIgnoreCase(customerType) || "INDEPENDENTE".equalsIgnoreCase(customerType)) {
+			client.setCustomerType(customerType.toUpperCase());
+		}
 		clientRepository.save(client);
 		recordEvent("CLIENT_CREATED", "CLIENT", id, actor, deviceId, payload);
 		recordChange("CLIENT", id, "CREATED", ClientResponse.from(client), actor, deviceId);
@@ -717,7 +729,10 @@ public class SyncEventProcessor {
 	}
 
 	private void applySubscriptionCreated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
-		requireManager(actor);
+		// O operador também vende subscrições (loja e porta-a-porta).
+		if (actor == null || !actor.hasAnyRole("ADMIN", "MANAGER", "OPERATOR")) {
+			throw ApiException.forbidden("FORBIDDEN", "Sem permissão para vender subscrições.");
+		}
 		Map<String, Object> p = payload(event);
 		UUID id = required(uuidOr(p.get("subscription_id"), event.aggregateId()), "subscription_id");
 		subscriptionService.subscribe(id, new SubscribeRequest(required(uuid(p.get("client_id")), "client_id"),
@@ -742,6 +757,34 @@ public class SyncEventProcessor {
 		}
 		Integer bottles = p.get("bottles") == null ? null : Math.max(1, integer(p.get("bottles"), 1));
 		subscriptionService.extra(id, new ExtraRequest(date, bottles), actor, deviceId);
+	}
+
+	// ------------------------------------------------------- produtos e categorias
+
+	private void applyProductSaved(AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("product_id"), event.aggregateId()), "product_id");
+		String name = text(p.get("name"));
+		BigDecimal price = decimal(p.get("unit_price"), BigDecimal.ZERO);
+		if (!StringUtils.hasText(name) || price.signum() <= 0) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "PRODUCT_SAVED exige nome e preço.");
+		}
+		productService.upsert(id, new com.jolaju.backend.product.dto.ProductRequest(name, text(p.get("size_label")),
+				price, p.get("active") == null || bool(p.get("active"))));
+	}
+
+	private void applyCategorySaved(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("category_id"), event.aggregateId()), "category_id");
+		String name = text(p.get("name"));
+		MovementType type = movementType(p.get("type"));
+		if (!StringUtils.hasText(name) || type == null) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "FINANCE_CATEGORY_SAVED exige nome e tipo.");
+		}
+		financeService.upsertCategory(id, name, type, p.get("active") == null || bool(p.get("active")), actor,
+				deviceId);
 	}
 
 	// ------------------------------------------------------------------ entregadores

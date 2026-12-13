@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -42,8 +44,9 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
 
   Future<void> _load() async {
     if (!mounted) return;
-    final api = context.read<AppDependencies>().api;
-    final online = await ensureOnline(context);
+    final api = context.read<AppDependencies>().catalog;
+    // Offline-first: lê sempre a cópia local.
+    const online = true;
     Map<String, dynamic>? active;
     if (online) {
       try {
@@ -69,7 +72,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
       await action();
       // As entregas geradas chegam à base local.
       if (!mounted) return;
-      await context.read<AppDependencies>().sync.syncNow();
+      unawaited(context.read<AppDependencies>().sync.syncNow());
       if (!mounted) return;
       showJolajuSnack(context, done);
       widget.onChanged();
@@ -83,7 +86,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
   }
 
   Future<void> _subscribe() async {
-    final api = context.read<AppDependencies>().api;
+    final api = context.read<AppDependencies>().catalog;
     List<Map<String, dynamic>> plans;
     List<Map<String, dynamic>> promos;
     try {
@@ -133,7 +136,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
       ),
     );
     if (result == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
+    final api = context.read<AppDependencies>().catalog;
     await _run(
       () => api.extraDelivery(sub['id'].toString(), result.$1, result.$2),
       'Entrega extra agendada para ${Formats.date(result.$1)}.',
@@ -153,7 +156,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
       reasonLabel: 'Motivo',
     );
     if (reason == null || !mounted) return;
-    final api = context.read<AppDependencies>().api;
+    final api = context.read<AppDependencies>().catalog;
     await _run(
       () => api.endSubscription(sub['id'].toString(), reason),
       'Subscrição terminada.',

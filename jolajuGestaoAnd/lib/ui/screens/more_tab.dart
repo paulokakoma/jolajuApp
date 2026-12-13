@@ -24,10 +24,13 @@ class MoreTab extends StatelessWidget {
     final user = session.user;
 
     void open(String title, Widget body) => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => Scaffold(appBar: AppBar(title: Text(title)), body: body),
-          ),
-        );
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: body,
+        ),
+      ),
+    );
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -41,8 +44,14 @@ class MoreTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(user?.fullName ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(user?.roleLabel ?? '', style: const TextStyle(color: AppTheme.textSecondary)),
+                    Text(
+                      user?.fullName ?? '',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      user?.roleLabel ?? '',
+                      style: const TextStyle(color: AppTheme.textSecondary),
+                    ),
                   ],
                 ),
               ),
@@ -64,7 +73,15 @@ class MoreTab extends StatelessWidget {
                 leading: const Icon(Icons.delivery_dining_outlined),
                 title: const Text('Entregadores e operadores'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => open('Entregadores e operadores', const CouriersPage()),
+                onTap: () =>
+                    open('Entregadores e operadores', const CouriersPage()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.sell_outlined),
+                title: const Text('Preços da venda rápida'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    open('Preços da venda rápida', const _QuickPricesView()),
               ),
               ListTile(
                 leading: const Icon(Icons.event_repeat),
@@ -84,12 +101,15 @@ class MoreTab extends StatelessWidget {
                 subtitle: Text(
                   sync.pending == 0
                       ? (sync.lastSyncAt == null
-                          ? 'Sem alterações por enviar'
-                          : 'Tudo enviado · ${Formatters.time(sync.lastSyncAt)}')
+                            ? 'Sem alterações por enviar'
+                            : 'Tudo enviado · ${Formatters.time(sync.lastSyncAt)}')
                       : '${sync.pending} alteração(ões) por enviar',
                 ),
                 trailing: sync.problems > 0
-                    ? StatusPill('${sync.problems} recusada(s)', tone: Tone.danger)
+                    ? StatusPill(
+                        '${sync.problems} recusada(s)',
+                        tone: Tone.danger,
+                      )
                     : null,
                 onTap: () => sync.sync(),
               ),
@@ -101,7 +121,10 @@ class MoreTab extends StatelessWidget {
           padding: EdgeInsets.zero,
           child: ListTile(
             leading: const Icon(Icons.logout, color: AppTheme.danger),
-            title: const Text('Terminar sessão', style: TextStyle(color: AppTheme.danger)),
+            title: const Text(
+              'Terminar sessão',
+              style: TextStyle(color: AppTheme.danger),
+            ),
             onTap: () async {
               if (sync.pending > 0) {
                 final ok = await showDialog<bool>(
@@ -113,8 +136,14 @@ class MoreTab extends StatelessWidget {
                       'Ficam guardadas e são enviadas no próximo login.',
                     ),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Voltar')),
-                      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sair')),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Voltar'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Sair'),
+                      ),
                     ],
                   ),
                 );
@@ -152,7 +181,12 @@ class _OrdersView extends StatelessWidget {
         builder: (context, list, reload) {
           if (list.isEmpty) {
             return ListView(
-              children: const [MessageView(icon: Icons.receipt_long, title: 'Ainda não há encomendas')],
+              children: const [
+                MessageView(
+                  icon: Icons.receipt_long,
+                  title: 'Ainda não há encomendas',
+                ),
+              ],
             );
           }
           return ListView.separated(
@@ -168,8 +202,12 @@ class _OrdersView extends StatelessWidget {
               ].join(', ');
               return ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('${o.str('code')} · ${Formatters.money(o.amount('totalAmount'))}'),
-                subtitle: Text('$items\n${Formatters.dateTime(o.date('createdAt'))}'),
+                title: Text(
+                  '${o.str('code')} · ${Formatters.money(o.amount('totalAmount'))}',
+                ),
+                subtitle: Text(
+                  '$items\n${Formatters.dateTime(o.date('createdAt'))}',
+                ),
                 isThreeLine: true,
                 trailing: StatusPill(label, tone: tone),
               );
@@ -197,11 +235,18 @@ class _BottlesView extends StatelessWidget {
           final map = totals.putIfAbsent(holder, () => {});
           map[state] = (map[state] ?? 0) + (r['quantity'] as num? ?? 0).toInt();
         }
-        const holders = {'ARMAZEM': 'Armazém', 'ENTREGADOR': 'Com entregadores', 'CLIENTE': 'Em clientes'};
+        const holders = {
+          'ARMAZEM': 'Armazém',
+          'ENTREGADOR': 'Com entregadores',
+          'CLIENTE': 'Em clientes',
+        };
         if (totals.isEmpty) {
           return ListView(
             children: const [
-              MessageView(icon: Icons.water_drop_outlined, title: 'Sem garrafões registados'),
+              MessageView(
+                icon: Icons.water_drop_outlined,
+                title: 'Sem garrafões registados',
+              ),
             ],
           );
         }
@@ -218,13 +263,27 @@ class _BottlesView extends StatelessWidget {
                       spacing: 20,
                       runSpacing: 8,
                       children: [
-                        for (final s in const {'CHEIO': 'Cheios', 'VAZIO': 'Vazios', 'DANIFICADO': 'Danificados'}.entries)
+                        for (final s in const {
+                          'CHEIO': 'Cheios',
+                          'VAZIO': 'Vazios',
+                          'DANIFICADO': 'Danificados',
+                        }.entries)
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${totals[h.key]![s.key] ?? 0}',
-                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                              Text(s.value, style: const TextStyle(color: AppTheme.textSecondary)),
+                              Text(
+                                '${totals[h.key]![s.key] ?? 0}',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                s.value,
+                                style: const TextStyle(
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
                             ],
                           ),
                       ],
@@ -234,6 +293,80 @@ class _BottlesView extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// A gestão edita os preços da venda rápida (5 L, 6 L, 20 L).
+class _QuickPricesView extends StatefulWidget {
+  const _QuickPricesView();
+
+  @override
+  State<_QuickPricesView> createState() => _QuickPricesViewState();
+}
+
+class _QuickPricesViewState extends State<_QuickPricesView> {
+  final _fields = {
+    for (final (id, _, _) in GestaoApi.quickProducts)
+      id: TextEditingController(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<AppServices>().api.quickPrices().then((prices) {
+      if (!mounted) return;
+      for (final e in prices.entries) {
+        _fields[e.key]?.text = e.value.toStringAsFixed(0);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in _fields.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final api = context.read<AppServices>().api;
+    final prices = <String, double>{};
+    for (final (id, _, _) in GestaoApi.quickProducts) {
+      final v = double.tryParse(_fields[id]!.text.trim().replaceAll(',', '.'));
+      if (v == null || v <= 0) {
+        notify(context, 'Indique preços maiores que zero.', error: true);
+        return;
+      }
+      prices[id] = v;
+    }
+    final current = await api.quickPrices();
+    for (final (id, label, _) in GestaoApi.quickProducts) {
+      if (current[id] != prices[id])
+        await api.saveQuickPrice(id, label, prices[id]!);
+    }
+    if (mounted) notify(context, 'Preços guardados.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final (id, label, _) in GestaoApi.quickProducts) ...[
+          TextField(
+            controller: _fields[id],
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Preço $label',
+              suffixText: 'Kz',
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        FilledButton(onPressed: _save, child: const Text('Guardar preços')),
+      ],
     );
   }
 }

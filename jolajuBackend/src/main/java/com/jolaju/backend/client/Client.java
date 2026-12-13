@@ -80,6 +80,10 @@ public class Client {
 	@Column(name = "inactive_at")
 	private Instant inactiveAt;
 
+	/** SUBSCRITO ou INDEPENDENTE (nulo nos clientes antigos). */
+	@Column(name = "customer_type", length = 20)
+	private String customerType;
+
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
 
@@ -209,4 +213,12 @@ public class Client {
 		return updatedAt;
 	}
 
+
+	public String getCustomerType() {
+		return customerType;
+	}
+
+	public void setCustomerType(String customerType) {
+		this.customerType = customerType;
+	}
 }

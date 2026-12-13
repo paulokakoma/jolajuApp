@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_services.dart';
+import '../../core/auth/user_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/remote/gestao_api.dart';
 import '../forms.dart';
@@ -39,15 +40,30 @@ class _CouriersPageState extends State<CouriersPage> {
     );
     if (result == null || !mounted) return;
     final (name, username, password, role) = result;
-    final api = context.read<AppServices>().api;
+    final services = context.read<AppServices>();
     await _run(
-      () => api.saveCourier(
-        id: courier?.str('id'),
-        fullName: name,
-        username: username,
-        password: password,
-        role: role,
-      ),
+      () async {
+        final id = await services.api.saveCourier(
+          id: courier?.str('id'),
+          fullName: name,
+          username: username,
+          password: password,
+          role: role,
+        );
+        // O operador entra neste telemóvel mesmo sem ligação.
+        if (courier == null && role == 'OPERATOR') {
+          await services.session.rememberAccount(
+            username,
+            password!,
+            UserProfile(
+              id: id,
+              username: username,
+              fullName: name,
+              roles: const {'OPERATOR'},
+            ),
+          );
+        }
+      },
       courier == null
           ? role == 'OPERATOR'
                 ? 'Conta de operador de $name criada. Entra na Gestão com "$username".'
@@ -62,11 +78,22 @@ class _CouriersPageState extends State<CouriersPage> {
       _PasswordForm(name: courier.str('fullName')),
     );
     if (result == null || !mounted) return;
-    final api = context.read<AppServices>().api;
-    await _run(
-      () => api.resetCourierPassword(courier.str('id'), result),
-      'Palavra-passe de ${courier.str('fullName')} alterada.',
-    );
+    final services = context.read<AppServices>();
+    await _run(() async {
+      await services.api.resetCourierPassword(courier.str('id'), result);
+      if (!GestaoApi.isCourier(courier)) {
+        await services.session.rememberAccount(
+          courier.str('username'),
+          result,
+          UserProfile(
+            id: courier.str('id'),
+            username: courier.str('username'),
+            fullName: courier.str('fullName'),
+            roles: const {'OPERATOR'},
+          ),
+        );
+      }
+    }, 'Palavra-passe de ${courier.str('fullName')} alterada.');
   }
 
   Future<void> _toggle(Json courier) async {

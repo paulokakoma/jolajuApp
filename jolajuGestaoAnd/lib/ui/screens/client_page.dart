@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -54,7 +56,7 @@ class _ClientPageState extends State<ClientPage> {
     try {
       await action();
       // Traz já o que o servidor gerou (ex.: as entregas do ciclo).
-      await services.outbox.sync();
+      unawaited(services.outbox.sync());
       services.outbox.revision++;
       if (mounted) notify(context, done);
     } catch (error) {
@@ -361,7 +363,7 @@ Future<bool> proposeFirstBottle(BuildContext context, Json client) async {
     }
     if (context.mounted) {
       final outbox = context.read<AppServices>().outbox;
-      await outbox.sync();
+      unawaited(outbox.sync());
       outbox.revision++;
     }
     if (context.mounted) {

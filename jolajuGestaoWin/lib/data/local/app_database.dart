@@ -20,7 +20,7 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 7;
   static const String fileName = 'jolaju_gestao.db';
   static const String _usersTableSql = '''
     CREATE TABLE users (
@@ -40,6 +40,17 @@ class AppDatabase {
 
   /// Tabelas de referência preenchidas pelo pull de sincronização.
   static const List<String> _referenceTablesSql = [
+    // Planos, promoções, subscrições e garrafões: guardados como JSON (com os
+    // campos da API), para a gestão trabalhar sem ligação.
+    '''
+    CREATE TABLE entities (
+      type TEXT NOT NULL,
+      id TEXT NOT NULL,
+      json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (type, id)
+    )
+    ''',
     '''
     CREATE TABLE finance_categories (
       id TEXT PRIMARY KEY NOT NULL,
@@ -356,6 +367,7 @@ class AppDatabase {
     }
 
     await batch.commit(noResult: true);
+    await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
   }
 
   static Future<void> _onUpgrade(
@@ -385,6 +397,8 @@ class AppDatabase {
       "TEXT NOT NULL DEFAULT 'ACTIVE'",
     );
     await _addColumnIfMissing(db, 'deliveries', 'courier_id', 'TEXT');
+    // Tipo de cliente: SUBSCRITO ou INDEPENDENTE.
+    await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
 
     if (await _addColumnIfMissing(db, 'payables', 'payable_id', 'TEXT')) {
       await db.execute(

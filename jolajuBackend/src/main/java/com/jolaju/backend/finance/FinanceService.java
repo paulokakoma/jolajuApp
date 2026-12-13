@@ -93,6 +93,26 @@ public class FinanceService {
 		return FinanceCategoryResponse.from(category);
 	}
 
+	/** Criada ou alterada offline: o id vem do dispositivo. */
+	@Transactional
+	public FinanceCategoryResponse upsertCategory(UUID id, String name, MovementType type, boolean active,
+			AuthenticatedUser actor, String deviceId) {
+		if (categoryRepository.existsById(id)) {
+			return updateCategory(id, new FinanceCategoryUpdateRequest(name, type, active), actor, deviceId);
+		}
+		FinanceCategory existing = categoryRepository.findByNameIgnoreCaseAndType(name.trim(), type).orElse(null);
+		if (existing != null) {
+			return FinanceCategoryResponse.from(existing);
+		}
+		Instant now = Instant.now();
+		FinanceCategory category = categoryRepository.save(new FinanceCategory(id, name.trim(), type, active, now));
+		record(actor, deviceId, "FINANCE_CATEGORY_CREATED", category.getId(),
+				Map.of("categoryId", category.getId(), "name", category.getName(), "type", type.name()));
+		changeRecorder.record("FINANCE_CATEGORY", category.getId(), "CREATED",
+				FinanceCategoryResponse.from(category), actor == null ? null : actor.id(), deviceId);
+		return FinanceCategoryResponse.from(category);
+	}
+
 	@Transactional(readOnly = true)
 	public List<FinanceCategoryResponse> listCategories(MovementType type, Boolean active) {
 		return categoryRepository.findAll(Sort.by(Sort.Direction.ASC, "name")).stream()

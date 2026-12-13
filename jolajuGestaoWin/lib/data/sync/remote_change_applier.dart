@@ -40,7 +40,10 @@ class RemoteChangeApplier {
         case 'USER':
           await _applyUser(txn, data);
         case 'CLIENT':
-          await _upsert(txn, 'clients', Client.fromApiJson(data).toDbMap());
+          await _upsert(txn, 'clients', {
+            ...Client.fromApiJson(data).toDbMap(),
+            'customer_type': ?_text(data['customerType']),
+          });
         case 'ORDER':
           await _applyOrder(txn, data);
         case 'DELIVERY':
