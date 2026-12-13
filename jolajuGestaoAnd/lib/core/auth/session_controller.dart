@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
@@ -7,6 +8,7 @@ import '../api/api_error.dart';
 import '../api/token_source.dart';
 import '../config/app_config.dart';
 import 'auth_service.dart';
+import 'password_hasher.dart';
 import 'user_profile.dart';
 
 class SessionController extends ChangeNotifier implements TokenSource {
@@ -14,13 +16,23 @@ class SessionController extends ChangeNotifier implements TokenSource {
     required AuthService authService,
     required SessionStore store,
     String? deviceId,
-  })  : _authService = authService,
-        _store = store,
-        _deviceId = deviceId;
+    PasswordHasher? passwordHasher,
+  }) : _authService = authService,
+       _store = store,
+       _deviceId = deviceId,
+       _hasher = passwordHasher ?? PasswordHasher();
 
   final AuthService _authService;
   final SessionStore _store;
+  final PasswordHasher _hasher;
   String? _deviceId;
+
+  /// Verificador da palavra-passe do gestor neste telefone (login offline).
+  static const String _verifierKey = 'jolaju_offline_verifier_v1';
+
+  /// Credenciais do último login certo, no armazenamento seguro: abrem a
+  /// sessão no servidor sozinhas quando a app entrou sem internet.
+  static const String _credentialsKey = 'jolaju_credentials_v1';
 
   UserProfile? _user;
   String? _accessToken;
@@ -45,13 +57,15 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   Future<void> initialize() async {
     _deviceId ??= await _loadOrCreateDeviceId();
+    await _ensureBootstrapVerifier();
     final stored = StoredSession.decode(
       await _store.read(SecureSessionStore.sessionKey),
     );
 
     if (stored != null) {
       _applyStored(stored);
-      final needsRefresh = !stored.isDemo &&
+      final needsRefresh =
+          !stored.isDemo &&
           (stored.accessToken.isEmpty ||
               stored.expiresAt.isBefore(
                 DateTime.now().add(const Duration(seconds: 30)),
@@ -75,6 +89,8 @@ class SessionController extends ChangeNotifier implements TokenSource {
     return created;
   }
 
+  /// Entra com o servidor; sem ligação (ou servidor em baixo), valida a
+  /// palavra-passe com o verificador guardado neste telefone.
   Future<void> login({
     required String username,
     required String password,
@@ -97,13 +113,92 @@ class SessionController extends ChangeNotifier implements TokenSource {
       _expiresAt = DateTime.now().add(Duration(seconds: data.expiresIn));
       _user = data.user;
       await _persist();
+      await _saveVerifier(username, password, data.user);
+      await _store.write(
+        _credentialsKey,
+        jsonEncode({'username': username.trim(), 'password': password}),
+      );
     } on ApiException catch (error) {
-      _errorMessage = error.message;
-      rethrow;
+      final unavailable =
+          error.isNetworkError || (error.statusCode ?? 0) >= 500;
+      if (!unavailable || !await _loginOffline(username, password)) {
+        _errorMessage = wrongCredentials;
+        throw const ApiException(
+          message: wrongCredentials,
+          statusCode: 401,
+          code: 'BAD_CREDENTIALS',
+        );
+      }
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// A única mensagem de erro do login.
+  static const String wrongCredentials = 'Utilizador ou senha incorretos.';
+
+  Future<bool> _loginOffline(String username, String password) async {
+    final raw = await _store.read(_verifierKey);
+    if (raw == null) return false;
+    final saved = jsonDecode(raw) as Map<String, dynamic>;
+    if ((saved['username'] as String).toLowerCase() !=
+        username.trim().toLowerCase()) {
+      return false;
+    }
+    final ok = await _hasher.verify(
+      password: password,
+      salt: saved['salt'] as String,
+      hash: saved['hash'] as String,
+      iterations: saved['iterations'] as int,
+    );
+    if (!ok) return false;
+    _isDemo = false;
+    _accessToken = null;
+    _refreshToken = null;
+    _expiresAt = DateTime.now();
+    _user = UserProfile.fromJson(
+      Map<String, dynamic>.from(saved['user'] as Map),
+    );
+    await _persist();
+    await _store.write(
+      _credentialsKey,
+      jsonEncode({'username': username.trim(), 'password': password}),
+    );
+    return true;
+  }
+
+  Future<void> _saveVerifier(
+    String username,
+    String password,
+    UserProfile user,
+  ) async {
+    final v = await _hasher.hash(password);
+    await _store.write(
+      _verifierKey,
+      jsonEncode({
+        'username': username.trim(),
+        'user': user.toJson(),
+        'salt': v.salt,
+        'hash': v.hash,
+        'iterations': v.iterations,
+      }),
+    );
+  }
+
+  /// Primeiro arranque: o gestor inicial (o mesmo da API) já entra offline.
+  Future<void> _ensureBootstrapVerifier() async {
+    if (await _store.read(_verifierKey) != null) return;
+    await _saveVerifier(
+      AppConfig.bootstrapUsername,
+      AppConfig.bootstrapPassword,
+      const UserProfile(
+        id: 'local-admin',
+        username: AppConfig.bootstrapUsername,
+        fullName: 'Administrador',
+        roles: {'ADMIN'},
+      ),
+    );
   }
 
   /// Sessão local para explorar a app sem servidor. Nunca é apresentada como
@@ -138,7 +233,8 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   Future<bool> _doRefresh() async {
     final token = _refreshToken;
-    if (_isDemo || token == null || token.isEmpty) return false;
+    if (_isDemo) return false;
+    if (token == null || token.isEmpty) return _reloginWithSavedCredentials();
     try {
       final deviceId = _deviceId ?? await _loadOrCreateDeviceId();
       final data = await _authService.refresh(
@@ -155,6 +251,35 @@ class SessionController extends ChangeNotifier implements TokenSource {
     } on ApiException {
       return false;
     } on Exception {
+      return false;
+    }
+  }
+
+  /// Entrou sem internet: abre a sessão no servidor com as credenciais
+  /// guardadas, sem pedir nada ao gestor.
+  Future<bool> _reloginWithSavedCredentials() async {
+    final raw = await _store.read(_credentialsKey);
+    if (raw == null || _user == null) return false;
+    final saved = jsonDecode(raw) as Map<String, dynamic>;
+    try {
+      final deviceId = _deviceId ?? await _loadOrCreateDeviceId();
+      final data = await _authService.login(
+        username: saved['username'] as String,
+        password: saved['password'] as String,
+        deviceId: deviceId,
+      );
+      _accessToken = data.accessToken;
+      _refreshToken = data.refreshToken;
+      _expiresAt = DateTime.now().add(Duration(seconds: data.expiresIn));
+      _user = data.user;
+      await _persist();
+      notifyListeners();
+      return true;
+    } on ApiException catch (error) {
+      if (!error.isNetworkError && (error.statusCode ?? 0) < 500) {
+        // A palavra-passe mudou no servidor: deixa de tentar sozinho.
+        await _store.delete(_credentialsKey);
+      }
       return false;
     }
   }
@@ -210,6 +335,7 @@ class SessionController extends ChangeNotifier implements TokenSource {
     _isDemo = false;
     _errorMessage = null;
     await _store.delete(SecureSessionStore.sessionKey);
+    await _store.delete(_credentialsKey);
   }
 
   String get appVersion => AppConfig.appVersion;

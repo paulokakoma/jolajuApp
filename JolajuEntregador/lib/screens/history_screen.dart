@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../data/models/delivery.dart';
 import '../state/delivery_controller.dart';
-import '../widgets/connection_status_banner.dart';
 import '../widgets/delivery_card.dart';
 import '../widgets/sync_action_button.dart';
 import 'delivery_detail_screen.dart';
@@ -82,7 +81,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
       body: Column(
         children: [
-          const ConnectionStatusBanner(),
           if (controller.unsyncedCount > 0)
             Container(
               width: double.infinity,

@@ -38,12 +38,16 @@ class _SessionGateState extends State<SessionGate> {
         }
         final services = snapshot.data;
         if (services == null) {
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
         return MultiProvider(
           providers: [
             Provider<AppServices>.value(value: services),
-            ChangeNotifierProvider<SessionController>.value(value: services.session),
+            ChangeNotifierProvider<SessionController>.value(
+              value: services.session,
+            ),
             ChangeNotifierProvider<OutboxSync>.value(value: services.outbox),
           ],
           child: Consumer<SessionController>(
@@ -82,26 +86,32 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     if (_user.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Indique o nome de acesso e a palavra-passe.');
+      setState(() => _error = SessionController.wrongCredentials);
       return;
     }
     setState(() => _error = null);
     final session = context.read<SessionController>();
     try {
-      await session.login(username: _user.text.trim(), password: _password.text);
+      await session.login(
+        username: _user.text.trim(),
+        password: _password.text,
+      );
       if (!mounted) return;
       final roles = session.user?.roles ?? const <String>{};
-      if (!roles.any((r) => const {'ADMIN', 'MANAGER', 'FINANCE', 'WAREHOUSE'}.contains(r))) {
+      if (!roles.any(
+        (r) => const {'ADMIN', 'MANAGER', 'FINANCE', 'WAREHOUSE'}.contains(r),
+      )) {
         await session.logout();
-        setState(() => _error =
-            'Esta conta é de entregador. Use a app Jolaju Entregador.');
+        setState(
+          () => _error =
+              'Esta conta é de entregador. Use a app Jolaju Entregador.',
+        );
         return;
       }
       context.read<OutboxSync>().sync();
-    } on ApiException catch (error) {
-      setState(() => _error = error.isUnauthorized
-          ? 'Nome de acesso ou palavra-passe incorretos.'
-          : errorText(error));
+    } on ApiException {
+      // Com ou sem internet, a única mensagem de erro do login.
+      setState(() => _error = SessionController.wrongCredentials);
     }
   }
 
@@ -120,9 +130,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Image.asset(
-                    'assets/images/jolaju_logo.png',
-                    height: 96,
-                    errorBuilder: (_, _, _) => const SizedBox(height: 96),
+                    'assets/branding/logo.png',
+                    height: 110,
+                    semanticLabel: 'Jolaju',
                   ),
                   const SizedBox(height: 24),
                   Text(
@@ -156,7 +166,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
                         onPressed: () => setState(() => _obscure = !_obscure),
-                        icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                       ),
                     ),
                   ),
@@ -166,17 +180,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? const SizedBox(height: 16)
                         : Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(color: AppTheme.danger),
+                            ),
                           ),
                   ),
                   FilledButton(
                     onPressed: busy ? null : _submit,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                    ),
                     child: busy
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Text('Entrar'),
                   ),

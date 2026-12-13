@@ -21,8 +21,9 @@ class UserProfile {
     return UserProfile(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
-      fullName: (json['fullName'] ?? json['full_name'] ?? json['username'] ?? '')
-          .toString(),
+      fullName:
+          (json['fullName'] ?? json['full_name'] ?? json['username'] ?? '')
+              .toString(),
       email: json['email']?.toString(),
       roles: rawRoles is Iterable
           ? rawRoles.map((role) => role.toString()).toSet()
@@ -31,12 +32,12 @@ class UserProfile {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'fullName': fullName,
-        'email': email,
-        'roles': roles.toList(),
-      };
+    'id': id,
+    'username': username,
+    'fullName': fullName,
+    'email': email,
+    'roles': roles.toList(),
+  };
 
   String get initials {
     final parts = fullName.trim().split(RegExp(r'\s+'));
@@ -57,13 +58,13 @@ class UserProfile {
   }
 
   String get roleLabel => switch (primaryRole) {
-        'ADMIN' => 'Administrador',
-        'MANAGER' => 'Gestor',
-        'FINANCE' => 'Financeiro',
-        'WAREHOUSE' => 'Armazém',
-        'COURIER' => 'Entregador',
-        _ => primaryRole,
-      };
+    'ADMIN' => 'Administrador',
+    'MANAGER' => 'Gestor',
+    'FINANCE' => 'Financeiro',
+    'WAREHOUSE' => 'Armazém',
+    'COURIER' => 'Entregador',
+    _ => primaryRole,
+  };
 }
 
 /// Resposta de `POST /auth/login` e `POST /auth/refresh`.
@@ -102,11 +103,11 @@ class AuthSessionData {
   }
 
   Map<String, dynamic> toJson() => {
-        'accessToken': accessToken,
-        'refreshToken': refreshToken,
-        'expiresIn': expiresIn,
-        'user': user.toJson(),
-      };
+    'accessToken': accessToken,
+    'refreshToken': refreshToken,
+    'expiresIn': expiresIn,
+    'user': user.toJson(),
+  };
 }
 
 /// Sessão persistida no armazenamento seguro.
@@ -128,12 +129,12 @@ class StoredSession {
   bool get canRefresh => !isDemo && refreshToken.isNotEmpty;
 
   String encode() => jsonEncode({
-        'accessToken': accessToken,
-        'refreshToken': refreshToken,
-        'expiresAt': expiresAt.toUtc().toIso8601String(),
-        'user': user.toJson(),
-        'isDemo': isDemo,
-      });
+    'accessToken': accessToken,
+    'refreshToken': refreshToken,
+    'expiresAt': expiresAt.toUtc().toIso8601String(),
+    'user': user.toJson(),
+    'isDemo': isDemo,
+  });
 
   static StoredSession? decode(String? raw) {
     if (raw == null || raw.isEmpty) return null;
@@ -147,7 +148,7 @@ class StoredSession {
         refreshToken: json['refreshToken']?.toString() ?? '',
         expiresAt:
             DateTime.tryParse(json['expiresAt']?.toString() ?? '')?.toLocal() ??
-                DateTime.fromMillisecondsSinceEpoch(0),
+            DateTime.fromMillisecondsSinceEpoch(0),
         user: UserProfile.fromJson(Map<String, dynamic>.from(userJson)),
         isDemo: json['isDemo'] == true,
       );

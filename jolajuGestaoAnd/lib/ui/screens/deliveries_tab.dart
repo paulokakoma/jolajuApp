@@ -100,7 +100,9 @@ class _DeliveryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = delivery.str('status');
-    final (label, tone, icon) = Labels.delivery(status);
+    // Por fazer e fora do prazo: "Expirada" / "A expirar" em destaque.
+    final (label, tone, icon) =
+        Labels.deadline(delivery) ?? Labels.delivery(status);
     final open = const {'PENDENTE', 'EM_ROTA', 'REMARCADA', 'FALHADA'}.contains(status);
     final when = delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
     final courier = delivery.str('courierName');

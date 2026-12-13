@@ -8,6 +8,7 @@ import '../core/utils/formatters.dart';
 import '../core/utils/phone_normalizer.dart';
 import '../data/remote/gestao_api.dart';
 import 'labels.dart';
+import 'screens/client_page.dart';
 import 'widgets/common.dart';
 
 const _uuid = Uuid();
@@ -33,7 +34,8 @@ Future<bool> submitEvent(
   final queued = services.outbox.pending > 0 && error == null;
   notify(
     context,
-    error ?? (queued ? '$success Será enviado quando houver ligação.' : success),
+    error ??
+        (queued ? '$success Será enviado quando houver ligação.' : success),
     error: error != null,
   );
   return error == null;
@@ -80,12 +82,16 @@ Future<Json?> pickCourier(BuildContext context, {String? currentId}) async {
       children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Text('Escolher entregador',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          child: Text(
+            'Escolher entregador',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
         ),
         for (final c in couriers)
           ListTile(
-            leading: CircleAvatar(child: Text(c.str('fullName', '?')[0].toUpperCase())),
+            leading: CircleAvatar(
+              child: Text(c.str('fullName', '?')[0].toUpperCase()),
+            ),
             title: Text(c.str('fullName')),
             subtitle: Text(c.str('username')),
             trailing: c.str('id') == currentId
@@ -100,14 +106,20 @@ Future<Json?> pickCourier(BuildContext context, {String? currentId}) async {
 }
 
 Future<void> assignCourier(BuildContext context, Json delivery) async {
-  final courier = await pickCourier(context, currentId: delivery.str('courierId'));
+  final courier = await pickCourier(
+    context,
+    currentId: delivery.str('courierId'),
+  );
   if (courier == null || !context.mounted) return;
   await submitEvent(
     context,
     eventType: 'DELIVERY_ASSIGNED',
     aggregateType: 'DELIVERY',
     aggregateId: delivery.str('id'),
-    payload: {'delivery_id': delivery.str('id'), 'courier_id': courier.str('id')},
+    payload: {
+      'delivery_id': delivery.str('id'),
+      'courier_id': courier.str('id'),
+    },
     success: '${delivery.str('code')} atribuída a ${courier.str('fullName')}.',
   );
 }
@@ -121,7 +133,11 @@ Future<void> rescheduleDelivery(BuildContext context, Json delivery) async {
     lastDate: now.add(const Duration(days: 90)),
   );
   if (date == null || !context.mounted) return;
-  final reason = await _askText(context, 'Motivo da remarcação', 'Ex.: cliente pediu amanhã');
+  final reason = await _askText(
+    context,
+    'Motivo da remarcação',
+    'Ex.: cliente pediu amanhã',
+  );
   if (reason == null || !context.mounted) return;
   await submitEvent(
     context,
@@ -130,7 +146,12 @@ Future<void> rescheduleDelivery(BuildContext context, Json delivery) async {
     aggregateId: delivery.str('id'),
     payload: {
       'delivery_id': delivery.str('id'),
-      'rescheduled_for': DateTime(date.year, date.month, date.day, 9).toUtc().toIso8601String(),
+      'rescheduled_for': DateTime(
+        date.year,
+        date.month,
+        date.day,
+        9,
+      ).toUtc().toIso8601String(),
       'reason': reason,
     },
     success: '${delivery.str('code')} remarcada para ${Formatters.date(date)}.',
@@ -138,7 +159,11 @@ Future<void> rescheduleDelivery(BuildContext context, Json delivery) async {
 }
 
 Future<void> cancelDelivery(BuildContext context, Json delivery) async {
-  final reason = await _askText(context, 'Cancelar ${delivery.str('code')}', 'Motivo do cancelamento');
+  final reason = await _askText(
+    context,
+    'Cancelar ${delivery.str('code')}',
+    'Motivo do cancelamento',
+  );
   if (reason == null || !context.mounted) return;
   final services = context.read<AppServices>();
   try {
@@ -151,7 +176,15 @@ Future<void> cancelDelivery(BuildContext context, Json delivery) async {
   }
 }
 
-Future<String?> _askText(BuildContext context, String title, String hint) async {
+/// Pede um motivo obrigatório (com explicação).
+Future<String?> askReason(BuildContext context, String title, String message) =>
+    _askText(context, title, message);
+
+Future<String?> _askText(
+  BuildContext context,
+  String title,
+  String hint,
+) async {
   final controller = TextEditingController();
   final value = await showDialog<String>(
     context: context,
@@ -163,7 +196,10 @@ Future<String?> _askText(BuildContext context, String title, String hint) async 
         decoration: InputDecoration(hintText: hint),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Voltar')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Voltar'),
+        ),
         FilledButton(
           onPressed: () {
             final text = controller.text.trim();
@@ -201,7 +237,14 @@ class _NewClientFormState extends State<NewClientForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _block, _building, _apartment, _reference]) {
+    for (final c in [
+      _name,
+      _phone,
+      _block,
+      _building,
+      _apartment,
+      _reference,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -209,9 +252,21 @@ class _NewClientFormState extends State<NewClientForm> {
 
   Future<void> _save() async {
     final phone = PhoneNormalizer.tryNormalize(_phone.text);
-    if (_name.text.trim().isEmpty || phone == null || _block.text.trim().isEmpty ||
+    final quadra = int.tryParse(_block.text.trim());
+    final building = _building.text.trim();
+    final isBuilding = _residence == 'PREDIO';
+    if (_name.text.trim().isEmpty ||
+        phone == null ||
+        quadra == null ||
+        quadra <= 0 ||
+        building.isEmpty ||
+        (isBuilding && _apartment.text.trim().isEmpty) ||
         _reference.text.trim().isEmpty) {
-      setState(() => _error = 'Preencha nome, telefone válido (+244), quadra e referência.');
+      setState(
+        () => _error = isBuilding
+            ? 'Preencha nome, telefone (+244), quadra nº, prédio, apartamento e referência.'
+            : 'Preencha nome, telefone (+244), quadra nº, casa nº e referência.',
+      );
       return;
     }
     if (!_consent) {
@@ -236,17 +291,29 @@ class _NewClientFormState extends State<NewClientForm> {
         'block': _block.text.trim(),
         'residence_type': _residence,
         if (_building.text.trim().isNotEmpty) 'building': _building.text.trim(),
-        if (_apartment.text.trim().isNotEmpty) 'apartment': _apartment.text.trim(),
+        if (isBuilding && _apartment.text.trim().isNotEmpty)
+          'apartment': _apartment.text.trim(),
         'location_reference': _reference.text.trim(),
         'consent_operational': true,
         'source': 'BALCAO',
-        'status': 'ATIVO',
+        'status': 'INTERESSADO',
       },
       success: '${_name.text.trim()} registado.',
     );
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, true);
+      // Com o cliente já no servidor, propõe logo o primeiro garrafão.
+      final services = context.read<AppServices>();
+      final navigator = Navigator.of(context);
+      final root = navigator.context;
+      navigator.pop(true);
+      if (services.outbox.pending == 0 && root.mounted) {
+        await proposeFirstBottle(root, {
+          'id': id,
+          'name': _name.text.trim(),
+          'status': 'INTERESSADO',
+        });
+      }
     } else {
       setState(() => _saving = false);
     }
@@ -254,25 +321,31 @@ class _NewClientFormState extends State<NewClientForm> {
 
   @override
   Widget build(BuildContext context) {
-    final apartment = _residence == 'APARTAMENTO' || _residence == 'PREDIO';
+    final apartment = _residence == 'PREDIO';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Novo cliente', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 16),
-        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nome *')),
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Nome *'),
+        ),
         const SizedBox(height: 10),
         TextField(
           controller: _phone,
           keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(labelText: 'Telefone *', hintText: '923 000 000'),
+          decoration: const InputDecoration(
+            labelText: 'Telefone *',
+            hintText: '923 000 000',
+          ),
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
           initialValue: _residence,
-          decoration: const InputDecoration(labelText: 'Tipo de residência'),
+          decoration: const InputDecoration(labelText: 'Tipo de morada'),
           items: [
-            for (final e in Labels.residenceTypes.entries)
+            for (final e in Labels.residenceChoices.entries)
               DropdownMenuItem(value: e.key, child: Text(e.value)),
           ],
           onChanged: (v) => setState(() => _residence = v ?? 'CASA'),
@@ -281,19 +354,28 @@ class _NewClientFormState extends State<NewClientForm> {
         Row(
           children: [
             Expanded(
-              child: TextField(controller: _block, decoration: const InputDecoration(labelText: 'Quadra *')),
+              child: TextField(
+                controller: _block,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Quadra nº *'),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: TextField(
                 controller: _building,
-                decoration: InputDecoration(labelText: apartment ? 'Prédio' : 'Casa'),
+                decoration: InputDecoration(
+                  labelText: apartment ? 'Prédio *' : 'Casa nº *',
+                ),
               ),
             ),
             if (apartment) ...[
               const SizedBox(width: 10),
               Expanded(
-                child: TextField(controller: _apartment, decoration: const InputDecoration(labelText: 'Apt.')),
+                child: TextField(
+                  controller: _apartment,
+                  decoration: const InputDecoration(labelText: 'Apt. *'),
+                ),
               ),
             ],
           ],
@@ -301,7 +383,9 @@ class _NewClientFormState extends State<NewClientForm> {
         const SizedBox(height: 10),
         TextField(
           controller: _reference,
-          decoration: const InputDecoration(labelText: 'Referência de localização *'),
+          decoration: const InputDecoration(
+            labelText: 'Referência de localização *',
+          ),
         ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
@@ -312,7 +396,10 @@ class _NewClientFormState extends State<NewClientForm> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger),
+            ),
           ),
         FilledButton(
           onPressed: _saving ? null : _save,
@@ -361,7 +448,8 @@ class _NewOrderFormState extends State<NewOrderForm> {
 
   int get _quantity => int.tryParse(_qty.text.trim()) ?? 0;
   double get _total =>
-      _quantity * (double.tryParse(_price.text.trim().replaceAll(',', '.')) ?? 0);
+      _quantity *
+      (double.tryParse(_price.text.trim().replaceAll(',', '.')) ?? 0);
 
   Future<void> _pickClient() async {
     final api = context.read<AppServices>().api;
@@ -445,14 +533,18 @@ class _NewOrderFormState extends State<NewOrderForm> {
                 controller: _price,
                 keyboardType: TextInputType.number,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'Preço unit. (Kz)'),
+                decoration: const InputDecoration(
+                  labelText: 'Preço unit. (Kz)',
+                ),
               ),
             ),
           ],
         ),
         const SizedBox(height: 6),
-        Text('Total: ${Formatters.money(_total)}',
-            style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(
+          'Total: ${Formatters.money(_total)}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.event_outlined),
@@ -466,28 +558,50 @@ class _NewOrderFormState extends State<NewOrderForm> {
               lastDate: DateTime.now().add(const Duration(days: 90)),
             );
             if (d == null || !context.mounted) return;
-            final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_date));
-            setState(() => _date = DateTime(d.year, d.month, d.day, t?.hour ?? 9, t?.minute ?? 0));
+            final t = await showTimePicker(
+              context: context,
+              initialTime: TimeOfDay.fromDateTime(_date),
+            );
+            setState(
+              () => _date = DateTime(
+                d.year,
+                d.month,
+                d.day,
+                t?.hour ?? 9,
+                t?.minute ?? 0,
+              ),
+            );
           },
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.local_shipping_outlined),
-          title: Text(_courier == null
-              ? 'Entregador: por atribuir (opcional)'
-              : 'Entregador: ${_courier!.str('fullName')}'),
+          title: Text(
+            _courier == null
+                ? 'Entregador: por atribuir (opcional)'
+                : 'Entregador: ${_courier!.str('fullName')}',
+          ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
-            final c = await pickCourier(context, currentId: _courier?.str('id'));
+            final c = await pickCourier(
+              context,
+              currentId: _courier?.str('id'),
+            );
             if (c != null) setState(() => _courier = c);
           },
         ),
-        TextField(controller: _notes, decoration: const InputDecoration(labelText: 'Observações')),
+        TextField(
+          controller: _notes,
+          decoration: const InputDecoration(labelText: 'Observações'),
+        ),
         const SizedBox(height: 12),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger),
+            ),
           ),
         FilledButton(
           onPressed: _saving ? null : _save,
@@ -538,19 +652,28 @@ class _ClientPickerState extends State<_ClientPicker> {
               future: _future,
               builder: (context, snap) {
                 if (snap.hasError) {
-                  return MessageView(icon: Icons.cloud_off_outlined, title: errorText(snap.error!));
+                  return MessageView(
+                    icon: Icons.cloud_off_outlined,
+                    title: errorText(snap.error!),
+                  );
                 }
                 final list = snap.data;
-                if (list == null) return const Center(child: CircularProgressIndicator());
+                if (list == null)
+                  return const Center(child: CircularProgressIndicator());
                 if (list.isEmpty) {
-                  return const MessageView(icon: Icons.person_search, title: 'Sem resultados');
+                  return const MessageView(
+                    icon: Icons.person_search,
+                    title: 'Sem resultados',
+                  );
                 }
                 return ListView(
                   children: [
                     for (final c in list)
                       ListTile(
                         title: Text(c.str('name')),
-                        subtitle: Text('${c.str('phone')} · Quadra ${c.str('block')}'),
+                        subtitle: Text(
+                          '${c.str('phone')} · Quadra ${c.str('block')}',
+                        ),
                         onTap: () => Navigator.pop(context, c),
                       ),
                   ],
@@ -591,7 +714,8 @@ class _NewMovementFormState extends State<NewMovementForm> {
   }
 
   Future<void> _save() async {
-    final amount = double.tryParse(_amount.text.trim().replaceAll(',', '.')) ?? 0;
+    final amount =
+        double.tryParse(_amount.text.trim().replaceAll(',', '.')) ?? 0;
     if (amount <= 0 || _description.text.trim().isEmpty) {
       setState(() => _error = 'Indique um valor positivo e a descrição.');
       return;
@@ -611,12 +735,15 @@ class _NewMovementFormState extends State<NewMovementForm> {
         'movement_type': _type,
         'amount': amount,
         'occurred_at': DateTime.now().toUtc().toIso8601String(),
-        'category': _category.text.trim().isEmpty ? 'Geral' : _category.text.trim(),
+        'category': _category.text.trim().isEmpty
+            ? 'Geral'
+            : _category.text.trim(),
         'description': _description.text.trim(),
         'payment_method': _method,
         'created_offline': false,
       },
-      success: '${_type == 'ENTRADA' ? 'Entrada' : 'Saída'} de ${Formatters.money(amount)} registada.',
+      success:
+          '${_type == 'ENTRADA' ? 'Entrada' : 'Saída'} de ${Formatters.money(amount)} registada.',
     );
     if (!mounted) return;
     if (ok) {
@@ -631,12 +758,23 @@ class _NewMovementFormState extends State<NewMovementForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Registar movimento', style: Theme.of(context).textTheme.titleLarge),
+        Text(
+          'Registar movimento',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
         const SizedBox(height: 16),
         SegmentedButton<String>(
           segments: const [
-            ButtonSegment(value: 'ENTRADA', label: Text('Entrada'), icon: Icon(Icons.south_west)),
-            ButtonSegment(value: 'SAIDA', label: Text('Saída'), icon: Icon(Icons.north_east)),
+            ButtonSegment(
+              value: 'ENTRADA',
+              label: Text('Entrada'),
+              icon: Icon(Icons.south_west),
+            ),
+            ButtonSegment(
+              value: 'SAIDA',
+              label: Text('Saída'),
+              icon: Icon(Icons.north_east),
+            ),
           ],
           selected: {_type},
           onSelectionChanged: (s) => setState(() {
@@ -651,7 +789,10 @@ class _NewMovementFormState extends State<NewMovementForm> {
           decoration: const InputDecoration(labelText: 'Valor (Kz) *'),
         ),
         const SizedBox(height: 10),
-        TextField(controller: _description, decoration: const InputDecoration(labelText: 'Descrição *')),
+        TextField(
+          controller: _description,
+          decoration: const InputDecoration(labelText: 'Descrição *'),
+        ),
         const SizedBox(height: 10),
         TextField(
           controller: _category,
@@ -674,7 +815,10 @@ class _NewMovementFormState extends State<NewMovementForm> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger),
+            ),
           ),
         FilledButton(
           onPressed: _saving ? null : _save,
@@ -688,12 +832,19 @@ class _NewMovementFormState extends State<NewMovementForm> {
 
 /// Pagamento de uma prestação (exige ligação: o valor em falta é do servidor).
 Future<void> payOccurrence(BuildContext context, Json item) async {
-  final occurrence = Map<String, dynamic>.from(item['occurrence'] as Map? ?? const {});
+  final occurrence = Map<String, dynamic>.from(
+    item['occurrence'] as Map? ?? const {},
+  );
   final due = occurrence.amount('confirmedAmount') > 0
       ? occurrence.amount('confirmedAmount')
       : occurrence.amount('expectedAmount');
-  final outstanding = (due - occurrence.amount('paidAmount')).clamp(0, double.infinity);
-  final amountCtrl = TextEditingController(text: outstanding.toStringAsFixed(0));
+  final outstanding = (due - occurrence.amount('paidAmount')).clamp(
+    0,
+    double.infinity,
+  );
+  final amountCtrl = TextEditingController(
+    text: outstanding.toStringAsFixed(0),
+  );
   var method = 'TRANSFERENCIA';
   final confirmed = await showDialog<bool>(
     context: context,
@@ -713,7 +864,9 @@ Future<void> payOccurrence(BuildContext context, Json item) async {
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: method,
-              decoration: const InputDecoration(labelText: 'Forma de pagamento'),
+              decoration: const InputDecoration(
+                labelText: 'Forma de pagamento',
+              ),
               items: [
                 for (final e in Labels.paymentMethods.entries)
                   DropdownMenuItem(value: e.key, child: Text(e.value)),
@@ -723,13 +876,20 @@ Future<void> payOccurrence(BuildContext context, Json item) async {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Voltar')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Pagar')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Voltar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Pagar'),
+          ),
         ],
       ),
     ),
   );
-  final amount = double.tryParse(amountCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+  final amount =
+      double.tryParse(amountCtrl.text.trim().replaceAll(',', '.')) ?? 0;
   amountCtrl.dispose();
   if (confirmed != true || !context.mounted) return;
   if (amount <= 0) {
@@ -738,10 +898,15 @@ Future<void> payOccurrence(BuildContext context, Json item) async {
   }
   final services = context.read<AppServices>();
   try {
-    await services.api.payOccurrence(occurrence.str('id'), amount: amount, method: method);
+    await services.api.payOccurrence(
+      occurrence.str('id'),
+      amount: amount,
+      method: method,
+    );
     services.outbox.revision++;
     await services.outbox.refreshCounts();
-    if (context.mounted) notify(context, 'Pagamento de ${Formatters.money(amount)} registado.');
+    if (context.mounted)
+      notify(context, 'Pagamento de ${Formatters.money(amount)} registado.');
   } catch (error) {
     if (context.mounted) notify(context, errorText(error), error: true);
   }

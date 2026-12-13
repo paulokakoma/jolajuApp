@@ -17,6 +17,7 @@ import '../widgets/section_card.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/sync_actions.dart';
 import '../widgets/skeleton.dart';
+import 'plans_settings.dart';
 
 /// Configurações do sistema, geridas por um único gestor: a conta, os
 /// produtos e preços, as categorias financeiras, a aparência e os dados
@@ -47,6 +48,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const _AccountCard(),
               const SizedBox(height: JolajuSpacing.x5),
               const _ProductsCard(),
+              const SizedBox(height: JolajuSpacing.x5),
+              const PlansCard(),
               const SizedBox(height: JolajuSpacing.x5),
               _CategoriesCard(onDataChanged: widget.onDataChanged),
               const SizedBox(height: JolajuSpacing.x5),

@@ -9,6 +9,7 @@ import '../../data/models/client.dart';
 import '../../data/repositories/client_repository.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
+import 'client_bottle.dart';
 import 'client_details_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
@@ -99,13 +100,14 @@ class _ClientsScreenState extends State<ClientsScreen> {
     await context.read<AppDependencies>().sync.refreshCounts();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${created.name} guardado neste dispositivo. Será sincronizado quando houver ligação.',
-        ),
-      ),
-    );
+    // Logo após o registo, a gestão aprova a atribuição do primeiro
+    // garrafão. Sem ligação, fica para depois (na página do cliente).
+    final assigned = await proposeFirstBottle(context, created);
+    if (!mounted) return;
+    if (assigned) {
+      widget.onDataChanged();
+      await _load();
+    }
   }
 
   /// Cliente aberto na página de detalhes (dentro deste ecrã).

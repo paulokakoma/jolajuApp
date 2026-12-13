@@ -4,9 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../data/models/delivery.dart';
 import '../state/auth_controller.dart';
-import '../state/connectivity_controller.dart';
 import '../state/delivery_controller.dart';
-import '../widgets/connection_status_banner.dart';
 import '../widgets/delivery_card.dart';
 import '../widgets/sync_action_button.dart';
 import 'delivery_detail_screen.dart';
@@ -229,7 +227,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final driver = context.watch<AuthController>().currentDriver;
     final deliveryController = context.watch<DeliveryController>();
-    final isOnline = context.watch<ConnectivityController>().isOnline;
     final selectedSummary = _selectedSummary;
 
     return Scaffold(
@@ -273,7 +270,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: Column(
         children: [
-          const ConnectionStatusBanner(),
           Expanded(
             child: selectedSummary == null
                 ? ListView(
@@ -317,41 +313,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ],
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isOnline
-                                        ? Colors.white.withValues(alpha: 0.18)
-                                        : AppTheme.errorRed.withValues(
-                                            alpha: 0.85,
-                                          ),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isOnline
-                                            ? Icons.wifi_rounded
-                                            : Icons.wifi_off_rounded,
-                                        size: 14,
-                                        color: Colors.white,
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        isOnline ? 'Online' : 'Offline',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ],
                             ),
                             const SizedBox(height: 16),
@@ -384,6 +345,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       ),
+                      // Alerta em destaque: entregas que expiram hoje ou já
+                      // expiraram (prazo: 23:59 do dia agendado).
+                      if (deliveryController.expiredCount > 0 ||
+                          deliveryController.expiringCount > 0) ...[
+                        const SizedBox(height: 16),
+                        _PrazoAlert(
+                          expired: deliveryController.expiredCount,
+                          expiring: deliveryController.expiringCount,
+                          onTap: widget.onGoToDeliveries,
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       const Text(
                         'Resumo das entregas',
@@ -729,6 +701,69 @@ class _CollectionDetailRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PrazoAlert extends StatelessWidget {
+  const _PrazoAlert({
+    required this.expired,
+    required this.expiring,
+    required this.onTap,
+  });
+
+  final int expired;
+  final int expiring;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final urgent = expired > 0;
+    final color = urgent ? AppTheme.errorRed : const Color(0xFFC2410C);
+    final bg = urgent ? AppTheme.errorBg : const Color(0xFFFFEDD5);
+    final lines = [
+      if (expired > 0)
+        expired == 1 ? '1 entrega expirada' : '$expired entregas expiradas',
+      if (expiring > 0)
+        expiring == 1
+            ? '1 entrega expira hoje'
+            : '$expiring entregas expiram hoje',
+    ];
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: color.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                urgent ? Icons.event_busy_rounded : Icons.alarm_rounded,
+                color: color,
+                size: 28,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  lines.join('\n'),
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: color),
+            ],
+          ),
+        ),
       ),
     );
   }

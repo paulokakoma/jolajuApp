@@ -601,12 +601,21 @@ class _KpiRow extends StatelessWidget {
               d.status == DeliveryStatus.remarcada,
         )
         .length;
+    final now = DateTime.now();
+    final expired = data.todayDeliveries
+        .where((d) => d.deadlineAt(now) == DeliveryDeadline.expired)
+        .length;
+    final expiring = data.todayDeliveries
+        .where((d) => d.deadlineAt(now) == DeliveryDeadline.expiring)
+        .length;
     final tiles = [
       _Kpi(
         value: toDo.toDouble(),
-        label: data.lateDeliveries > 0
-            ? 'Entregas por fazer · ${data.lateDeliveries} em atraso'
-            : 'Entregas por fazer',
+        label: [
+          'Entregas por fazer',
+          if (expired > 0) '$expired expirada(s)',
+          if (expiring > 0) '$expiring a expirar',
+        ].join(' · '),
         icon: Icons.local_shipping_rounded,
         color: const Color(0xFF1E8E5A),
         onTap: () => onNavigate(GestaoSection.deliveries),

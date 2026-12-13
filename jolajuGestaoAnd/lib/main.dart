@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/theme/app_theme.dart';
 import 'ui/session_gate.dart';
+import 'ui/splash_screen.dart';
 
 const _defaultSplashDuration = Duration(milliseconds: 1900);
 
@@ -26,7 +27,7 @@ class JolajuApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Jolaju App',
+      title: 'Jolaju Gestão',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: _AppStartup(
@@ -105,9 +106,9 @@ class _AppStartupState extends State<_AppStartup> {
       builder: (context, snapshot) {
         if (!_splashFinished ||
             snapshot.connectionState != ConnectionState.done) {
-          return _AnimatedSplash(
-            duration: widget.splashDuration,
-            onFinished: () {
+          // Animação do kit de marca (images/julaju_marca/splash).
+          return SplashScreen(
+            onDone: () {
               if (mounted && !_splashFinished) {
                 setState(() => _splashFinished = true);
               }
@@ -125,186 +126,6 @@ class _AppStartupState extends State<_AppStartup> {
 
         return _WelcomeScreen(onContinue: _completeWelcome);
       },
-    );
-  }
-}
-
-class _AnimatedSplash extends StatefulWidget {
-  const _AnimatedSplash({required this.duration, required this.onFinished});
-
-  final Duration duration;
-  final VoidCallback onFinished;
-
-  @override
-  State<_AnimatedSplash> createState() => _AnimatedSplashState();
-}
-
-class _AnimatedSplashState extends State<_AnimatedSplash>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scale;
-  late final Animation<double> _fade;
-  late final Animation<double> _rotation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.duration)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          widget.onFinished();
-        }
-      });
-    _scale = Tween<double>(
-      begin: 0.62,
-      end: 1,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
-    _fade = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0, 0.65, curve: Curves.easeIn),
-    );
-    _rotation = Tween<double>(
-      begin: -0.12,
-      end: 0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      key: const Key('splash-screen'),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AppTheme.navyDeep, AppTheme.primary, Color(0xFF087BC1)],
-          ),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const Positioned(
-              top: 90,
-              right: -80,
-              child: _SplashGlow(size: 240, opacity: 0.13),
-            ),
-            const Positioned(
-              bottom: 90,
-              left: -100,
-              child: _SplashGlow(size: 300, opacity: 0.1),
-            ),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedBuilder(
-                      animation: _controller,
-                      builder: (context, child) => Opacity(
-                        opacity: _fade.value,
-                        child: Transform.rotate(
-                          angle: _rotation.value,
-                          child: Transform.scale(
-                            scale: _scale.value,
-                            child: child,
-                          ),
-                        ),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.96),
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppTheme.aqua.withValues(alpha: 0.38),
-                              blurRadius: 44,
-                              spreadRadius: 3,
-                            ),
-                          ],
-                        ),
-                        child: Image.asset(
-                          'assets/images/jolaju_logo.png',
-                          width: 280,
-                          fit: BoxFit.contain,
-                          semanticLabel: 'Logótipo Jolaju',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    const Text(
-                      'Jolaju App',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Gestão simples, em movimento.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.78),
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                    SizedBox(
-                      width: 112,
-                      child: AnimatedBuilder(
-                        animation: _controller,
-                        builder: (context, _) => LinearProgressIndicator(
-                          value: _controller.value,
-                          minHeight: 3,
-                          borderRadius: BorderRadius.circular(4),
-                          backgroundColor: Colors.white.withValues(alpha: 0.22),
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SplashGlow extends StatelessWidget {
-  const _SplashGlow({required this.size, required this.opacity});
-
-  final double size;
-  final double opacity;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [
-              Colors.white.withValues(alpha: opacity),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

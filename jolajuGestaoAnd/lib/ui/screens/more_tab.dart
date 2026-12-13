@@ -11,6 +11,7 @@ import '../../data/sync/outbox_sync.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
+import 'plans_page.dart';
 
 class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
@@ -57,6 +58,12 @@ class MoreTab extends StatelessWidget {
                 title: const Text('Encomendas'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => open('Encomendas', const _OrdersView()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.event_repeat),
+                title: const Text('Planos e promoções'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open('Planos e promoções', const PlansPage()),
               ),
               ListTile(
                 leading: const Icon(Icons.water_drop_outlined),

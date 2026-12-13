@@ -31,8 +31,7 @@ class DeliveryController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   int get totalCount => _deliveries.length;
-  int get pendingCount =>
-      _deliveries.where((d) => d.status == DeliveryStatus.pendente).length;
+  int get pendingCount => pendingDeliveries.length;
   int get deliveredCount =>
       _deliveries.where((d) => d.status == DeliveryStatus.entregue).length;
   int get notDeliveredCount =>
@@ -45,8 +44,41 @@ class DeliveryController extends ChangeNotifier {
         sum + (d.garrafaoVazioRecolhido ? d.qtdGarrafoesVaziosRecolhidos : 0),
   );
 
-  List<Delivery> get pendingDeliveries =>
-      _deliveries.where((d) => d.status == DeliveryStatus.pendente).toList();
+  /// Pendentes: expiradas primeiro, depois as que expiram hoje, depois as
+  /// restantes por data.
+  List<Delivery> get pendingDeliveries {
+    final now = DateTime.now();
+    int rank(Delivery d) => switch (d.prazoEm(now)) {
+      Prazo.expirada => 0,
+      Prazo.aExpirar => 1,
+      Prazo.emDia => 2,
+    };
+    // Só as entregas de hoje (e as expiradas por resolver); as futuras
+    // ficam escondidas até ao dia.
+    final endOfToday = DateTime(now.year, now.month, now.day + 1);
+    final list = _deliveries
+        .where(
+          (d) =>
+              d.status == DeliveryStatus.pendente &&
+              (d.dataAgendada == null ||
+                  d.dataAgendada!.toLocal().isBefore(endOfToday)),
+        )
+        .toList();
+    list.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final da = a.dataAgendada ?? DateTime(9999);
+      final db = b.dataAgendada ?? DateTime(9999);
+      return da.compareTo(db);
+    });
+    return list;
+  }
+
+  int get expiringCount =>
+      _deliveries.where((d) => d.prazo == Prazo.aExpirar).length;
+
+  int get expiredCount =>
+      _deliveries.where((d) => d.prazo == Prazo.expirada).length;
 
   List<Delivery> get historyDeliveries {
     final completed = _deliveries
@@ -100,25 +132,10 @@ class DeliveryController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
-    _startAutoSync(driverId);
   }
 
-  Timer? _autoSync;
-
-  /// Sincroniza sozinho de minuto a minuto: novas entregas, remarcações e
-  /// trocas feitas pela gestão chegam sem o entregador ter de puxar a lista.
-  void _startAutoSync(String driverId) {
-    _autoSync?.cancel();
-    _autoSync = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (!_isSyncing) sync(driverId: driverId);
-    });
-  }
-
-  @override
-  void dispose() {
-    _autoSync?.cancel();
-    super.dispose();
-  }
+  // Sem sincronização automática: com internet, cada ação vai logo para o
+  // servidor; sem internet, fica no telefone até o entregador tocar na nuvem.
 
   Future<void> markAsDelivered({
     required String deliveryId,
@@ -189,8 +206,6 @@ class DeliveryController extends ChangeNotifier {
   }
 
   void clear() {
-    _autoSync?.cancel();
-    _autoSync = null;
     _deliveries = [];
     _lastSyncAt = null;
     _errorMessage = null;

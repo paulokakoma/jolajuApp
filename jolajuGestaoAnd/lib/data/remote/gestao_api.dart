@@ -124,6 +124,84 @@ class GestaoApi {
     ];
   }
 
+  /// Garrafões individuais de um detentor (ex.: em nome de um cliente).
+  Future<List<Json>> bottlesOf(String holderType, {String? holderId, int size = 50}) async =>
+      _content(await _api.get('/bottles', query: {
+        'holderType': holderType,
+        if (holderId != null) 'holderId': holderId,
+        'size': '$size',
+        'sort': 'code,asc',
+      }));
+
+  /// Ajuste aprovado pela gestão (atribuir ou retirar um garrafão).
+  Future<void> adjustBottle({
+    required String bottleId,
+    required String toState,
+    required String toHolderType,
+    String? toHolderId,
+    required String reason,
+  }) async {
+    await _api.post('/bottles/move', body: {
+      'bottleIds': [bottleId],
+      'movementType': 'ADJUSTMENT',
+      'toState': toState,
+      'toHolderType': toHolderType,
+      if (toHolderId != null) 'toHolderId': toHolderId,
+      'reason': reason,
+    });
+  }
+
+  Future<void> changeClientStatus(String id, String status, {String? reason}) async {
+    await _api.patch('/clients/$id/status', body: {
+      'status': status,
+      if (reason != null) 'reason': reason,
+    });
+  }
+
+  // ------------------------------------------- Planos, promoções, subscrições
+
+  Future<List<Json>> plans() async => _list(await _api.get('/plans'));
+
+  Future<void> savePlan(String? id, Json body) async {
+    id == null ? await _api.post('/plans', body: body) : await _api.put('/plans/$id', body: body);
+  }
+
+  Future<List<Json>> promotions() async => _list(await _api.get('/promotions'));
+
+  Future<void> savePromotion(String? id, Json body) async {
+    id == null
+        ? await _api.post('/promotions', body: body)
+        : await _api.put('/promotions/$id', body: body);
+  }
+
+  Future<List<Json>> subscriptions(String clientId) async =>
+      _list(await _api.get('/subscriptions', query: {'clientId': clientId}));
+
+  Future<void> subscribe({
+    required String clientId,
+    required String planId,
+    String? promotionId,
+    required DateTime startsOn,
+  }) async {
+    await _api.post('/subscriptions', body: {
+      'clientId': clientId,
+      'planId': planId,
+      if (promotionId != null) 'promotionId': promotionId,
+      'startsOn': isoDay(startsOn),
+    });
+  }
+
+  Future<void> endSubscription(String id, String reason) async {
+    await _api.post('/subscriptions/$id/end', body: {'reason': reason});
+  }
+
+  Future<void> extraDelivery(String id, DateTime date, int bottles) async {
+    await _api.post('/subscriptions/$id/extra', body: {'date': isoDay(date), 'bottles': bottles});
+  }
+
+  static String isoDay(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   // ------------------------------------------------------------ Sincronização
 
   Future<List<Json>> push(String deviceId, List<Map<String, Object?>> events) async {
@@ -141,6 +219,12 @@ class GestaoApi {
 
   static Json _map(Object? data) =>
       data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+
+  static List<Json> _list(Object? data) => [
+        if (data is List)
+          for (final item in data)
+            if (item is Map) Map<String, dynamic>.from(item),
+      ];
 
   static List<Json> _content(Object? data) {
     final page = _map(data);

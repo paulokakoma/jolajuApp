@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_theme.dart';
 import '../data/models/delivery.dart';
 import '../state/delivery_controller.dart';
-import '../widgets/connection_status_banner.dart';
 import '../widgets/delivery_card.dart';
 import '../widgets/sync_action_button.dart';
 import 'delivery_detail_screen.dart';
@@ -51,33 +50,6 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       ),
       body: Column(
         children: [
-          const ConnectionStatusBanner(),
-          if (controller.unsyncedCount > 0)
-            Container(
-              width: double.infinity,
-              color: AppTheme.warningBg,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.cloud_upload_outlined,
-                    size: 18,
-                    color: AppTheme.warningAmber,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${controller.unsyncedCount} alteração(ões) pendente(s) de sincronização',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(

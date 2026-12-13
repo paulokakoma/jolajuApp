@@ -6,6 +6,18 @@ import '../state/auth_controller.dart';
 import '../state/connectivity_controller.dart';
 import '../state/delivery_controller.dart';
 
+/// Sincroniza sem mostrar mensagens (depois de registar uma entrega). O
+/// estado fica visível só na nuvem do canto superior direito.
+Future<void> syncSilently(BuildContext context) async {
+  final connectivity = context.read<ConnectivityController>();
+  final auth = context.read<AuthController>();
+  final deliveryController = context.read<DeliveryController>();
+  final driverId = auth.currentDriver?.id;
+  if (driverId == null || !await connectivity.refresh()) return;
+  if (!await auth.ensureServerSession()) return;
+  await deliveryController.sync(driverId: driverId);
+}
+
 Future<void> performSyncWithFeedback(BuildContext context) async {
   final connectivity = context.read<ConnectivityController>();
   final auth = context.read<AuthController>();
@@ -15,18 +27,9 @@ Future<void> performSyncWithFeedback(BuildContext context) async {
   final isOnline = await connectivity.refresh();
   if (!context.mounted) return;
 
-  if (!isOnline) {
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Sem ligação à internet. As alterações continuam guardadas localmente.',
-        ),
-        backgroundColor: AppTheme.warningAmber,
-      ),
-    );
-    return;
-  }
+  // Sem rede não se mostra nenhum aviso: a nuvem continua a indicar que há
+  // alterações por enviar.
+  if (!isOnline) return;
 
   final driverId = auth.currentDriver?.id;
   if (driverId == null) return;
@@ -83,11 +86,12 @@ class SyncActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<DeliveryController>();
-    final isOnline = context.watch<ConnectivityController>().isOnline;
     final unsynced = controller.unsyncedCount;
 
     return IconButton(
-      tooltip: isOnline ? 'Sincronizar sistema' : 'Sem ligação à internet',
+      tooltip: unsynced > 0
+          ? '$unsynced alteração(ões) por sincronizar'
+          : 'Sincronizado',
       onPressed: controller.isSyncing
           ? null
           : () => performSyncWithFeedback(context),
@@ -102,8 +106,10 @@ class SyncActionButton extends StatelessWidget {
               label: Text('$unsynced'),
               backgroundColor: AppTheme.warningAmber,
               child: Icon(
-                isOnline ? Icons.sync_rounded : Icons.cloud_off_rounded,
-                color: isOnline ? null : AppTheme.errorRed,
+                unsynced > 0
+                    ? Icons.cloud_upload_outlined
+                    : Icons.cloud_done_outlined,
+                color: unsynced > 0 ? AppTheme.warningAmber : null,
               ),
             ),
     );

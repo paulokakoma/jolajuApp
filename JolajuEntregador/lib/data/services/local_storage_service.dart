@@ -155,7 +155,8 @@ class LocalStorageService {
     return rows.map(_deliveryFromRow).toList();
   }
 
-  /// Apaga as entregas já sincronizadas com mais de [historyDays] dias.
+  /// Apaga as entregas já feitas e sincronizadas com mais de [historyDays]
+  /// dias. As pendentes (mesmo expiradas) ficam até serem resolvidas.
   /// As que ainda têm alterações por enviar ficam até sincronizarem.
   Future<void> _purgeOld(String driverId) async {
     final cutoff = DateTime.now()
@@ -164,9 +165,9 @@ class LocalStorageService {
     await _db.delete(
       'deliveries',
       where:
-          'driver_id = ? AND is_synced = 1 AND data_agendada IS NOT NULL '
-          'AND data_agendada < ?',
-      whereArgs: [driverId, cutoff],
+          'driver_id = ? AND is_synced = 1 AND status != ? '
+          'AND data_agendada IS NOT NULL AND data_agendada < ?',
+      whereArgs: [driverId, DeliveryStatus.pendente.name, cutoff],
     );
   }
 

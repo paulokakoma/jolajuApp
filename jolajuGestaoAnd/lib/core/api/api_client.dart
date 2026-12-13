@@ -74,6 +74,16 @@ class ApiClient {
     );
   }
 
+  Future<Object?> put(String path, {Object? body}) {
+    return _send(
+      () => _http.put(
+        _uri(path),
+        headers: _headers(),
+        body: body == null ? null : jsonEncode(body),
+      ),
+    );
+  }
+
   Future<Object?> delete(String path) {
     return _send(() => _http.delete(_uri(path), headers: _headers()));
   }

@@ -137,13 +137,19 @@ public class DeliveryService {
 		if (actor != null && actor.hasRole("COURIER")
 				&& !actor.hasAnyRole("ADMIN", "MANAGER", "FINANCE", "WAREHOUSE")) {
 			courierId = actor.id();
-			// O entregador só tem acesso aos últimos 15 dias.
-			Instant limit = Instant.now().minus(java.time.Duration.ofDays(COURIER_HISTORY_DAYS));
-			if (dateFrom == null || dateFrom.isBefore(limit)) {
-				dateFrom = limit;
-			}
 		}
 		Specification<Delivery> spec = (root, query, cb) -> cb.conjunction();
+		if (actor != null && actor.hasRole("COURIER")
+				&& !actor.hasAnyRole("ADMIN", "MANAGER", "FINANCE", "WAREHOUSE")) {
+			// O entregador vê sempre as entregas por fazer (de hoje ou
+			// expiradas, por antigas que sejam); o resto só dos últimos 15 dias.
+			Instant limit = Instant.now().minus(java.time.Duration.ofDays(COURIER_HISTORY_DAYS));
+			spec = spec.and((root, query, cb) -> cb.or(
+					root.get("status").in(DeliveryStatus.PENDENTE, DeliveryStatus.EM_ROTA, DeliveryStatus.REMARCADA),
+					cb.greaterThanOrEqualTo(root.get("updatedAt"), limit)));
+			dateFrom = null;
+			dateTo = null;
+		}
 		if (status != null) {
 			spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
 		}

@@ -12,6 +12,8 @@ import '../../data/repositories/details_repository.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
+import 'client_bottle.dart';
+import 'client_subscription.dart';
 import 'clients_screen.dart' show ClientStatusChip;
 import 'detail_parts.dart';
 
@@ -219,6 +221,22 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
                 for (final m in d.movements) _MovementLine(movement: m),
               ],
             ),
+          ),
+          const SizedBox(height: JolajuSpacing.x5),
+          ClientSubscriptionCard(
+            client: c,
+            onChanged: () {
+              widget.onDataChanged();
+              _load();
+            },
+          ),
+          const SizedBox(height: JolajuSpacing.x5),
+          ClientBottleCard(
+            client: c,
+            onChanged: () {
+              widget.onDataChanged();
+              _load();
+            },
           ),
           const SizedBox(height: JolajuSpacing.x5),
           SectionCard(

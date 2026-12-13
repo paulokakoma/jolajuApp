@@ -1,3 +1,5 @@
+enum DeliveryDeadline { onTime, expiring, expired }
+
 enum DeliveryStatus {
   agendada('AGENDADA', 'Agendada'),
   emRota('EM_ROTA', 'Em rota'),
@@ -70,6 +72,34 @@ class Delivery {
 
   bool get isOpen =>
       status == DeliveryStatus.agendada || status == DeliveryStatus.emRota;
+
+  /// Prazo: a entrega expira às 23:59 do dia agendado (hora de Luanda); nas
+  /// 24 h antes fica "A expirar".
+  DeliveryDeadline deadlineAt(DateTime now) {
+    final pending =
+        status == DeliveryStatus.agendada ||
+        status == DeliveryStatus.emRota ||
+        status == DeliveryStatus.remarcada;
+    if (!pending) return DeliveryDeadline.onTime;
+    // Datas "em hora de Luanda" representadas em UTC deslocado.
+    final day = scheduledAt.toUtc().add(const Duration(hours: 1));
+    final end = DateTime.utc(
+      day.year,
+      day.month,
+      day.day,
+      23,
+      59,
+      59,
+    ).subtract(const Duration(hours: 1));
+    final clock = now.toUtc();
+    if (clock.isAfter(end)) return DeliveryDeadline.expired;
+    if (!clock.isBefore(end.subtract(const Duration(hours: 24)))) {
+      return DeliveryDeadline.expiring;
+    }
+    return DeliveryDeadline.onTime;
+  }
+
+  DeliveryDeadline get deadline => deadlineAt(DateTime.now());
 
   factory Delivery.fromDbMap(Map<String, dynamic> map) {
     return Delivery(

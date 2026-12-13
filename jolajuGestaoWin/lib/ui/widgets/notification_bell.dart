@@ -161,6 +161,12 @@ class _NotificationBellState extends State<NotificationBell> {
 
   List<_Notice> _build(DashboardData data, int syncAttention) {
     final now = DateTime.now().toUtc();
+    final expired = data.todayDeliveries
+        .where((d) => d.deadlineAt(now) == DeliveryDeadline.expired)
+        .length;
+    final expiring = data.todayDeliveries
+        .where((d) => d.deadlineAt(now) == DeliveryDeadline.expiring)
+        .length;
     final today = Formats.isoDate(now);
     return [
       for (final p in data.openPayables)
@@ -198,14 +204,25 @@ class _NotificationBellState extends State<NotificationBell> {
             ].join(' · '),
             section: GestaoSection.deliveries,
           ),
-      if (data.lateDeliveries > 0)
+      // Prazo das entregas: expira às 23:59 do dia agendado.
+      if (expired > 0)
+        _Notice(
+          tone: SemanticTone.danger,
+          icon: Icons.event_busy_outlined,
+          title: expired == 1
+              ? '1 entrega expirada'
+              : '$expired entregas expiradas',
+          subtitle: 'Passaram das 23:59 do dia agendado sem serem feitas',
+          section: GestaoSection.deliveries,
+        ),
+      if (expiring > 0)
         _Notice(
           tone: SemanticTone.warning,
-          icon: Icons.schedule,
-          title: data.lateDeliveries == 1
-              ? '1 entrega em atraso'
-              : '${data.lateDeliveries} entregas em atraso',
-          subtitle: 'Agendadas para dias anteriores e ainda por fazer',
+          icon: Icons.alarm_rounded,
+          title: expiring == 1
+              ? '1 entrega expira hoje'
+              : '$expiring entregas expiram hoje',
+          subtitle: 'Por fazer até às 23:59',
           section: GestaoSection.deliveries,
         ),
       if (syncAttention > 0)

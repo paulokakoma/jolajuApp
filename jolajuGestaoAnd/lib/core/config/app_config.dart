@@ -12,7 +12,8 @@ class AppConfig {
   /// Dispositivo físico: substituir pelo IP/host da API.
   static const String apiBaseUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
-    defaultValue: 'http://10.0.2.2:8080/api/v1',
+    // Desenvolvimento no Render. Outro servidor: --dart-define=JOLAJU_API_URL=…
+    defaultValue: 'https://api-dev.jolaju.shop/api/v1',
   );
 
   static const Duration requestTimeout = Duration(seconds: 20);
@@ -22,7 +23,18 @@ class AppConfig {
   /// Desativar em produção através do construtor da app.
   static const bool enableDemoSeed = bool.fromEnvironment(
     'JOLAJU_DEMO_DATA',
-    defaultValue: true,
+    defaultValue: false,
+  );
+
+  /// Gestor inicial, igual ao `bootstrap-admin` da API: existe também neste
+  /// telefone, para entrar com ou sem ligação ao servidor.
+  static const String bootstrapUsername = String.fromEnvironment(
+    'JOLAJU_ADMIN_USERNAME',
+    defaultValue: 'admin',
+  );
+  static const String bootstrapPassword = String.fromEnvironment(
+    'JOLAJU_ADMIN_PASSWORD',
+    defaultValue: 'admin123',
   );
 
   static const int syncBatchSize = 50;

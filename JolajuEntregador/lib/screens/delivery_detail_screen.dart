@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +23,10 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
   late final TextEditingController _galaoReceberController;
   late final TextEditingController _observacoesController;
   bool _controllersInitialized = false;
+
+  /// Prefixo dos códigos de garrafão (GAR-<número>, 6 algarismos).
+  static const _bottlePrefix = 'GAR-';
+  String? _bottleError;
   final Set<String> _selectedEmptyBottleCodes = {};
 
   @override
@@ -39,7 +45,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
 
   void _initFieldsOnce(Delivery delivery) {
     if (_controllersInitialized) return;
-    _galaoReceberController.text = delivery.galaoReceber;
+    // O campo guarda só o número; o prefixo JL- é fixo.
+    final current = delivery.galaoReceber.trim().toUpperCase();
+    final digits = current.startsWith(_bottlePrefix)
+        ? current.substring(_bottlePrefix.length)
+        : current.replaceAll(RegExp(r'[^0-9]'), '');
+    _galaoReceberController.text = digits.replaceFirst(RegExp(r'^0+'), '');
     _observacoesController.text = delivery.observacoes ?? '';
     _selectedEmptyBottleCodes
       ..clear()
@@ -52,20 +63,17 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
   }
 
   Future<void> _confirmDelivery(Delivery delivery) async {
-    final galaoReceber = _galaoReceberController.text.trim().isEmpty
-        ? delivery.galaoReceber
-        : _galaoReceberController.text.trim();
+    // Não se entrega sem o número do garrafão.
+    final number = _galaoReceberController.text.trim();
+    if (number.isEmpty) {
+      setState(() => _bottleError = 'Indique o número do garrafão');
+      return;
+    }
+    final galaoReceber = '$_bottlePrefix${number.padLeft(6, '0')}';
     final obs = _observacoesController.text.trim();
     final emptyBottleCodes = delivery.codigosGalaoesRegistados
         .where(_selectedEmptyBottleCodes.contains)
         .toList();
-
-    final amountCtrl = TextEditingController(
-      text: delivery.valorTotal > 0
-          ? delivery.valorTotal.toStringAsFixed(0)
-          : '',
-    );
-    var method = 'DINHEIRO';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -119,38 +127,6 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Valor recebido (Kz)',
-                  helperText: 'Deixe vazio se o cliente não pagou agora.',
-                ),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: method,
-                decoration: const InputDecoration(
-                  labelText: 'Forma de pagamento',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'DINHEIRO', child: Text('Dinheiro')),
-                  DropdownMenuItem(
-                    value: 'MULTICAIXA',
-                    child: Text('Multicaixa'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'TRANSFERENCIA',
-                    child: Text('Transferência'),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) setDialogState(() => method = value);
-                },
-              ),
             ],
           ),
           actions: [
@@ -171,23 +147,18 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
       ),
     );
 
-    final amount = double.tryParse(
-      amountCtrl.text.trim().replaceAll(' ', '').replaceAll(',', '.'),
-    );
-    amountCtrl.dispose();
     if (confirmed != true || !mounted) return;
 
-    await context.read<DeliveryController>().markAsDelivered(
-      deliveryId: delivery.id,
-      galaoReceber: galaoReceber,
-      galaoesVaziosRecolhidos: emptyBottleCodes,
-      observacoes: obs.isEmpty ? null : obs,
-      valorRecebido: amount != null && amount > 0 ? amount : null,
-      metodoPagamento: method,
+    await _record(
+      () => context.read<DeliveryController>().markAsDelivered(
+        deliveryId: delivery.id,
+        galaoReceber: galaoReceber,
+        galaoesVaziosRecolhidos: emptyBottleCodes,
+        observacoes: obs.isEmpty ? null : obs,
+      ),
+      done: 'Entrega concluída.',
+      failed: 'Não foi possível concluir a entrega.',
     );
-
-    if (!mounted) return;
-    await performSyncWithFeedback(context);
   }
 
   Future<void> _confirmNotDelivered(Delivery delivery) async {
@@ -199,13 +170,41 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
 
     if (reason == null || !mounted) return;
 
-    await context.read<DeliveryController>().markAsNotDelivered(
-      deliveryId: delivery.id,
-      motivo: reason,
+    await _record(
+      () => context.read<DeliveryController>().markAsNotDelivered(
+        deliveryId: delivery.id,
+        motivo: reason,
+      ),
+      done: 'Entrega registada como não realizada.',
+      failed: 'Não foi possível registar a entrega.',
     );
+  }
 
+  /// Guarda a ação no telefone e mostra só o resultado dela. A
+  /// sincronização corre depois, em segundo plano, sem mensagens.
+  Future<void> _record(
+    Future<void> Function() action, {
+    required String done,
+    required String failed,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action();
+    } catch (_) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(failed), backgroundColor: AppTheme.errorRed),
+        );
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(done), backgroundColor: AppTheme.successGreen),
+      );
     if (!mounted) return;
-    await performSyncWithFeedback(context);
+    unawaited(syncSilently(context));
   }
 
   Future<void> _rescheduleDelivery(Delivery delivery) async {
@@ -230,13 +229,14 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
 
     if (selectedDate == null || !mounted) return;
 
-    await context.read<DeliveryController>().rescheduleDelivery(
-      deliveryId: delivery.id,
-      scheduledDate: selectedDate,
+    await _record(
+      () => context.read<DeliveryController>().rescheduleDelivery(
+        deliveryId: delivery.id,
+        scheduledDate: selectedDate,
+      ),
+      done: 'Entrega remarcada.',
+      failed: 'Não foi possível remarcar a entrega.',
     );
-
-    if (!mounted) return;
-    await performSyncWithFeedback(context);
   }
 
   String _formatDate(DateTime date) {
@@ -275,7 +275,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: Center(child: StatusBadge(status: delivery.status)),
+            child: Center(
+              child: StatusBadge(
+                status: delivery.status,
+                prazo: delivery.prazo,
+              ),
+            ),
           ),
         ],
       ),
@@ -443,9 +448,9 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                     const SizedBox(height: 8),
                     if (delivery.codigosGalaoesRegistados.isEmpty)
                       const Text(
-                        'Este cliente não tem galões registados.',
+                        'Ainda sem garrafão em seu nome.',
                         style: TextStyle(
-                          color: AppTheme.errorRed,
+                          color: AppTheme.textSecondary,
                           fontSize: 13,
                         ),
                       )
@@ -461,9 +466,18 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                     TextFormField(
                       controller: _galaoReceberController,
                       enabled: isPending,
-                      decoration: const InputDecoration(
-                        labelText: 'Número do garrafão que vai receber',
-                        prefixIcon: Icon(Icons.local_shipping_outlined),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) {
+                        if (_bottleError != null) {
+                          setState(() => _bottleError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Número do garrafão que vai receber *',
+                        prefixIcon: const Icon(Icons.local_shipping_outlined),
+                        prefixText: _bottlePrefix,
+                        errorText: _bottleError,
                       ),
                     ),
                     const SizedBox(height: 12),

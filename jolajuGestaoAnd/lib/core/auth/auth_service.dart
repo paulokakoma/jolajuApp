@@ -18,7 +18,7 @@ abstract interface class SessionStore {
 
 class SecureSessionStore implements SessionStore {
   SecureSessionStore({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   static const String sessionKey = 'jolaju_session_v1';
   static const String deviceIdKey = 'jolaju_device_id_v1';
@@ -40,7 +40,7 @@ class SecureSessionStore implements SessionStore {
 /// dependência circular com a própria sessão.
 class AuthService {
   AuthService({required this.baseUrl, http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? http.Client();
 
   final String baseUrl;
   final http.Client _http;
@@ -105,9 +105,9 @@ class AuthService {
         },
       ),
     );
-    final decoded = jsonDecode(response.bodyBytes.isEmpty
-        ? '{}'
-        : utf8.decode(response.bodyBytes));
+    final decoded = jsonDecode(
+      response.bodyBytes.isEmpty ? '{}' : utf8.decode(response.bodyBytes),
+    );
     if (decoded is! Map) {
       throw const ApiException(
         message: 'A resposta do servidor não tem um formato válido.',

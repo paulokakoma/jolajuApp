@@ -367,14 +367,73 @@ class ApiClient {
     );
   }
 
+  // ------------------------------------------------ Garrafões dos clientes
+
+  Future<List<Map<String, dynamic>>> bottlesOf({
+    required String holderType,
+    String? holderId,
+    int size = 50,
+  }) async {
+    final response = await _request(
+      () => _dio.get(
+        '${AppConfig.apiPrefix}/bottles',
+        queryParameters: {
+          'holderType': holderType,
+          'holderId': ?holderId,
+          'size': size,
+          'sort': 'code,asc',
+        },
+      ),
+    );
+    final data = _asMap(response.data);
+    return [
+      for (final item in (data['content'] as List? ?? const []))
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  /// Se o cliente já existe no servidor (foi sincronizado).
+  Future<bool> clientExists(String clientId) async {
+    try {
+      await _request(
+        () => _dio.get('${AppConfig.apiPrefix}/clients/$clientId'),
+      );
+      return true;
+    } on ApiException catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+  }
+
+  /// Ajuste de garrafões aprovado pela gestão (atribuir ou retirar).
+  Future<void> adjustBottles({
+    required List<String> bottleIds,
+    required String toState,
+    required String toHolderType,
+    String? toHolderId,
+    required String reason,
+  }) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/bottles/move',
+        data: {
+          'bottleIds': bottleIds,
+          'movementType': 'ADJUSTMENT',
+          'toState': toState,
+          'toHolderType': toHolderType,
+          'toHolderId': ?toHolderId,
+          'reason': reason,
+        },
+      ),
+    );
+  }
+
   // --------------------------------------------------------- Conta do gestor
 
   Future<void> updateMe({required String fullName}) async {
     await _request(
-      () => _dio.patch(
-        '${AppConfig.apiPrefix}/me',
-        data: {'fullName': fullName},
-      ),
+      () =>
+          _dio.patch('${AppConfig.apiPrefix}/me', data: {'fullName': fullName}),
     );
   }
 
@@ -385,10 +444,7 @@ class ApiClient {
     await _request(
       () => _dio.post(
         '${AppConfig.apiPrefix}/me/password',
-        data: {
-          'currentPassword': currentPassword,
-          'newPassword': newPassword,
-        },
+        data: {'currentPassword': currentPassword, 'newPassword': newPassword},
       ),
     );
   }
@@ -427,6 +483,98 @@ class ApiClient {
     );
     return _asMap(response.data);
   }
+
+  // ------------------------------------------- Planos, promoções, subscrições
+
+  List<Map<String, dynamic>> _asList(dynamic data) => [
+    if (data is List)
+      for (final item in data)
+        if (item is Map) Map<String, dynamic>.from(item),
+  ];
+
+  Future<List<Map<String, dynamic>>> listPlans() async {
+    final r = await _request(() => _dio.get('${AppConfig.apiPrefix}/plans'));
+    return _asList(r.data);
+  }
+
+  Future<void> savePlan({
+    String? id,
+    required Map<String, dynamic> body,
+  }) async {
+    await _request(
+      () => id == null
+          ? _dio.post('${AppConfig.apiPrefix}/plans', data: body)
+          : _dio.put('${AppConfig.apiPrefix}/plans/$id', data: body),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listPromotions() async {
+    final r = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/promotions'),
+    );
+    return _asList(r.data);
+  }
+
+  Future<void> savePromotion({
+    String? id,
+    required Map<String, dynamic> body,
+  }) async {
+    await _request(
+      () => id == null
+          ? _dio.post('${AppConfig.apiPrefix}/promotions', data: body)
+          : _dio.put('${AppConfig.apiPrefix}/promotions/$id', data: body),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> subscriptionsOf(String clientId) async {
+    final r = await _request(
+      () => _dio.get(
+        '${AppConfig.apiPrefix}/subscriptions',
+        queryParameters: {'clientId': clientId},
+      ),
+    );
+    return _asList(r.data);
+  }
+
+  Future<void> subscribe({
+    required String clientId,
+    required String planId,
+    String? promotionId,
+    required DateTime startsOn,
+  }) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/subscriptions',
+        data: {
+          'clientId': clientId,
+          'planId': planId,
+          'promotionId': ?promotionId,
+          'startsOn': _day(startsOn),
+        },
+      ),
+    );
+  }
+
+  Future<void> endSubscription(String id, String reason) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/subscriptions/$id/end',
+        data: {'reason': reason},
+      ),
+    );
+  }
+
+  Future<void> extraDelivery(String id, DateTime date, int bottles) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/subscriptions/$id/extra',
+        data: {'date': _day(date), 'bottles': bottles},
+      ),
+    );
+  }
+
+  static String _day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   // ---------------------------------------------------- Categorias financeiras
 

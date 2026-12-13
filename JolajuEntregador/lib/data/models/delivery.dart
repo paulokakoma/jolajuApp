@@ -29,6 +29,10 @@ enum TipoMorada {
   }
 }
 
+/// Prazo de uma entrega pendente: expira às 23:59 do dia agendado; nas 24 h
+/// antes fica "A expirar" (alerta em destaque).
+enum Prazo { emDia, aExpirar, expirada }
+
 enum DeliveryStatus {
   pendente,
   entregue,
@@ -146,6 +150,25 @@ class Delivery {
     }
     return 'Quadra $quadra • Prédio ${predio ?? '-'} • Apt ${apartamento ?? '-'}';
   }
+
+  /// Fim do prazo: 23:59:59 do dia agendado.
+  DateTime? get fimDoPrazo {
+    final d = dataAgendada?.toLocal();
+    if (d == null) return null;
+    return DateTime(d.year, d.month, d.day, 23, 59, 59);
+  }
+
+  Prazo prazoEm(DateTime now) {
+    final fim = fimDoPrazo;
+    if (status != DeliveryStatus.pendente || fim == null) return Prazo.emDia;
+    if (now.isAfter(fim)) return Prazo.expirada;
+    if (!now.isBefore(fim.subtract(const Duration(hours: 24)))) {
+      return Prazo.aExpirar;
+    }
+    return Prazo.emDia;
+  }
+
+  Prazo get prazo => prazoEm(DateTime.now());
 
   Delivery copyWith({
     String? id,

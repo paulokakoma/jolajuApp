@@ -18,7 +18,11 @@ class _DashboardData {
     required this.occurrences,
     required this.dailyIn,
     required this.dailyOut,
+    required this.recent,
   });
+
+  /// Entregas dos últimos 30 dias até amanhã (para os prazos).
+  final List<Json> recent;
 
   final List<Json> today;
   final Json month;
@@ -45,6 +49,10 @@ class DashboardTab extends StatelessWidget {
       api.financeSummary(monthStart, monthEnd),
       api.openOccurrences(),
       api.movements(size: 300),
+      api.deliveries(
+        from: dayStart.subtract(const Duration(days: 30)),
+        to: dayStart.add(const Duration(days: 2)),
+      ),
     ]);
     final days = DateTime(now.year, now.month + 1, 0).day;
     final dailyIn = List<double>.filled(days, 0);
@@ -65,6 +73,7 @@ class DashboardTab extends StatelessWidget {
       occurrences: results[2] as List<Json>,
       dailyIn: dailyIn,
       dailyOut: dailyOut,
+      recent: results[4] as List<Json>,
     );
   }
 
@@ -96,6 +105,13 @@ class DashboardTab extends StatelessWidget {
           return due != null && !due.isAfter(week);
         }).fold<double>(0, (s, o) => s + outstanding(o));
 
+        final expired = data.recent
+            .where((d) => Labels.deadline(d)?.$1 == 'Expirada')
+            .length;
+        final expiring = data.recent
+            .where((d) => Labels.deadline(d)?.$1 == 'A expirar')
+            .length;
+
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -104,6 +120,14 @@ class DashboardTab extends StatelessWidget {
               style: const TextStyle(color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 12),
+            if (expired > 0 || expiring > 0) ...[
+              _DeadlineAlert(
+                expired: expired,
+                expiring: expiring,
+                onTap: () => onNavigate(1),
+              ),
+              const SizedBox(height: 12),
+            ],
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -360,6 +384,65 @@ class _DeliveryLine extends StatelessWidget {
       leading: Text(Formatters.time(when), style: const TextStyle(fontWeight: FontWeight.w700)),
       title: Text(delivery.str('code')),
       trailing: StatusPill(label, tone: tone, icon: icon),
+    );
+  }
+}
+
+/// Alerta em destaque: entregas expiradas ou a expirar (até às 23:59).
+class _DeadlineAlert extends StatelessWidget {
+  const _DeadlineAlert({
+    required this.expired,
+    required this.expiring,
+    required this.onTap,
+  });
+
+  final int expired;
+  final int expiring;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final danger = expired > 0;
+    final fg = danger ? AppTheme.danger : const Color(0xFFC2410C);
+    final bg = danger ? const Color(0xFFFEE2E2) : const Color(0xFFFFEDD5);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(danger ? Icons.event_busy_outlined : Icons.alarm_rounded, color: fg),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (expired > 0)
+                      Text(
+                        expired == 1 ? '1 entrega expirada' : '$expired entregas expiradas',
+                        style: TextStyle(color: fg, fontWeight: FontWeight.w800),
+                      ),
+                    if (expiring > 0)
+                      Text(
+                        expiring == 1 ? '1 entrega expira hoje' : '$expiring entregas expiram hoje',
+                        style: TextStyle(color: fg, fontWeight: FontWeight.w700),
+                      ),
+                    Text(
+                      'Prazo até às 23:59 do dia agendado',
+                      style: TextStyle(color: fg.withValues(alpha: 0.8), fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: fg),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

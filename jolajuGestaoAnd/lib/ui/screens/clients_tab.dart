@@ -5,6 +5,7 @@ import '../../app/app_services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/remote/gestao_api.dart';
 import '../forms.dart';
+import 'client_page.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
 
@@ -72,7 +73,9 @@ class _ClientsTabState extends State<ClientsTab> {
                       title: Text(c.str('name')),
                       subtitle: Text('${c.str('phone')} · Quadra ${c.str('block')}'),
                       trailing: StatusPill(label, tone: tone),
-                      onTap: () => showFormSheet(context, NewOrderForm(client: c)),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => ClientPage(client: c)),
+                      ),
                     );
                   },
                 );

@@ -65,7 +65,7 @@ class DeliveryCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  StatusBadge(status: delivery.status),
+                  StatusBadge(status: delivery.status, prazo: delivery.prazo),
                 ],
               ),
               const SizedBox(height: 12),

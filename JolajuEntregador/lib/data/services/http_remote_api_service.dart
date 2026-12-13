@@ -189,8 +189,8 @@ class HttpRemoteApiService implements RemoteApiService {
     required String driverId,
     required int syncCycle,
   }) async {
-    // O entregador só tem acesso aos últimos 15 dias (o servidor também o
-    // impõe).
+    // O servidor devolve sempre as pendentes (mesmo expiradas) e o
+    // histórico dos últimos 15 dias.
     final from = DateTime.now().toUtc().subtract(const Duration(days: 15));
     final page = _map(
       (await _get(
@@ -372,7 +372,26 @@ class HttpRemoteApiService implements RemoteApiService {
       final id = await _bottleIdByCode(code);
       if (id != null) collected.add(id);
     }
-    final amount = local.valorRecebido;
+    // Garrafão cheio entregue (GAR-<número>): passa para o nome do cliente.
+    // Só vai no pedido se estiver com o entregador e cheio (regra da API);
+    // caso contrário fica nas notas, para a gestão corrigir, sem bloquear a
+    // conclusão da entrega.
+    final deliveredCode = local.galaoReceber.trim();
+    final delivered = deliveredCode.isEmpty
+        ? null
+        : await _bottleByCode(deliveredCode);
+    final deliveredId =
+        delivered != null &&
+            delivered['holderType'] == 'ENTREGADOR' &&
+            delivered['physicalState'] == 'CHEIO'
+        ? delivered['id']?.toString()
+        : null;
+    final notes = [
+      if (local.observacoes?.trim().isNotEmpty ?? false)
+        local.observacoes!.trim(),
+      if (deliveredCode.isNotEmpty && deliveredId == null)
+        'Garrafão entregue: $deliveredCode (não estava com o entregador)',
+    ].join(' · ');
     await _post('/deliveries/${local.id}/complete', {
       'items': [
         for (final item in (current['items'] as List? ?? const []))
@@ -382,14 +401,24 @@ class HttpRemoteApiService implements RemoteApiService {
               'quantityDelivered': item['quantityOrdered'],
             },
       ],
+      if (deliveredId != null) 'deliveredBottleIds': [deliveredId],
       if (collected.isNotEmpty) 'collectedEmptyBottleIds': collected,
-      if (local.observacoes?.trim().isNotEmpty ?? false)
-        'notes': local.observacoes!.trim(),
-      if (amount != null && amount > 0) ...{
-        'paymentAmount': amount,
-        'paymentMethod': local.metodoPagamento ?? 'DINHEIRO',
-      },
+      if (notes.isNotEmpty) 'notes': notes,
+      // As entregas já estão pagas por subscrição: o entregador não recebe
+      // dinheiro.
     });
+  }
+
+  Future<Map<String, dynamic>?> _bottleByCode(String code) async {
+    try {
+      final page = _map(
+        (await _get('/bottles', query: {'code': code, 'size': 1})).data,
+      );
+      final content = page['content'] as List? ?? const [];
+      return content.isEmpty ? null : _map(content.first);
+    } on DioException {
+      return null;
+    }
   }
 
   Future<String?> _bottleIdByCode(String code) async {

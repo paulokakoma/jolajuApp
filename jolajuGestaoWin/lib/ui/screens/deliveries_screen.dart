@@ -551,6 +551,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                                   DataCell(
                                     _DeliveryStatusChip(
                                       status: delivery.status,
+                                      deadline: delivery.deadline,
                                     ),
                                   ),
                                   DataCell(
@@ -585,12 +586,28 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 }
 
 class _DeliveryStatusChip extends StatelessWidget {
-  const _DeliveryStatusChip({required this.status});
+  const _DeliveryStatusChip({required this.status, required this.deadline});
 
   final DeliveryStatus status;
+  final DeliveryDeadline deadline;
 
   @override
   Widget build(BuildContext context) {
+    // Pendentes fora do prazo destacam-se do estado normal.
+    if (deadline == DeliveryDeadline.expired) {
+      return const StatusChip(
+        label: 'Expirada',
+        tone: SemanticTone.danger,
+        icon: Icons.event_busy_outlined,
+      );
+    }
+    if (deadline == DeliveryDeadline.expiring) {
+      return const StatusChip(
+        label: 'A expirar',
+        tone: SemanticTone.warning,
+        icon: Icons.alarm_rounded,
+      );
+    }
     final (tone, icon) = switch (status) {
       DeliveryStatus.agendada => (SemanticTone.warning, Icons.schedule),
       DeliveryStatus.emRota => (
