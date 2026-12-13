@@ -9,6 +9,7 @@ import 'core/theme/jolaju_theme.dart';
 import 'data/local/app_database.dart';
 import 'data/sync/sync_service.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/screens/operator_screen.dart';
 import 'ui/shell/app_shell.dart';
 
 Future<void> main() async {
@@ -61,6 +62,8 @@ class JolajuGestaoWinApp extends StatelessWidget {
                   )
                 : loginRequired && !auth.isAuthenticated
                 ? const LoginScreen()
+                : auth.user?.isOperator ?? false
+                ? const OperatorScreen()
                 : const AppShell(),
           );
         },

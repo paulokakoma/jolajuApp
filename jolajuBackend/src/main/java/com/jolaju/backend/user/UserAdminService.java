@@ -72,7 +72,10 @@ public class UserAdminService {
 			throw ApiException.conflict("USERNAME_TAKEN", "Já existe um utilizador com este nome de acesso.");
 		}
 		// Só existem contas de entregador; o perfil pedido é ignorado.
-		Set<Role> roles = new HashSet<>(Set.of(courierRole()));
+		// Contas de entregador (por omissão) ou de operador.
+		boolean operator = request.roles() != null && request.roles().stream()
+				.anyMatch(r -> RoleCode.OPERATOR.name().equalsIgnoreCase(r));
+		Set<Role> roles = new HashSet<>(Set.of(operator ? role(RoleCode.OPERATOR) : courierRole()));
 		User user = id == null
 				? User.create(username, blankToNull(request.email()),
 						passwordEncoder.encode(request.password()), request.fullName().trim(), roles)
@@ -121,17 +124,23 @@ public class UserAdminService {
 				actor == null ? null : actor.id(), deviceId);
 	}
 
+	private Role role(RoleCode code) {
+		return roleRepository.findByCode(code)
+				.orElseThrow(() -> new IllegalStateException("Perfil " + code + " não encontrado."));
+	}
+
 	private Role courierRole() {
 		return roleRepository.findByCode(RoleCode.COURIER)
 				.orElseThrow(() -> new IllegalStateException("Perfil COURIER não encontrado."));
 	}
 
-	/** Só as contas de entregador (sem perfil de administrador) se alteram aqui. */
+	/** Só as contas de entregador ou operador (sem administrador) se alteram aqui. */
 	private User findCourier(UUID id) {
 		User user = find(id);
-		if (!user.roleCodes().contains(RoleCode.COURIER.name())
-				|| user.roleCodes().contains(RoleCode.ADMIN.name())) {
-			throw ApiException.forbidden("COURIER_ONLY", "Só é possível alterar contas de entregadores.");
+		boolean managed = user.roleCodes().contains(RoleCode.COURIER.name())
+				|| user.roleCodes().contains(RoleCode.OPERATOR.name());
+		if (!managed || user.roleCodes().contains(RoleCode.ADMIN.name())) {
+			throw ApiException.forbidden("COURIER_ONLY", "Só é possível alterar contas de entregadores e operadores.");
 		}
 		return user;
 	}

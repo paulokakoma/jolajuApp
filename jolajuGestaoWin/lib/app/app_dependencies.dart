@@ -177,7 +177,9 @@ class AppDependencies {
       users: users,
       bottles: bottles,
     );
-    final sync = SyncController(service: syncService);
+    final sync = SyncController(service: syncService)
+      // O operador ainda não usa os dados da gestão.
+      ..isPaused = () => auth.user?.isOperator ?? false;
     if (startSyncTimer) {
       sync.start();
     } else {

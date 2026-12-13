@@ -29,7 +29,12 @@ class GestaoApi {
   /// Ligado à outbox no arranque (ver AppServices).
   late EventSender send;
 
-  Future<void> _event(String type, String aggregateType, String id, Map<String, Object?> payload) async {
+  Future<void> _event(
+    String type,
+    String aggregateType,
+    String id,
+    Map<String, Object?> payload,
+  ) async {
     final error = await send(
       eventType: type,
       aggregateType: aggregateType,
@@ -54,14 +59,15 @@ class GestaoApi {
 
   Future<List<Json>> clients({String? query, String? status}) async {
     final q = (query ?? '').trim().toLowerCase();
-    final list = (await local.all(client_)).where((c) {
-      if (status != null && c.str('status') != status) return false;
-      if (q.isEmpty) return true;
-      return c.str('name').toLowerCase().contains(q) ||
-          c.str('phone').contains(q) ||
-          c.str('code').toLowerCase().contains(q);
-    }).toList()
-      ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
+    final list =
+        (await local.all(client_)).where((c) {
+            if (status != null && c.str('status') != status) return false;
+            if (q.isEmpty) return true;
+            return c.str('name').toLowerCase().contains(q) ||
+                c.str('phone').contains(q) ||
+                c.str('code').toLowerCase().contains(q);
+          }).toList()
+          ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
     return list.take(100).toList();
   }
 
@@ -74,10 +80,11 @@ class GestaoApi {
   // --------------------------------------------------------------- Encomendas
 
   Future<List<Json>> orders({String? status}) async {
-    final list = (await local.all(order_))
-        .where((o) => status == null || o.str('status') == status)
-        .toList()
-      ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
+    final list =
+        (await local.all(order_))
+            .where((o) => status == null || o.str('status') == status)
+            .toList()
+          ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
     return list.take(100).toList();
   }
 
@@ -89,19 +96,20 @@ class GestaoApi {
     DateTime? to,
     String? status,
   }) async {
-    DateTime? when(Json d) => d.date('rescheduledFor') ?? d.date('scheduledFor');
-    final list = (await local.all(delivery_)).where((d) {
-      if (status != null && d.str('status') != status) return false;
-      final at = when(d);
-      if (from != null && (at == null || at.isBefore(from))) return false;
-      if (to != null && (at == null || !at.isBefore(to))) return false;
-      return true;
-    }).toList()
-      ..sort((a, b) {
-        final x = when(a), y = when(b);
-        if (x == null || y == null) return 0;
-        return x.compareTo(y);
-      });
+    DateTime? when(Json d) =>
+        d.date('rescheduledFor') ?? d.date('scheduledFor');
+    final list =
+        (await local.all(delivery_)).where((d) {
+          if (status != null && d.str('status') != status) return false;
+          final at = when(d);
+          if (from != null && (at == null || at.isBefore(from))) return false;
+          if (to != null && (at == null || !at.isBefore(to))) return false;
+          return true;
+        }).toList()..sort((a, b) {
+          final x = when(a), y = when(b);
+          if (x == null || y == null) return 0;
+          return x.compareTo(y);
+        });
     return list;
   }
 
@@ -110,22 +118,38 @@ class GestaoApi {
 
   Future<void> cancelDelivery(String id, String reason) async {
     await local.merge(delivery_, id, {'status': 'CANCELADA'});
-    await _event('DELIVERY_CANCELLED', 'DELIVERY', id, {'delivery_id': id, 'reason': reason});
+    await _event('DELIVERY_CANCELLED', 'DELIVERY', id, {
+      'delivery_id': id,
+      'reason': reason,
+    });
   }
 
   // ------------------------------------------------------------- Utilizadores
 
   /// Entregadores ativos (para atribuir entregas).
-  Future<List<Json>> couriers() async =>
-      (await allCouriers()).where((u) => u.str('status', 'ACTIVE') == 'ACTIVE').toList();
+  Future<List<Json>> couriers() async => (await allCouriers())
+      .where((u) => u.str('status', 'ACTIVE') == 'ACTIVE' && isCourier(u))
+      .toList();
 
-  /// Todas as contas de entregador, incluindo as desativadas.
+  static bool isCourier(Json u) =>
+      (u['roles'] as List? ?? const ['COURIER']).contains('COURIER');
+
+  /// Contas de entregador e operador, incluindo as desativadas.
   Future<List<Json>> allCouriers() async =>
-      (await _cached('couriers', remoteCouriers))
-        ..sort((a, b) => a.str('fullName').toLowerCase().compareTo(b.str('fullName').toLowerCase()));
+      (await _cached('couriers', remoteCouriers))..sort(
+        (a, b) => a
+            .str('fullName')
+            .toLowerCase()
+            .compareTo(b.str('fullName').toLowerCase()),
+      );
 
-  Future<List<Json>> remoteCouriers() async =>
-      _list(await _api.get('/users', query: {'role': 'COURIER'}));
+  Future<List<Json>> remoteCouriers() async => [
+    for (final u in _list(await _api.get('/users')))
+      if ((u['roles'] as List? ?? const []).any(
+        (r) => r == 'COURIER' || r == 'OPERATOR',
+      ))
+        u,
+  ];
 
   /// Cria ou altera a conta no telemóvel e envia pela fila.
   Future<void> saveCourier({
@@ -133,6 +157,7 @@ class GestaoApi {
     required String fullName,
     String? username,
     String? password,
+    String role = 'COURIER',
   }) async {
     final creating = id == null;
     id ??= _uuid.v4();
@@ -145,7 +170,7 @@ class GestaoApi {
       if (creating) ...{
         'username': username,
         'status': 'ACTIVE',
-        'roles': ['COURIER'],
+        'roles': [role],
       },
     });
     await _event(creating ? 'COURIER_CREATED' : 'COURIER_UPDATED', 'USER', id, {
@@ -153,6 +178,7 @@ class GestaoApi {
       'full_name': fullName,
       if (creating) 'username': username,
       if (creating) 'password': password,
+      if (creating) 'role': role,
     });
   }
 
@@ -165,8 +191,12 @@ class GestaoApi {
     });
   }
 
-  Future<void> resetCourierPassword(String id, String password) =>
-      _event('COURIER_PASSWORD_RESET', 'USER', id, {'user_id': id, 'password': password});
+  Future<void> resetCourierPassword(String id, String password) => _event(
+    'COURIER_PASSWORD_RESET',
+    'USER',
+    id,
+    {'user_id': id, 'password': password},
+  );
 
   Future<void> _saveCourierLocally(Json courier) async {
     final list = [
@@ -197,12 +227,15 @@ class GestaoApi {
         totalOut += amount;
       }
       final key = '${m.str('categoryId')}|$type';
-      final row = byCategory.putIfAbsent(key, () => {
-            'categoryId': m['categoryId'],
-            'name': names[m.str('categoryId')] ?? m.str('category', 'Outros'),
-            'type': type,
-            'total': 0.0,
-          });
+      final row = byCategory.putIfAbsent(
+        key,
+        () => {
+          'categoryId': m['categoryId'],
+          'name': names[m.str('categoryId')] ?? m.str('category', 'Outros'),
+          'type': type,
+          'total': 0.0,
+        },
+      );
       row['total'] = (row['total'] as double) + amount;
     }
     return {
@@ -225,7 +258,8 @@ class GestaoApi {
       _list(await _api.get('/finance/categories', query: {'active': 'true'}));
 
   /// Prestações em aberto de todas as contas, por vencimento.
-  Future<List<Json>> openOccurrences() => _cached('occurrences', remoteOccurrences);
+  Future<List<Json>> openOccurrences() =>
+      _cached('occurrences', remoteOccurrences);
 
   Future<List<Json>> remoteOccurrences() async =>
       _list(await _api.get('/finance/payable-occurrences'));
@@ -251,14 +285,21 @@ class GestaoApi {
   }
 
   /// Garrafões de um detentor (ex.: em nome de um cliente).
-  Future<List<Json>> bottlesOf(String holderType, {String? holderId, int size = 50}) async {
-    final list = (await local.all(bottle_))
-        .where((b) =>
-            b['active'] != false &&
-            b.str('holderType') == holderType &&
-            (holderId == null || b.str('holderId') == holderId))
-        .toList()
-      ..sort((a, b) => a.str('code').compareTo(b.str('code')));
+  Future<List<Json>> bottlesOf(
+    String holderType, {
+    String? holderId,
+    int size = 50,
+  }) async {
+    final list =
+        (await local.all(bottle_))
+            .where(
+              (b) =>
+                  b['active'] != false &&
+                  b.str('holderType') == holderType &&
+                  (holderId == null || b.str('holderId') == holderId),
+            )
+            .toList()
+          ..sort((a, b) => a.str('code').compareTo(b.str('code')));
     return list.take(size).toList();
   }
 
@@ -270,7 +311,8 @@ class GestaoApi {
     String? toHolderId,
     required String reason,
   }) async {
-    final bottle = await local.get(bottle_, bottleId) ?? const <String, dynamic>{};
+    final bottle =
+        await local.get(bottle_, bottleId) ?? const <String, dynamic>{};
     await local.merge(bottle_, bottleId, {
       'holderType': toHolderType,
       'holderId': toHolderId,
@@ -287,7 +329,11 @@ class GestaoApi {
     });
   }
 
-  Future<void> changeClientStatus(String id, String status, {String? reason}) async {
+  Future<void> changeClientStatus(
+    String id,
+    String status, {
+    String? reason,
+  }) async {
     await local.merge(client_, id, {'status': status});
     await _event('CLIENT_STATUS_CHANGED', 'CLIENT', id, {
       'client_id': id,
@@ -298,12 +344,19 @@ class GestaoApi {
 
   // ------------------------------------------- Planos, promoções, subscrições
 
-  Future<List<Json>> plans() async =>
-      (await local.all(plan_))..sort((a, b) => a.str('name').toLowerCase().compareTo(b.str('name').toLowerCase()));
+  Future<List<Json>> plans() async => (await local.all(plan_))
+    ..sort(
+      (a, b) =>
+          a.str('name').toLowerCase().compareTo(b.str('name').toLowerCase()),
+    );
 
   Future<void> savePlan(String? id, Json body) async {
     id ??= _uuid.v4();
-    await local.put(plan_, id, {...?await local.get(plan_, id), ...body, 'id': id});
+    await local.put(plan_, id, {
+      ...?await local.get(plan_, id),
+      ...body,
+      'id': id,
+    });
     await _event('PLAN_SAVED', 'PLAN', id, {
       'plan_id': id,
       'name': body['name'],
@@ -315,12 +368,19 @@ class GestaoApi {
     });
   }
 
-  Future<List<Json>> promotions() async =>
-      (await local.all(promotion_))..sort((a, b) => a.str('name').toLowerCase().compareTo(b.str('name').toLowerCase()));
+  Future<List<Json>> promotions() async => (await local.all(promotion_))
+    ..sort(
+      (a, b) =>
+          a.str('name').toLowerCase().compareTo(b.str('name').toLowerCase()),
+    );
 
   Future<void> savePromotion(String? id, Json body) async {
     id ??= _uuid.v4();
-    await local.put(promotion_, id, {...?await local.get(promotion_, id), ...body, 'id': id});
+    await local.put(promotion_, id, {
+      ...?await local.get(promotion_, id),
+      ...body,
+      'id': id,
+    });
     await _event('PROMOTION_SAVED', 'PROMOTION', id, {
       'promotion_id': id,
       'name': body['name'],
@@ -334,7 +394,9 @@ class GestaoApi {
 
   /// Subscrições do cliente guardadas no telemóvel.
   Future<List<Json>> subscriptions(String clientId) async =>
-      (await local.all(subscription_)).where((s) => s.str('clientId') == clientId).toList()
+      (await local.all(subscription_))
+          .where((s) => s.str('clientId') == clientId)
+          .toList()
         ..sort((a, b) => a.str('startsOn').compareTo(b.str('startsOn')));
 
   Future<void> subscribe({
@@ -345,7 +407,9 @@ class GestaoApi {
   }) async {
     final id = _uuid.v4();
     final plan = await local.get(plan_, planId) ?? const <String, dynamic>{};
-    final promo = promotionId == null ? null : await local.get(promotion_, promotionId);
+    final promo = promotionId == null
+        ? null
+        : await local.get(promotion_, promotionId);
     final discount = promo?.amount('discountPercent') ?? 0;
     final refills = (plan['refillsPerCycle'] as num?)?.toInt() ?? 0;
     final interval = (plan['intervalDays'] as num?)?.toInt() ?? 1;
@@ -362,7 +426,9 @@ class GestaoApi {
       'startsOn': isoDay(startsOn),
       'cycleNumber': 1,
       'cycleStartsOn': isoDay(startsOn),
-      'cycleEndsOn': isoDay(startsOn.add(Duration(days: (refills + free) * interval))),
+      'cycleEndsOn': isoDay(
+        startsOn.add(Duration(days: (refills + free) * interval)),
+      ),
       'refillsPerCycle': refills,
       'freeRefills': free,
       'intervalDays': interval,
@@ -389,7 +455,10 @@ class GestaoApi {
       'endReason': reason,
       'endedAt': DateTime.now().toUtc().toIso8601String(),
     });
-    await _event('SUBSCRIPTION_ENDED', 'SUBSCRIPTION', id, {'subscription_id': id, 'reason': reason});
+    await _event('SUBSCRIPTION_ENDED', 'SUBSCRIPTION', id, {
+      'subscription_id': id,
+      'reason': reason,
+    });
   }
 
   Future<void> extraDelivery(String id, DateTime date, int bottles) async {
@@ -405,11 +474,16 @@ class GestaoApi {
 
   // ------------------------------------------------------------ Sincronização
 
-  Future<List<Json>> push(String deviceId, List<Map<String, Object?>> events) async {
-    final data = _map(await _api.post('/sync/push', body: {
-      'device_id': deviceId,
-      'events': events,
-    }));
+  Future<List<Json>> push(
+    String deviceId,
+    List<Map<String, Object?>> events,
+  ) async {
+    final data = _map(
+      await _api.post(
+        '/sync/push',
+        body: {'device_id': deviceId, 'events': events},
+      ),
+    );
     return [
       for (final r in (data['results'] as List? ?? const []))
         if (r is Map) Map<String, dynamic>.from(r),
@@ -417,10 +491,12 @@ class GestaoApi {
   }
 
   /// Alterações do servidor desde o [cursor].
-  Future<Json> pull(String? cursor) async => _map(await _api.get('/sync/pull', query: {
-        if (cursor != null) 'cursor': cursor,
-        'limit': '500',
-      }));
+  Future<Json> pull(String? cursor) async => _map(
+    await _api.get(
+      '/sync/pull',
+      query: {if (cursor != null) 'cursor': cursor, 'limit': '500'},
+    ),
+  );
 
   /// Atualiza as listas de apoio guardadas (entregadores, categorias,
   /// contas a pagar, planos e promoções).
@@ -461,7 +537,10 @@ class GestaoApi {
   // -------------------------------------------------------------- Auxiliares
 
   /// Lista guardada; se ainda não houver, pede ao servidor e guarda.
-  Future<List<Json>> _cached(String key, Future<List<Json>> Function() remote) async {
+  Future<List<Json>> _cached(
+    String key,
+    Future<List<Json>> Function() remote,
+  ) async {
     final saved = await local.snapshot(key);
     if (saved != null) return _list(saved);
     try {
@@ -478,10 +557,10 @@ class GestaoApi {
       data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
 
   static List<Json> _list(Object? data) => [
-        if (data is List)
-          for (final item in data)
-            if (item is Map) Map<String, dynamic>.from(item),
-      ];
+    if (data is List)
+      for (final item in data)
+        if (item is Map) Map<String, dynamic>.from(item),
+  ];
 }
 
 typedef Json = Map<String, dynamic>;
@@ -495,6 +574,7 @@ extension JsonRead on Json {
     if (value is num) return value.toDouble();
     return double.tryParse(value?.toString() ?? '') ?? 0;
   }
+
   DateTime? date(String key) =>
       DateTime.tryParse(this[key]?.toString() ?? '')?.toLocal();
 }

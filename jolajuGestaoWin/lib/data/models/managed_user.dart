@@ -4,7 +4,8 @@ enum UserRole {
   manager('MANAGER', 'Gestor'),
   finance('FINANCE', 'Financeiro'),
   warehouse('WAREHOUSE', 'Armazém'),
-  courier('COURIER', 'Entregador');
+  courier('COURIER', 'Entregador'),
+  operator('OPERATOR', 'Operador');
 
   const UserRole(this.code, this.label);
   final String code;
@@ -37,6 +38,7 @@ class ManagedUser {
   final bool active;
 
   bool get isCourier => roles.contains(UserRole.courier.code);
+  bool get isOperator => roles.contains(UserRole.operator.code);
 
   String get rolesLabel =>
       roles.map((code) => UserRole.fromCode(code)?.label ?? code).join(', ');

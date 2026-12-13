@@ -6,7 +6,8 @@ public enum RoleCode {
 	MANAGER("Gestor"),
 	FINANCE("Financeiro"),
 	WAREHOUSE("Armazém"),
-	COURIER("Entregador");
+	COURIER("Entregador"),
+	OPERATOR("Operador");
 
 	private final String displayName;
 

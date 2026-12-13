@@ -35,7 +35,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
   List<ManagedUser> _couriers = const [];
   bool _loading = true;
 
-
   @override
   void initState() {
     super.initState();
@@ -51,11 +50,11 @@ class _CouriersScreenState extends State<CouriersScreen> {
     if (!mounted) return;
     if (deps.api.hasSession) {
       try {
-        final users = await deps.api.listUsers(role: UserRole.courier.code);
+        final users = await deps.api.listUsers();
         await deps.users.upsertManaged(users);
         if (!mounted) return;
         setState(() {
-          _couriers = users.where((u) => u.isCourier).toList();
+          _couriers = users.where((u) => u.isCourier || u.isOperator).toList();
           _loading = false;
         });
         return;
@@ -63,7 +62,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
         // Servidor indisponível: mostra o que está guardado localmente.
       }
     }
-    final local = await deps.users.couriers();
+    final local = await deps.users.staff();
     if (!mounted) return;
     setState(() {
       _couriers = local;
@@ -128,7 +127,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
       id: const Uuid().v4(),
       username: result.username.trim().toLowerCase(),
       fullName: result.fullName.trim(),
-      roles: {UserRole.courier.code},
+      roles: {result.role.code},
       active: true,
       email: result.email,
     );
@@ -137,11 +136,15 @@ class _CouriersScreenState extends State<CouriersScreen> {
         'username': courier.username,
         'full_name': courier.fullName,
         'password': result.password!,
+        'role': result.role.code,
         if (result.email != null && result.email!.trim().isNotEmpty)
           'email': result.email!.trim(),
       }),
-      'Conta de ${result.fullName} criada. Já pode entrar na app Entregador '
-      'com "${result.username}".',
+      result.role == UserRole.operator
+          ? 'Conta de operador de ${result.fullName} criada. Entra na Gestão '
+                'com "${result.username}".'
+          : 'Conta de ${result.fullName} criada. Já pode entrar na app '
+                'Entregador com "${result.username}".',
     );
   }
 
@@ -226,11 +229,11 @@ class _CouriersScreenState extends State<CouriersScreen> {
                 // inativo, sem avisos.
                 onPressed: _loading ? null : _create,
                 icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-                label: const Text('Novo entregador'),
+                label: const Text('Nova conta'),
               ),
               padding: EdgeInsets.zero,
               child: _loading
-                  ? const TableSkeleton(columns: 4)
+                  ? const TableSkeleton(columns: 5)
                   : _couriers.isEmpty
                   ? EmptyState(
                       icon: Icons.badge_outlined,
@@ -247,6 +250,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
                         columns: const [
                           DataColumn(label: Text('NOME')),
                           DataColumn(label: Text('NOME DE ACESSO')),
+                          DataColumn(label: Text('PERFIL')),
                           DataColumn(label: Text('ESTADO')),
                           DataColumn(label: Text('')),
                         ],
@@ -263,6 +267,11 @@ class _CouriersScreenState extends State<CouriersScreen> {
                                     style: JolajuTypography.code(
                                       Theme.of(context).textTheme.bodyMedium,
                                     ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    c.isOperator ? 'Operador' : 'Entregador',
                                   ),
                                 ),
                                 DataCell(
@@ -318,8 +327,10 @@ class _CourierForm {
     required this.fullName,
     this.password,
     this.email,
+    this.role = UserRole.courier,
   });
 
+  final UserRole role;
   final String username;
   final String fullName;
   final String? password;
@@ -346,6 +357,7 @@ class _CourierDialogState extends State<_CourierDialog> {
   );
   final _password = TextEditingController();
   final _email = TextEditingController();
+  UserRole _role = UserRole.courier;
 
   bool get _creating => widget.courier == null;
 
@@ -366,6 +378,7 @@ class _CourierDialogState extends State<_CourierDialog> {
         fullName: _name.text.trim(),
         password: _creating ? _password.text : null,
         email: _email.text.trim().isEmpty ? null : _email.text.trim(),
+        role: _role,
       ),
     );
   }
@@ -375,7 +388,7 @@ class _CourierDialogState extends State<_CourierDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text(
-        _creating ? 'Novo entregador' : 'Editar ${widget.courier!.fullName}',
+        _creating ? 'Nova conta' : 'Editar ${widget.courier!.fullName}',
       ),
       content: SizedBox(
         width: JolajuSizes.dialogSm,
@@ -385,6 +398,23 @@ class _CourierDialogState extends State<_CourierDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_creating) ...[
+                SegmentedButton<UserRole>(
+                  segments: const [
+                    ButtonSegment(
+                      value: UserRole.courier,
+                      label: Text('Entregador'),
+                    ),
+                    ButtonSegment(
+                      value: UserRole.operator,
+                      label: Text('Operador'),
+                    ),
+                  ],
+                  selected: {_role},
+                  onSelectionChanged: (s) => setState(() => _role = s.first),
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+              ],
               TextFormField(
                 controller: _name,
                 autofocus: true,
@@ -399,7 +429,7 @@ class _CourierDialogState extends State<_CourierDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Nome de acesso *',
                   hintText: 'ex.: joao.manuel',
-                  helperText: 'Usado para entrar na app Entregador.',
+                  helperText: 'Usado para entrar na app.',
                 ),
                 validator: (v) {
                   final value = (v ?? '').trim();
@@ -440,7 +470,7 @@ class _CourierDialogState extends State<_CourierDialog> {
         ),
         FilledButton(
           onPressed: _submit,
-          child: Text(_creating ? 'Criar entregador' : 'Guardar alterações'),
+          child: Text(_creating ? 'Criar conta' : 'Guardar alterações'),
         ),
       ],
     );

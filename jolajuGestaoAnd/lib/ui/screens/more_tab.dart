@@ -62,9 +62,9 @@ class MoreTab extends StatelessWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.delivery_dining_outlined),
-                title: const Text('Entregadores'),
+                title: const Text('Entregadores e operadores'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => open('Entregadores', const CouriersPage()),
+                onTap: () => open('Entregadores e operadores', const CouriersPage()),
               ),
               ListTile(
                 leading: const Icon(Icons.event_repeat),

@@ -19,6 +19,9 @@ class UserSummary {
 
   bool get isManager => hasRole('ADMIN') || hasRole('MANAGER');
 
+  /// Operador: usa só o ecrã próprio (não a gestão completa).
+  bool get isOperator => hasRole('OPERATOR') && !isManager;
+
   factory UserSummary.fromJson(Map<String, dynamic> json) {
     final rawRoles = json['roles'];
     final roles = <String>{};

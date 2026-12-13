@@ -280,8 +280,12 @@ class SyncController extends ChangeNotifier {
     }
   }
 
+  /// Verdadeiro quando a sessão não usa os dados da gestão (ex.: operador).
+  bool Function() isPaused = _never;
+  static bool _never() => false;
+
   Future<SyncOutcome?> syncNow() async {
-    if (syncing) return null;
+    if (syncing || isPaused()) return null;
     syncing = true;
     lastError = null;
     lastMessage = null;

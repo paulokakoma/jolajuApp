@@ -48,12 +48,16 @@ class UserProfile {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
+  /// Operador: usa só o ecrã próprio (não a gestão completa).
+  bool get isOperator => primaryRole == 'OPERATOR';
+
   String get primaryRole {
     if (roles.contains('ADMIN')) return 'ADMIN';
     if (roles.contains('MANAGER')) return 'MANAGER';
     if (roles.contains('FINANCE')) return 'FINANCE';
     if (roles.contains('WAREHOUSE')) return 'WAREHOUSE';
     if (roles.contains('COURIER')) return 'COURIER';
+    if (roles.contains('OPERATOR')) return 'OPERATOR';
     return roles.isEmpty ? 'MANAGER' : roles.first;
   }
 
@@ -63,6 +67,7 @@ class UserProfile {
     'FINANCE' => 'Financeiro',
     'WAREHOUSE' => 'Armazém',
     'COURIER' => 'Entregador',
+    'OPERATOR' => 'Operador',
     _ => primaryRole,
   };
 }

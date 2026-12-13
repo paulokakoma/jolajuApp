@@ -154,6 +154,26 @@ class UserRepository {
   }
 
   /// Entregadores ativos conhecidos neste computador, por nome.
+  /// Contas geridas pelo gestor (entregadores e operadores), ativas ou não.
+  Future<List<ManagedUser>> staff() async {
+    final rows = await database.db.query(
+      'users',
+      orderBy: 'full_name COLLATE NOCASE ASC',
+    );
+    return [
+      for (final row in rows)
+        if (_roles(row).contains('COURIER') || _roles(row).contains('OPERATOR'))
+          ManagedUser(
+            id: row['id'] as String,
+            username: row['username'] as String,
+            fullName: row['full_name'] as String,
+            email: row['email'] as String?,
+            roles: _roles(row),
+            active: (row['status'] as String? ?? 'ACTIVE') == 'ACTIVE',
+          ),
+    ];
+  }
+
   Future<List<ManagedUser>> couriers() async {
     final rows = await database.db.query(
       'users',

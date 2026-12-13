@@ -57,6 +57,7 @@ class AuthController extends ChangeNotifier {
     if (roles.contains('FINANCE')) return 'Financeiro';
     if (roles.contains('WAREHOUSE')) return 'Armazém';
     if (roles.contains('COURIER')) return 'Entregador';
+    if (roles.contains('OPERATOR')) return 'Operador';
     return 'Utilizador';
   }
 

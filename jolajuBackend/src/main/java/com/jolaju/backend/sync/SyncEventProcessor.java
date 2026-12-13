@@ -763,7 +763,8 @@ public class SyncEventProcessor {
 					"Use apenas letras, números, ponto, hífen ou sublinhado (3 a 60).");
 		}
 		userAdminService.create(id, new com.jolaju.backend.user.dto.CreateUserRequest(username.trim(),
-				fullName.trim(), text(p.get("email")), password, null), actor, deviceId);
+				fullName.trim(), text(p.get("email")), password,
+				StringUtils.hasText(text(p.get("role"))) ? java.util.Set.of(text(p.get("role"))) : null), actor, deviceId);
 	}
 
 	private void applyCourierUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {

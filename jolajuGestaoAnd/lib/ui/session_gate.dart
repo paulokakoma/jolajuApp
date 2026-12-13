@@ -7,6 +7,7 @@ import '../core/auth/session_controller.dart';
 import '../core/theme/app_theme.dart';
 import '../data/sync/outbox_sync.dart';
 import 'home_shell.dart';
+import 'screens/operator_screen.dart';
 import 'widgets/common.dart';
 
 /// Cria os serviços, disponibiliza-os e decide entre login e a app.
@@ -53,9 +54,11 @@ class _SessionGateState extends State<SessionGate> {
           child: Consumer<SessionController>(
             builder: (context, session, _) => AnimatedSwitcher(
               duration: Motion.of(context, Motion.base),
-              child: session.isLoggedIn && !session.isDemo
-                  ? const HomeShell(key: ValueKey('home'))
-                  : const LoginScreen(key: ValueKey('login')),
+              child: !session.isLoggedIn || session.isDemo
+                  ? const LoginScreen(key: ValueKey('login'))
+                  : session.user?.isOperator ?? false
+                  ? const OperatorScreen(key: ValueKey('operator'))
+                  : const HomeShell(key: ValueKey('home')),
             ),
           ),
         );

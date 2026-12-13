@@ -7,7 +7,8 @@ import '../../data/remote/gestao_api.dart';
 import '../forms.dart';
 import '../widgets/common.dart';
 
-/// Contas dos entregadores: criar, editar, desativar e mudar a palavra-passe.
+/// Contas de entregadores e operadores: criar, editar, desativar e mudar a
+/// palavra-passe.
 /// Fica no telemóvel e segue pela fila de sincronização.
 class CouriersPage extends StatefulWidget {
   const CouriersPage({super.key});
@@ -32,12 +33,12 @@ class _CouriersPageState extends State<CouriersPage> {
   }
 
   Future<void> _edit([Json? courier]) async {
-    final result = await showFormSheet<(String, String, String?)>(
+    final result = await showFormSheet<(String, String, String?, String)>(
       context,
       _CourierForm(courier: courier),
     );
     if (result == null || !mounted) return;
-    final (name, username, password) = result;
+    final (name, username, password, role) = result;
     final api = context.read<AppServices>().api;
     await _run(
       () => api.saveCourier(
@@ -45,9 +46,12 @@ class _CouriersPageState extends State<CouriersPage> {
         fullName: name,
         username: username,
         password: password,
+        role: role,
       ),
       courier == null
-          ? 'Conta de $name criada. Entra na app Entregador com "$username".'
+          ? role == 'OPERATOR'
+                ? 'Conta de operador de $name criada. Entra na Gestão com "$username".'
+                : 'Conta de $name criada. Entra na app Entregador com "$username".'
           : 'Conta de $name atualizada.',
     );
   }
@@ -122,7 +126,7 @@ class _CouriersPageState extends State<CouriersPage> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _edit(),
         icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Entregador'),
+        label: const Text('Conta'),
       ),
       body: AsyncView<List<Json>>(
         key: ValueKey(_revision),
@@ -131,7 +135,7 @@ class _CouriersPageState extends State<CouriersPage> {
           if (couriers.isEmpty) {
             return const MessageView(
               icon: Icons.delivery_dining_outlined,
-              title: 'Ainda não há entregadores',
+              title: 'Ainda não há contas',
             );
           }
           return ListView(
@@ -145,7 +149,10 @@ class _CouriersPageState extends State<CouriersPage> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(c.str('fullName', c.str('username'))),
-                        subtitle: Text(c.str('username')),
+                        subtitle: Text(
+                          '${c.str('username')} · '
+                          '${GestaoApi.isCourier(c) ? 'Entregador' : 'Operador'}',
+                        ),
                         trailing: StatusPill(
                           c.str('status', 'ACTIVE') == 'ACTIVE'
                               ? 'Ativo'
@@ -184,6 +191,7 @@ class _CourierFormState extends State<_CourierForm> {
     text: widget.courier?.str('username') ?? '',
   );
   final _password = TextEditingController();
+  String _role = 'COURIER';
   String? _error;
 
   bool get _creating => widget.courier == null;
@@ -217,7 +225,12 @@ class _CourierFormState extends State<_CourierForm> {
         return;
       }
     }
-    Navigator.pop(context, (name, username, _creating ? _password.text : null));
+    Navigator.pop(context, (
+      name,
+      username,
+      _creating ? _password.text : null,
+      _role,
+    ));
   }
 
   @override
@@ -226,10 +239,21 @@ class _CourierFormState extends State<_CourierForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          _creating ? 'Novo entregador' : 'Editar entregador',
+          _creating ? 'Nova conta' : 'Editar conta',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
+        if (_creating) ...[
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'COURIER', label: Text('Entregador')),
+              ButtonSegment(value: 'OPERATOR', label: Text('Operador')),
+            ],
+            selected: {_role},
+            onSelectionChanged: (s) => setState(() => _role = s.first),
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: _name,
           textCapitalization: TextCapitalization.words,
