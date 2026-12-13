@@ -6,6 +6,7 @@ import '../app/app_services.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/phone_normalizer.dart';
+import '../data/local/local_store.dart';
 import '../data/remote/gestao_api.dart';
 import 'labels.dart';
 import 'screens/client_page.dart';
@@ -22,14 +23,19 @@ Future<bool> submitEvent(
   required String aggregateId,
   required Map<String, Object?> payload,
   required String success,
+  Future<void> Function(LocalStore local)? saveLocal,
 }) async {
   final services = context.read<AppServices>();
+  // Aparece logo no telemóvel; a sincronização traz depois a versão do
+  // servidor (com código e totais definitivos).
+  if (saveLocal != null) await saveLocal(services.api.local);
   final error = await services.outbox.submit(
     eventType: eventType,
     aggregateType: aggregateType,
     aggregateId: aggregateId,
     payload: payload,
   );
+  services.outbox.revision++;
   if (!context.mounted) return error == null;
   final queued = services.outbox.pending > 0 && error == null;
   notify(
@@ -120,6 +126,10 @@ Future<void> assignCourier(BuildContext context, Json delivery) async {
       'delivery_id': delivery.str('id'),
       'courier_id': courier.str('id'),
     },
+    saveLocal: (local) => local.merge(GestaoApi.delivery_, delivery.str('id'), {
+      'courierId': courier.str('id'),
+      'courierName': courier.str('fullName'),
+    }),
     success: '${delivery.str('code')} atribuída a ${courier.str('fullName')}.',
   );
 }
@@ -139,19 +149,20 @@ Future<void> rescheduleDelivery(BuildContext context, Json delivery) async {
     'Ex.: cliente pediu amanhã',
   );
   if (reason == null || !context.mounted) return;
+  final when = DateTime(date.year, date.month, date.day, 9).toUtc();
   await submitEvent(
     context,
+    saveLocal: (local) => local.merge(GestaoApi.delivery_, delivery.str('id'), {
+      'status': 'REMARCADA',
+      'rescheduledFor': when.toIso8601String(),
+      'failureReason': reason,
+    }),
     eventType: 'DELIVERY_RESCHEDULED',
     aggregateType: 'DELIVERY',
     aggregateId: delivery.str('id'),
     payload: {
       'delivery_id': delivery.str('id'),
-      'rescheduled_for': DateTime(
-        date.year,
-        date.month,
-        date.day,
-        9,
-      ).toUtc().toIso8601String(),
+      'rescheduled_for': when.toIso8601String(),
       'reason': reason,
     },
     success: '${delivery.str('code')} remarcada para ${Formatters.date(date)}.',
@@ -278,8 +289,25 @@ class _NewClientFormState extends State<NewClientForm> {
       _error = null;
     });
     final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
     final ok = await submitEvent(
       context,
+      saveLocal: (local) => local.put(GestaoApi.client_, id, {
+        'id': id,
+        'code': '—',
+        'name': _name.text.trim(),
+        'phone': phone,
+        'phoneRaw': _phone.text.trim(),
+        'block': _block.text.trim(),
+        'residenceType': _residence,
+        'building': _building.text.trim(),
+        'apartment': isBuilding ? _apartment.text.trim() : null,
+        'locationReference': _reference.text.trim(),
+        'status': 'INTERESSADO',
+        'source': 'BALCAO',
+        'createdAt': now,
+        'updatedAt': now,
+      }),
       eventType: 'CLIENT_CREATED',
       aggregateType: 'CLIENT',
       aggregateId: id,
@@ -302,12 +330,11 @@ class _NewClientFormState extends State<NewClientForm> {
     );
     if (!mounted) return;
     if (ok) {
-      // Com o cliente já no servidor, propõe logo o primeiro garrafão.
-      final services = context.read<AppServices>();
+      // Propõe logo o primeiro garrafão (segue pela fila, depois do cliente).
       final navigator = Navigator.of(context);
       final root = navigator.context;
       navigator.pop(true);
-      if (services.outbox.pending == 0 && root.mounted) {
+      if (root.mounted) {
         await proposeFirstBottle(root, {
           'id': id,
           'name': _name.text.trim(),
@@ -472,8 +499,41 @@ class _NewOrderFormState extends State<NewOrderForm> {
       _error = null;
     });
     final orderId = _uuid.v4();
+    final deliveryId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    final client = _client!;
+    final courier = _courier;
     final ok = await submitEvent(
       context,
+      saveLocal: (local) async {
+        await local.put(GestaoApi.order_, orderId, {
+          'id': orderId,
+          'code': '—',
+          'clientId': client.str('id'),
+          'status': 'CONFIRMADA',
+          'totalAmount': _total,
+          'notes': _notes.text.trim(),
+          'items': [
+            {'description': 'Água purificada 20L', 'quantity': _quantity},
+          ],
+          'createdAt': now,
+          'updatedAt': now,
+        });
+        await local.put(GestaoApi.delivery_, deliveryId, {
+          'id': deliveryId,
+          'code': '—',
+          'orderId': orderId,
+          'clientId': client.str('id'),
+          'clientName': client.str('name'),
+          'clientPhone': client.str('phone'),
+          'courierId': courier?.str('id'),
+          'courierName': courier?.str('fullName') ?? '',
+          'status': 'PENDENTE',
+          'scheduledFor': _date.toUtc().toIso8601String(),
+          'createdAt': now,
+          'updatedAt': now,
+        });
+      },
       eventType: 'ORDER_CREATED',
       aggregateType: 'ORDER',
       aggregateId: orderId,
@@ -487,7 +547,7 @@ class _NewOrderFormState extends State<NewOrderForm> {
         'total_amount': _total,
         if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
         'delivery': {
-          'delivery_id': _uuid.v4(),
+          'delivery_id': deliveryId,
           'scheduled_at': _date.toUtc().toIso8601String(),
           if (_courier != null) 'courier_id': _courier!.str('id'),
         },
@@ -725,8 +785,19 @@ class _NewMovementFormState extends State<NewMovementForm> {
       _error = null;
     });
     final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
     final ok = await submitEvent(
       context,
+      saveLocal: (local) => local.put(GestaoApi.movement_, id, {
+        'id': id,
+        'movementType': _type,
+        'amount': amount,
+        'occurredAt': now,
+        'category': _category.text.trim().isEmpty ? 'Geral' : _category.text.trim(),
+        'description': _description.text.trim(),
+        'paymentMethod': _method,
+        'createdAt': now,
+      }),
       eventType: 'FINANCE_MOVEMENT_RECORDED',
       aggregateType: 'FINANCE_MOVEMENT',
       aggregateId: id,
@@ -896,18 +967,69 @@ Future<void> payOccurrence(BuildContext context, Json item) async {
     notify(context, 'Indique um valor positivo.', error: true);
     return;
   }
+  await _payOffline(context, item, occurrence, amount, method);
+}
+
+/// Pagamento: fica no telemóvel e segue como `PAYABLE_PAID`.
+Future<void> _payOffline(
+  BuildContext context,
+  Json item,
+  Json occurrence,
+  double amount,
+  String method,
+) async {
   final services = context.read<AppServices>();
-  try {
-    await services.api.payOccurrence(
-      occurrence.str('id'),
-      amount: amount,
-      method: method,
-    );
-    services.outbox.revision++;
-    await services.outbox.refreshCounts();
-    if (context.mounted)
-      notify(context, 'Pagamento de ${Formatters.money(amount)} registado.');
-  } catch (error) {
-    if (context.mounted) notify(context, errorText(error), error: true);
-  }
+  final movementId = _uuid.v4();
+  final now = DateTime.now().toUtc().toIso8601String();
+  final payableId = occurrence.str('payableId', item.str('payableId'));
+  await submitEvent(
+    context,
+    saveLocal: (local) async {
+      await local.put(GestaoApi.movement_, movementId, {
+        'id': movementId,
+        'movementType': 'SAIDA',
+        'amount': amount,
+        'occurredAt': now,
+        'description': 'Pagamento conta a pagar: ${item.str('payableName')}',
+        'paymentMethod': method,
+        'createdAt': now,
+      });
+      // A prestação deixa de aparecer como em aberto se ficou paga.
+      final saved = await local.snapshot('occurrences');
+      if (saved is List) {
+        final updated = [
+          for (final o in saved)
+            if (o is Map)
+              _paidLocally(Map<String, dynamic>.from(o), occurrence.str('id'), amount),
+        ].whereType<Json>().toList();
+        await local.saveSnapshot('occurrences', updated);
+      }
+    },
+    eventType: 'PAYABLE_PAID',
+    aggregateType: 'PAYABLE',
+    aggregateId: payableId,
+    payload: {
+      'payable_id': payableId,
+      'paid_amount': amount,
+      'payment_method': method,
+      'movement_id': movementId,
+      'occurred_at': now,
+    },
+    success: 'Pagamento de ${Formatters.money(amount)} registado.',
+  );
+  await services.outbox.refreshCounts();
+}
+
+Json? _paidLocally(Json item, String occurrenceId, double amount) {
+  final occ = Map<String, dynamic>.from(item['occurrence'] as Map? ?? const {});
+  if (occ.str('id') != occurrenceId) return item;
+  final paid = occ.amount('paidAmount') + amount;
+  final due = occ.amount('confirmedAmount') > 0
+      ? occ.amount('confirmedAmount')
+      : occ.amount('expectedAmount');
+  if (paid >= due) return null;
+  return {
+    ...item,
+    'occurrence': {...occ, 'paidAmount': paid},
+  };
 }

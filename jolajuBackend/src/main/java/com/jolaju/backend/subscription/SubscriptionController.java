@@ -75,8 +75,8 @@ public class SubscriptionController {
 
 	@GetMapping("/subscriptions")
 	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE')")
-	@Operation(summary = "Subscrições de um cliente")
-	public List<SubscriptionResponse> list(@RequestParam UUID clientId) { return service.listByClient(clientId); }
+	@Operation(summary = "Subscrições de um cliente (ou de todos)")
+	public List<SubscriptionResponse> list(@RequestParam(required = false) UUID clientId) { return service.listByClient(clientId); }
 
 	@PostMapping("/subscriptions")
 	@Operation(summary = "Subscrever um plano (gera as entregas do ciclo)")

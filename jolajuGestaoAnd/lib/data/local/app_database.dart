@@ -1,15 +1,15 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-/// Base SQLite local. No Android Gestão funciona como cache de leitura e
-/// fila de operações (outbox); nunca é fonte de verdade.
+/// Base SQLite local (offline-first): cópia dos dados do servidor
+/// (`entities`, `snapshots`) e fila de operações por enviar (`outbox`).
 class AppDatabase {
   AppDatabase({DatabaseFactory? factory, String? path})
       : _factory = factory,
         _path = path;
 
   static const String databaseName = 'jolaju_gestao.db';
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   final DatabaseFactory? _factory;
   final String? _path;
@@ -35,6 +35,10 @@ class AppDatabase {
         },
         onCreate: (db, version) async {
           await createSchema(db);
+          await createLocalStore(db);
+        },
+        onUpgrade: (db, from, to) async {
+          if (from < 2) await createLocalStore(db);
         },
       ),
     );
@@ -45,6 +49,27 @@ class AppDatabase {
   Future<void> close() async {
     await _database?.close();
     _database = null;
+  }
+
+  /// Cópia local dos dados do servidor: cada entidade guarda o JSON tal
+  /// como a API o devolve; `snapshots` guarda listas de apoio.
+  static Future<void> createLocalStore(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS entities (
+        type TEXT NOT NULL,
+        id TEXT NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (type, id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS snapshots (
+        key TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
   }
 
   static Future<void> createSchema(DatabaseExecutor db) async {

@@ -53,6 +53,8 @@ class _ClientPageState extends State<ClientPage> {
     final services = context.read<AppServices>();
     try {
       await action();
+      // Traz já o que o servidor gerou (ex.: as entregas do ciclo).
+      await services.outbox.sync();
       services.outbox.revision++;
       if (mounted) notify(context, done);
     } catch (error) {
@@ -356,6 +358,11 @@ Future<bool> proposeFirstBottle(BuildContext context, Json client) async {
     );
     if (client.str('status') != 'ATIVO') {
       await api.changeClientStatus(id, 'ATIVO');
+    }
+    if (context.mounted) {
+      final outbox = context.read<AppServices>().outbox;
+      await outbox.sync();
+      outbox.revision++;
     }
     if (context.mounted) {
       notify(context, '${next.str('code')} atribuído a ${client.str('name')}.');

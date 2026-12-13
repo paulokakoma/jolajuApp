@@ -12,10 +12,13 @@ import '../models/outbox_entry.dart';
 import '../outbox/outbox_repository.dart';
 import '../remote/gestao_api.dart';
 
-/// Escritas da gestão com garantia offline: cada ação é gravada na outbox e
-/// enviada de imediato para `/sync/push`; sem rede, fica em fila e é enviada
-/// na próxima sincronização (automática de minuto a minuto). O servidor
-/// aplica cada evento uma só vez (idempotência por `event_id`).
+/// Sincronização offline-first da gestão:
+/// - cada ação é gravada na outbox (e no telemóvel) e enviada para
+///   `/sync/push`; sem rede, fica em fila para a próxima sincronização;
+/// - depois recebe de `/sync/pull` as alterações do servidor e guarda-as
+///   na base local, de onde os ecrãs leem.
+/// Corre ao arrancar e de minuto a minuto. O servidor aplica cada evento uma
+/// só vez (idempotência por `event_id`).
 class OutboxSync extends ChangeNotifier {
   OutboxSync({
     required this.database,
@@ -40,7 +43,41 @@ class OutboxSync extends ChangeNotifier {
 
   void start() {
     refreshCounts();
+    unawaited(sync());
     _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => sync());
+  }
+
+  static const _cursorKey = 'sync.cursor';
+
+  /// Recebe as alterações do servidor e guarda-as no telemóvel. Devolve
+  /// quantas foram aplicadas.
+  Future<int> _pull() async {
+    var applied = 0;
+    var cursor = await api.local.meta(_cursorKey);
+    for (var page = 0; page < 50; page++) {
+      final response = await api.pull(cursor);
+      final changes = [
+        for (final c in (response['changes'] as List? ?? const []))
+          if (c is Map) Map<String, dynamic>.from(c),
+      ];
+      await api.local.transaction((txn) async {
+        for (final c in changes) {
+          final type = c['entity_type']?.toString() ?? '';
+          final id = c['entity_id']?.toString() ?? '';
+          final data = c['data'];
+          if (!GestaoApi.syncedTypes.contains(type) || id.isEmpty || data is! Map) {
+            continue;
+          }
+          await api.local.put(type, id, Map<String, dynamic>.from(data), txn: txn);
+          applied++;
+        }
+      });
+      final next = response['cursor']?.toString();
+      if (next != null && next.isNotEmpty) await api.local.setMeta(_cursorKey, next);
+      if (response['has_more'] != true || next == null || next == cursor) break;
+      cursor = next;
+    }
+    return applied;
   }
 
   @override
@@ -140,7 +177,15 @@ class OutboxSync extends ChangeNotifier {
               : error.message;
         }
       }
-      lastSyncAt = DateTime.now();
+      // Recebe o que mudou no servidor (inclui o que outros fizeram).
+      try {
+        final pulled = await _pull();
+        await api.refreshSnapshots();
+        if (pulled > 0) revision++;
+        lastSyncAt = DateTime.now();
+      } on ApiException catch (error) {
+        lastError ??= error.isNetworkError ? null : error.message;
+      }
       await refreshCounts();
     } on DatabaseException catch (error) {
       lastError = 'Erro na base local: $error';

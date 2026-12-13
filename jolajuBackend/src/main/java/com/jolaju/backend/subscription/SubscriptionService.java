@@ -96,6 +96,17 @@ public class SubscriptionService {
 		Instant now = Instant.now();
 		Plan plan = id == null ? new Plan(UUID.randomUUID(), now)
 				: plans.findById(id).orElseThrow(() -> ApiException.notFound("PLAN_NOT_FOUND", "Plano não encontrado."));
+		return applyPlan(plan, r, now);
+	}
+
+	/** Criado ou alterado offline: o id vem do telemóvel. */
+	@Transactional
+	public PlanResponse upsertPlan(UUID id, PlanRequest r) {
+		Instant now = Instant.now();
+		return applyPlan(plans.findById(id).orElseGet(() -> new Plan(id, now)), r, now);
+	}
+
+	private PlanResponse applyPlan(Plan plan, PlanRequest r, Instant now) {
 		plan.update(r.name().trim(), r.refillsPerCycle(), r.intervalDays(),
 				r.bottlesPerRefill() == null ? 1 : r.bottlesPerRefill(), r.price(),
 				r.active() == null || r.active(), now);
@@ -120,6 +131,20 @@ public class SubscriptionService {
 		Promotion promotion = id == null ? new Promotion(UUID.randomUUID(), now)
 				: promotions.findById(id)
 						.orElseThrow(() -> ApiException.notFound("PROMOTION_NOT_FOUND", "Promoção não encontrada."));
+		return applyPromotion(promotion, r, now);
+	}
+
+	/** Criada ou alterada offline: o id vem do telemóvel. */
+	@Transactional
+	public PromotionResponse upsertPromotion(UUID id, PromotionRequest r) {
+		if (r.startsOn() != null && r.endsOn() != null && r.endsOn().isBefore(r.startsOn())) {
+			throw ApiException.badRequest("INVALID_DATES", "A data de fim é anterior à de início.");
+		}
+		Instant now = Instant.now();
+		return applyPromotion(promotions.findById(id).orElseGet(() -> new Promotion(id, now)), r, now);
+	}
+
+	private PromotionResponse applyPromotion(Promotion promotion, PromotionRequest r, Instant now) {
 		promotion.update(r.name().trim(), r.discountPercent() == null ? BigDecimal.ZERO : r.discountPercent(),
 				r.freeRefills() == null ? 0 : r.freeRefills(), r.startsOn(), r.endsOn(),
 				r.active() == null || r.active(), now);
@@ -128,13 +153,24 @@ public class SubscriptionService {
 
 	// ------------------------------------------------------------ Subscrições
 
+	/** Subscrições de um cliente, ou de todos sem [clientId]. */
 	@Transactional(readOnly = true)
 	public List<SubscriptionResponse> listByClient(UUID clientId) {
-		return subscriptions.findByClientIdOrderByCreatedAtDesc(clientId).stream().map(this::toResponse).toList();
+		List<Subscription> list = clientId == null ? subscriptions.findAll()
+				: subscriptions.findByClientIdOrderByCreatedAtDesc(clientId);
+		return list.stream().map(this::toResponse).toList();
 	}
 
 	@Transactional
 	public SubscriptionResponse subscribe(SubscribeRequest r, AuthenticatedUser actor, String deviceId) {
+		return subscribe(UUID.randomUUID(), r, actor, deviceId);
+	}
+
+	/** Com o id gerado no telemóvel (subscrição feita offline). */
+	@Transactional
+	public SubscriptionResponse subscribe(UUID id, SubscribeRequest r, AuthenticatedUser actor, String deviceId) {
+		Subscription existing = subscriptions.findById(id).orElse(null);
+		if (existing != null) return toResponse(existing);
 		clients.findById(r.clientId())
 				.orElseThrow(() -> ApiException.notFound("CLIENT_NOT_FOUND", "Cliente não encontrado."));
 		if (subscriptions.findFirstByClientIdAndStatus(r.clientId(), SubscriptionStatus.ATIVA).isPresent()) {
@@ -156,7 +192,7 @@ public class SubscriptionService {
 		BigDecimal price = plan.getPrice()
 				.multiply(BigDecimal.valueOf(100).subtract(discount))
 				.divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-		Subscription sub = new Subscription(UUID.randomUUID(), r.clientId(), plan, promotion, start, price,
+		Subscription sub = new Subscription(id, r.clientId(), plan, promotion, start, price,
 				Instant.now());
 		subscriptions.save(sub);
 		generateCycle(sub, start, actor, deviceId);

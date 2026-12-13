@@ -41,6 +41,12 @@ import com.jolaju.backend.delivery.dto.DeliveryItemResponse;
 import com.jolaju.backend.delivery.dto.DeliveryOccurrenceResponse;
 import com.jolaju.backend.delivery.dto.DeliveryResponse;
 import com.jolaju.backend.event.EventRecorder;
+import com.jolaju.backend.subscription.SubscriptionDtos.EndRequest;
+import com.jolaju.backend.subscription.SubscriptionDtos.ExtraRequest;
+import com.jolaju.backend.subscription.SubscriptionDtos.PlanRequest;
+import com.jolaju.backend.subscription.SubscriptionDtos.PromotionRequest;
+import com.jolaju.backend.subscription.SubscriptionDtos.SubscribeRequest;
+import com.jolaju.backend.subscription.SubscriptionService;
 import com.jolaju.backend.finance.FinanceCategory;
 import com.jolaju.backend.finance.FinanceCategoryRepository;
 import com.jolaju.backend.finance.FinanceMovement;
@@ -106,6 +112,8 @@ public class SyncEventProcessor {
 	private final BottleService bottleService;
 	private final UserRepository userRepository;
 	private final com.jolaju.backend.delivery.DeliveryContext deliveryContext;
+	private final com.jolaju.backend.delivery.DeliveryService deliveryService;
+	private final SubscriptionService subscriptionService;
 
 	public SyncEventProcessor(SyncEventResultRepository resultRepository, SyncChangeRepository changeRepository,
 			SyncChangeRecorder changeRecorder, EventRecorder eventRecorder, CodeSequenceService codeSequenceService,
@@ -116,8 +124,11 @@ public class SyncEventProcessor {
 			FinanceMovementRepository financeMovementRepository, PayableRepository payableRepository,
 			PayableOccurrenceRepository payableOccurrenceRepository, BottleRepository bottleRepository,
 			BottleService bottleService, UserRepository userRepository,
-			com.jolaju.backend.delivery.DeliveryContext deliveryContext) {
+			com.jolaju.backend.delivery.DeliveryContext deliveryContext,
+			com.jolaju.backend.delivery.DeliveryService deliveryService, SubscriptionService subscriptionService) {
 		this.deliveryContext = deliveryContext;
+		this.deliveryService = deliveryService;
+		this.subscriptionService = subscriptionService;
 		this.resultRepository = resultRepository;
 		this.changeRepository = changeRepository;
 		this.changeRecorder = changeRecorder;
@@ -192,6 +203,12 @@ public class SyncEventProcessor {
 			case "PAYABLE_CREATED" -> applyPayableCreated(deviceId, actor, actorId, event, aggregateId, now);
 			case "PAYABLE_PAID" -> applyPayablePaid(deviceId, actor, actorId, event, now);
 			case "BOTTLE_MOVEMENT_RECORDED" -> applyBottleMovement(deviceId, actor, event, now);
+			case "DELIVERY_CANCELLED" -> applyDeliveryCancelled(deviceId, actor, event);
+			case "PLAN_SAVED" -> applyPlanSaved(actor, event);
+			case "PROMOTION_SAVED" -> applyPromotionSaved(actor, event);
+			case "SUBSCRIPTION_CREATED" -> applySubscriptionCreated(deviceId, actor, event);
+			case "SUBSCRIPTION_ENDED" -> applySubscriptionEnded(deviceId, actor, event);
+			case "SUBSCRIPTION_EXTRA" -> applySubscriptionExtra(deviceId, actor, event);
 			default -> throw ApiException.badRequest("UNKNOWN_EVENT_TYPE",
 					"Tipo de evento não suportado: " + eventType + ".");
 		}
@@ -639,7 +656,8 @@ public class SyncEventProcessor {
 		if (fromType == null || toType == null || toState == null) {
 			throw ApiException.badRequest("INVALID_PAYLOAD", "Movimento de garrafão incompleto.");
 		}
-		BottleMovementType movementType = bottleMovementType(fromType, toType);
+		BottleMovementType movementType = "ADJUSTMENT".equalsIgnoreCase(text(payload.get("movement_type")))
+				? BottleMovementType.ADJUSTMENT : bottleMovementType(fromType, toType);
 		UUID toHolderId = uuid(payload.get("to_holder_id"));
 		if (toType == HolderType.ENTREGADOR && toHolderId == null && actor != null) {
 			toHolderId = actor.id();
@@ -652,6 +670,97 @@ public class SyncEventProcessor {
 		recordChange("BOTTLE", bottle.getId(), "UPDATED", BottleResponse.from(bottle), actor, deviceId);
 		if (result == null) {
 			return;
+		}
+	}
+
+	// ------------------------------------------------- cancelamento e subscrições
+
+	private void applyDeliveryCancelled(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Delivery delivery = deliveryFor(event);
+		if (delivery.getStatus() == DeliveryStatus.CANCELADA) {
+			return;
+		}
+		deliveryService.cancel(delivery.getId(), textOr(payload(event).get("reason"), "Cancelada"), actor, deviceId);
+	}
+
+	private void applyPlanSaved(AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("plan_id"), event.aggregateId()), "plan_id");
+		String name = text(p.get("name"));
+		if (!StringUtils.hasText(name)) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "PLAN_SAVED exige name.");
+		}
+		subscriptionService.upsertPlan(id, new PlanRequest(name, Math.max(1, integer(p.get("refills_per_cycle"), 1)),
+				Math.max(1, integer(p.get("interval_days"), 1)), Math.max(1, integer(p.get("bottles_per_refill"), 1)),
+				decimal(p.get("price"), BigDecimal.ZERO), p.get("active") == null || bool(p.get("active"))));
+	}
+
+	private void applyPromotionSaved(AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("promotion_id"), event.aggregateId()), "promotion_id");
+		String name = text(p.get("name"));
+		if (!StringUtils.hasText(name)) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "PROMOTION_SAVED exige name.");
+		}
+		subscriptionService.upsertPromotion(id, new PromotionRequest(name, decimal(p.get("discount_percent"),
+				BigDecimal.ZERO), Math.max(0, integer(p.get("free_refills"), 0)), day(p.get("starts_on")),
+				day(p.get("ends_on")), p.get("active") == null || bool(p.get("active"))));
+	}
+
+	private void applySubscriptionCreated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("subscription_id"), event.aggregateId()), "subscription_id");
+		subscriptionService.subscribe(id, new SubscribeRequest(required(uuid(p.get("client_id")), "client_id"),
+				required(uuid(p.get("plan_id")), "plan_id"), uuid(p.get("promotion_id")), day(p.get("starts_on"))),
+				actor, deviceId);
+	}
+
+	private void applySubscriptionEnded(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("subscription_id"), event.aggregateId()), "subscription_id");
+		subscriptionService.end(id, new EndRequest(textOr(p.get("reason"), "Não renovou")), actor, deviceId);
+	}
+
+	private void applySubscriptionExtra(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("subscription_id"), event.aggregateId()), "subscription_id");
+		LocalDate date = day(p.get("date"));
+		if (date == null) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "SUBSCRIPTION_EXTRA exige date.");
+		}
+		Integer bottles = p.get("bottles") == null ? null : Math.max(1, integer(p.get("bottles"), 1));
+		subscriptionService.extra(id, new ExtraRequest(date, bottles), actor, deviceId);
+	}
+
+	private void requireManager(AuthenticatedUser actor) {
+		if (actor == null || !(actor.hasRole("ADMIN") || actor.hasRole("MANAGER"))) {
+			throw ApiException.forbidden("FORBIDDEN", "Só a gestão pode fazer esta operação.");
+		}
+	}
+
+	private static UUID required(UUID value, String field) {
+		if (value == null) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "Falta " + field + ".");
+		}
+		return value;
+	}
+
+	private LocalDate day(Object value) {
+		String text = text(value);
+		if (!StringUtils.hasText(text)) {
+			return null;
+		}
+		try {
+			return LocalDate.parse(text.trim().length() > 10 ? text.trim().substring(0, 10) : text.trim());
+		}
+		catch (RuntimeException exception) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", "Data inválida: " + text);
 		}
 	}
 

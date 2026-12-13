@@ -3,6 +3,7 @@ import '../core/auth/auth_service.dart';
 import '../core/auth/session_controller.dart';
 import '../core/config/app_config.dart';
 import '../data/local/app_database.dart';
+import '../data/local/local_store.dart';
 import '../data/remote/gestao_api.dart';
 import '../data/sync/outbox_sync.dart';
 
@@ -33,9 +34,11 @@ class AppServices {
         tokenSource: session,
         deviceId: session.deviceId ?? 'android-gestao',
       ),
+      LocalStore(database),
     );
-    final outbox = OutboxSync(database: database, session: session, api: api)
-      ..start();
+    final outbox = OutboxSync(database: database, session: session, api: api);
+    api.send = outbox.submit;
+    outbox.start();
     return AppServices._(
       session: session,
       api: api,
