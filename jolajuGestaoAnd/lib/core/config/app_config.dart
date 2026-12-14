@@ -12,12 +12,14 @@ class AppConfig {
   /// Dispositivo físico: substituir pelo IP/host da API.
   static const String apiBaseUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
-    // Desenvolvimento no Render. Outro servidor: --dart-define=JOLAJU_API_URL=…
+    // Servidor na Fly.io (api-dev.jolaju.shop). Outro: --dart-define=JOLAJU_API_URL=…
     defaultValue: 'https://api-dev.jolaju.shop/api/v1',
   );
 
-  static const Duration requestTimeout = Duration(seconds: 20);
-  static const Duration refreshTimeout = Duration(seconds: 12);
+  // Generoso: um servidor a acordar (plano gratuito) pode levar ~1 minuto.
+  // Tudo grava primeiro no telemóvel, por isso ninguém fica à espera disto.
+  static const Duration requestTimeout = Duration(seconds: 90);
+  static const Duration refreshTimeout = Duration(seconds: 90);
 
   /// Dados de demonstração apenas quando a base local está vazia.
   /// Desativar em produção através do construtor da app.

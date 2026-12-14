@@ -147,13 +147,13 @@ class AppDependencies {
     final outboxActor = OutboxActor();
     final outbox = OutboxService(database: database, actor: outboxActor);
     final api = ApiClient(
-      // --dart-define=JOLAJU_API_URL manda (ex.: Render); sem ele,
+      // --dart-define=JOLAJU_API_URL manda (ex.: outro servidor); sem ele,
       // vale o endereço guardado neste computador.
       baseUrl:
           AppConfig.apiUrlDefined ||
               savedUrl == null ||
               savedUrl.trim().isEmpty ||
-              // Antigo valor por omissão (servidor local): passa ao Render.
+              // Antigo valor por omissão (servidor local): passa à Fly.io.
               savedUrl.trim() == 'http://localhost:8080'
           ? AppConfig.defaultApiBaseUrl
           : savedUrl.trim(),

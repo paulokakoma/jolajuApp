@@ -143,6 +143,11 @@ class OutboxSync extends ChangeNotifier {
   /// Envia a fila pendente. Seguro de chamar várias vezes.
   Future<void> sync() async {
     if (syncing || !session.isLoggedIn || session.isDemo) return;
+    // Sem sessão no servidor (entrou offline): tenta abri-la; se não der,
+    // fica para a próxima, sem tocar no trabalho local.
+    if ((session.accessToken ?? '').isEmpty && !await session.refresh()) {
+      return;
+    }
     syncing = true;
     lastError = null;
     notifyListeners();

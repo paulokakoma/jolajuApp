@@ -72,7 +72,7 @@ class GestaoApi {
   }
 
   Future<Json> client(String id) async =>
-      await local.get(client_, id) ?? _map(await _api.get('/clients/$id'));
+      await local.get(client_, id) ?? await _remoteOr('/clients/$id', id);
 
   Future<Json> checkPhone(String phone) async =>
       _map(await _api.get('/clients/check-phone', query: {'phone': phone}));
@@ -114,7 +114,18 @@ class GestaoApi {
   }
 
   Future<Json> delivery(String id) async =>
-      await local.get(delivery_, id) ?? _map(await _api.get('/deliveries/$id'));
+      await local.get(delivery_, id) ?? await _remoteOr('/deliveries/$id', id);
+
+  /// Registo que ainda não está no telemóvel: tenta o servidor; sem rede,
+  /// devolve só o id (o ecrã mostra o que houver, sem erro).
+  Future<Json> _remoteOr(String path, String id) async {
+    try {
+      return _map(await _api.get(path));
+    } on ApiException catch (error) {
+      if (!error.isNetworkError) rethrow;
+      return {'id': id};
+    }
+  }
 
   Future<void> cancelDelivery(String id, String reason) async {
     await local.merge(delivery_, id, {'status': 'CANCELADA'});

@@ -296,8 +296,13 @@ class SessionController extends ChangeNotifier implements TokenSource {
   }
 
   @override
+  /// O servidor recusou a sessão. Offline-first: quem entrou continua a
+  /// trabalhar com a base do telemóvel; só se descarta o token (volta a
+  /// tentar entrar no servidor mais tarde, em segundo plano).
   Future<void> forceLogout() async {
-    await _clearLocal();
+    _accessToken = null;
+    _refreshToken = null;
+    await _persist();
     notifyListeners();
   }
 

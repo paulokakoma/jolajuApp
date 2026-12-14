@@ -1,0 +1,28 @@
+# Deploy da API Jolaju na Fly.io a cada push para a dev (substitui o Render).
+# A imagem é construída e enviada pelos servidores da Fly/GitHub, não pela
+# rede local. Segredo necessário no GitHub: FLY_API_TOKEN (token de deploy).
+name: Deploy API (Fly.io)
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "jolajuBackend/**"
+      - ".github/workflows/fly-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+      - name: Deploy
+        working-directory: jolajuBackend
+        run: flyctl deploy --app jolaju-api --remote-only --ha=false --wait-timeout 10m
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

@@ -1,0 +1,45 @@
+# API Jolaju na Fly.io (substitui o Render).
+#
+# Segredos (fly secrets set): JOLAJU_DB_URL, JOLAJU_DB_USERNAME,
+# JOLAJU_DB_PASSWORD, JOLAJU_JWT_SECRET, JOLAJU_ADMIN_PASSWORD,
+# JOLAJU_WHATSAPP_VERIFY_TOKEN, JOLAJU_WHATSAPP_APP_SECRET.
+#
+# Domínio: api-dev.jolaju.shop (fly certs add api-dev.jolaju.shop e os
+# registos DNS indicados pelo comando).
+app = "jolaju-api"
+# Frankfurt (a mesma região que o Render usava; não há Joanesburgo).
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  TZ = "UTC"
+  JOLAJU_ADMIN_USERNAME = "admin"
+  JOLAJU_ADMIN_NAME = "Administrador"
+  JOLAJU_CORS_ORIGINS = "*"
+  JOLAJU_DB_POOL_SIZE = "5"
+  # Sem Redis: o bloqueio de sincronização usa o fallback em memória.
+  JOLAJU_REDIS_HEALTH_ENABLED = "false"
+  JAVA_OPTS = "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Dfile.encoding=UTF-8"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sempre uma máquina ligada: sem "acordar" (as apps não ficam à espera).
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "90s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/actuator/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

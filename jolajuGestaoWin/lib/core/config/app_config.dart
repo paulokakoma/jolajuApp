@@ -19,7 +19,7 @@ class AppConfig {
 
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
-    // Desenvolvimento no Render. Outro servidor: --dart-define=JOLAJU_API_URL=…
+    // Servidor na Fly.io (api-dev.jolaju.shop). Outro: --dart-define=JOLAJU_API_URL=…
     defaultValue: 'https://api-dev.jolaju.shop',
   );
 
@@ -70,5 +70,7 @@ class AppConfig {
   static const String locale = 'pt_AO';
 
   static const int outboxBatchSize = 50;
-  static const Duration apiTimeout = Duration(seconds: 20);
+  // Generoso: um servidor a acordar pode levar ~1 minuto (a sincronização
+  // corre em segundo plano; o trabalho fica sempre no computador).
+  static const Duration apiTimeout = Duration(seconds: 90);
 }

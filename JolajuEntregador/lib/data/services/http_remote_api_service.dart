@@ -25,8 +25,9 @@ class HttpRemoteApiService implements RemoteApiService {
        _dio = Dio(
          BaseOptions(
            baseUrl: '${_normalize(baseUrl)}/api/v1',
-           connectTimeout: const Duration(seconds: 15),
-           receiveTimeout: const Duration(seconds: 20),
+           // Um servidor a acordar pode levar ~1 minuto.
+           connectTimeout: const Duration(seconds: 30),
+           receiveTimeout: const Duration(seconds: 90),
            contentType: 'application/json',
          ),
        ) {

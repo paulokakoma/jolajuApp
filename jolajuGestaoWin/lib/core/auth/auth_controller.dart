@@ -86,7 +86,7 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
     try {
       // Offline-first: a base local deste computador decide primeiro. Se a
-      // conta e a palavra-passe estão cá, entra já; o servidor (Render) é
+      // conta e a palavra-passe estão cá, entra já; o servidor (Fly.io) é
       // contactado depois, em segundo plano.
       final local = await userRepository.authenticateOffline(
         username: username,
