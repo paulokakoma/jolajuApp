@@ -65,6 +65,12 @@ public class SmsMessage {
 		this.updatedAt = now;
 	}
 
+	/** A MIMO não respondeu: fica pendente, sem gastar tentativas. */
+	void waiting(String error, Instant now) {
+		this.error = error == null ? null : error.substring(0, Math.min(error.length(), 300));
+		this.updatedAt = now;
+	}
+
 	void failed(String error, boolean finalFailure, Instant now) {
 		this.attempts++;
 		this.error = error == null ? null : error.substring(0, Math.min(error.length(), 300));

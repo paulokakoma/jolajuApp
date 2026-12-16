@@ -68,6 +68,13 @@ public class SmsService {
 		for (SmsMessage sms : repository.findTop50ByStatusOrderByCreatedAtAsc(SmsMessage.PENDENTE)) {
 			MimoClient.Result result = mimo.send(sms.getPhone(), sms.getText());
 			Instant now = Instant.now();
+			if (result.offline()) {
+				// MIMO em baixo: guarda o motivo e tenta tudo no próximo ciclo.
+				sms.waiting(result.error(), now);
+				repository.save(sms);
+				log.warn("MIMO sem resposta; SMS ficam pendentes: {}", result.error());
+				return;
+			}
 			if (result.ok()) {
 				sms.sent(result.providerId(), now);
 			}

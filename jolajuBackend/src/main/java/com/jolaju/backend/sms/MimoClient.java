@@ -1,11 +1,14 @@
 package com.jolaju.backend.sms;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
@@ -26,7 +29,12 @@ public class MimoClient {
 	public MimoClient(@Value("${jolaju.sms.mimo.base-url:https://api.mimo.it.ao/mimosms/v1}") String baseUrl,
 			@Value("${jolaju.sms.mimo.token:}") String token,
 			@Value("${jolaju.sms.mimo.sender:}") String sender) {
-		this.http = RestClient.builder().baseUrl(baseUrl).build();
+		// Com prazos: se a MIMO não responder, o envio falha e tenta-se mais
+		// tarde, em vez de prender a tarefa de envio para sempre.
+		JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+				.connectTimeout(Duration.ofSeconds(10)).version(HttpClient.Version.HTTP_1_1).build());
+		factory.setReadTimeout(Duration.ofSeconds(30));
+		this.http = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
 		this.token = token;
 		this.sender = sender;
 	}
@@ -35,8 +43,11 @@ public class MimoClient {
 		return StringUtils.hasText(token);
 	}
 
-	/** Resultado de um envio: id da MIMO, ou o erro. */
-	public record Result(boolean ok, String providerId, String error) {
+	/**
+	 * Resultado de um envio: id da MIMO, ou o erro. {@code offline}: a MIMO
+	 * não respondeu (não conta como tentativa; volta a tentar-se depois).
+	 */
+	public record Result(boolean ok, String providerId, String error, boolean offline) {
 	}
 
 	/**
@@ -59,10 +70,10 @@ public class MimoClient {
 					.retrieve()
 					.body(Map.class);
 			if (response == null) {
-				return new Result(false, null, "Resposta vazia da MIMO.");
+				return new Result(false, null, "Resposta vazia da MIMO.", false);
 			}
 			if ("ERROR".equals(String.valueOf(response.get("status")))) {
-				return new Result(false, null, String.valueOf(response.get("details")));
+				return new Result(false, null, String.valueOf(response.get("details")), false);
 			}
 			Object id = response.get("id");
 			Object recipients = response.get("recipients");
@@ -70,14 +81,14 @@ public class MimoClient {
 					&& first.get("messageId") != null) {
 				id = first.get("messageId");
 			}
-			return new Result(true, id == null ? null : String.valueOf(id).trim(), null);
+			return new Result(true, id == null ? null : String.valueOf(id).trim(), null, false);
 		}
 		catch (RestClientResponseException exception) {
 			return new Result(false, null, "MIMO " + exception.getStatusCode().value() + ": "
-					+ exception.getResponseBodyAsString());
+					+ exception.getResponseBodyAsString(), false);
 		}
 		catch (RuntimeException exception) {
-			return new Result(false, null, "Sem ligação à MIMO: " + exception.getMessage());
+			return new Result(false, null, "Sem ligação à MIMO: " + exception.getMessage(), true);
 		}
 	}
 
