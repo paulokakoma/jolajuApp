@@ -114,7 +114,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${driver?.zona ?? ''} • ${driver?.telefone ?? ''}',
+                    [
+                      driver?.username ?? '',
+                      driver?.telefone ?? '',
+                    ].where((t) => t.trim().isNotEmpty).join(' • '),
                     style: const TextStyle(
                       fontSize: 13.5,
                       color: AppTheme.textSecondary,

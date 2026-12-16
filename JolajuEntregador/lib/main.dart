@@ -85,6 +85,10 @@ class JolajuEntregadorApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'Jolaju Entregador',
+        // Toda a app em português (calendário de remarcar, botões do sistema).
+        locale: const Locale('pt', 'PT'),
+        supportedLocales: const [Locale('pt', 'PT'), Locale('pt')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         home: const _RootGate(),

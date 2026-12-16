@@ -156,6 +156,7 @@ class DeliveryRepository {
       updatedItem = item.copyWith(
         status: DeliveryStatus.pendente,
         dataAgendada: selectedDay,
+        remarcada: true,
         atualizadoEm: DateTime.now(),
         isSynced: false,
       );

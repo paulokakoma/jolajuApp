@@ -128,7 +128,7 @@ class DeliveryCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'Remarcada para ${_formatDate(delivery.dataAgendada!)}',
+                      '${delivery.remarcada ? 'Remarcada' : 'Agendada'} para ${_formatDate(delivery.dataAgendada!)}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -143,7 +143,7 @@ class DeliveryCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'Possui: ${registeredGallons.isEmpty ? '-' : registeredGallons.join(', ')}  →  Recebe: ${delivery.galaoReceber}',
+                      'Possui: ${registeredGallons.isEmpty ? '-' : registeredGallons.join(', ')}  →  Recebe: ${delivery.galaoReceber.trim().isNotEmpty ? delivery.galaoReceber : delivery.descricao.isNotEmpty ? delivery.descricao : '-'}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,

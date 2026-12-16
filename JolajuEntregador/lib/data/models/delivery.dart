@@ -78,6 +78,7 @@ class Delivery {
     this.observacoes,
     this.motivoNaoRealizacao,
     this.dataAgendada,
+    this.remarcada = false,
     this.atualizadoEm,
     this.isSynced = true,
     this.codigo = '',
@@ -112,6 +113,9 @@ class Delivery {
   final String? observacoes;
   final String? motivoNaoRealizacao;
   final DateTime? dataAgendada;
+
+  /// A data foi mudada (remarcada) depois de agendada.
+  final bool remarcada;
   final DateTime? atualizadoEm;
   final bool isSynced;
 
@@ -189,6 +193,7 @@ class Delivery {
     String? observacoes,
     String? motivoNaoRealizacao,
     DateTime? dataAgendada,
+    bool? remarcada,
     DateTime? atualizadoEm,
     bool? isSynced,
     String? codigo,
@@ -228,6 +233,7 @@ class Delivery {
       dataAgendada: clearDataAgendada
           ? null
           : (dataAgendada ?? this.dataAgendada),
+      remarcada: remarcada ?? this.remarcada,
       atualizadoEm: atualizadoEm ?? this.atualizadoEm,
       isSynced: isSynced ?? this.isSynced,
       codigo: codigo ?? this.codigo,
@@ -269,6 +275,7 @@ class Delivery {
       dataAgendada: json['dataAgendada'] != null
           ? DateTime.tryParse(json['dataAgendada'] as String)
           : null,
+      remarcada: json['remarcada'] as bool? ?? false,
       atualizadoEm: json['atualizadoEm'] != null
           ? DateTime.tryParse(json['atualizadoEm'] as String)
           : null,
@@ -301,6 +308,7 @@ class Delivery {
       'observacoes': observacoes,
       'motivoNaoRealizacao': motivoNaoRealizacao,
       'dataAgendada': dataAgendada?.toIso8601String(),
+      'remarcada': remarcada,
       'atualizadoEm': atualizadoEm?.toIso8601String(),
       'isSynced': isSynced,
       'codigo': codigo,

@@ -113,7 +113,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                   children: [
                     Text(
                       'Galões registados do cliente: '
-                      '${delivery.codigosGalaoesRegistados.join(', ')}',
+                      '${delivery.codigosGalaoesRegistados.isEmpty ? 'nenhum' : delivery.codigosGalaoesRegistados.join(', ')}',
                     ),
                     const SizedBox(height: 4),
                     Text('Garrafão entregue: $galaoReceber'),

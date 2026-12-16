@@ -51,7 +51,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
+            label: 'Início',
           ),
           NavigationDestination(
             icon: Badge(

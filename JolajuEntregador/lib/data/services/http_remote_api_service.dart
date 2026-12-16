@@ -295,6 +295,7 @@ class HttpRemoteApiService implements RemoteApiService {
       dataAgendada: DateTime.tryParse(
         (d['rescheduledFor'] ?? d['scheduledFor'])?.toString() ?? '',
       )?.toLocal(),
+      remarcada: d['rescheduledFor'] != null,
       atualizadoEm: DateTime.tryParse(d['updatedAt']?.toString() ?? '')
           ?.toLocal(),
       descricao: items.join(', '),

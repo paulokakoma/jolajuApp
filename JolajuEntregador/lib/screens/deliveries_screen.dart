@@ -107,6 +107,9 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                               return DeliveryCard(
                                 delivery: delivery,
                                 onTap: () {
+                                  // Sem isto, ao voltar a pesquisa recupera
+                                  // o foco e o teclado tapa a barra de baixo.
+                                  FocusManager.instance.primaryFocus?.unfocus();
                                   Navigator.of(context).push(
                                     MaterialPageRoute(
                                       builder: (_) => DeliveryDetailScreen(
