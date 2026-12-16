@@ -1,0 +1,70 @@
+# Testa um instalador já publicado num Windows limpo: assinatura, instalação,
+# arranque da app e desinstalação. Corre à mão (Actions → Testar instalador).
+name: Testar instalador Windows
+
+on:
+  push:
+    paths:
+      - .github/workflows/windows-installer-test.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão (ex.: 1.0.1)"
+        required: true
+
+env:
+  VERSION: ${{ inputs.version || '1.0.1' }}
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Descarregar da Release
+        run: |
+          $v = $env:VERSION
+          $url = "https://github.com/${{ github.repository }}/releases/download/gestao-win-v$v/JolajuGestao-Setup-$v.exe"
+          Invoke-WebRequest $url -OutFile setup.exe
+          "Descarregado: $((Get-Item setup.exe).Length) bytes"
+
+      - name: Assinatura
+        run: |
+          $sig = Get-AuthenticodeSignature setup.exe
+          "Assinado por: $($sig.SignerCertificate.Subject) ($($sig.SignerCertificate.Thumbprint))"
+          if ($sig.SignerCertificate.Thumbprint -ne "BE5C569101D628468491AF4ADE975E0BD3DB8254") { throw "Assinatura errada." }
+
+      - name: Instalar (silencioso, por utilizador)
+        run: |
+          $p = Start-Process .\setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=install.log" -Wait -PassThru
+          "Código de saída: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 30; throw "A instalação falhou." }
+          $app = "$env:LOCALAPPDATA\Programs\Jolaju Gestao\jolaju_gestao_win.exe"
+          if (-not (Test-Path $app)) { throw "A app não ficou instalada em $app." }
+          "Instalada: $app"
+          $lnk = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "*Jolaju*.lnk"
+          "Atalhos: $($lnk.Name -join ', ')"
+          $sig = Get-AuthenticodeSignature $app
+          "App assinada por: $($sig.SignerCertificate.Subject)"
+
+      - name: Abrir a app (tem de continuar aberta)
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Jolaju Gestao\jolaju_gestao_win.exe"
+          $p = Start-Process $app -PassThru
+          Start-Sleep -Seconds 25
+          $p.Refresh()
+          if ($p.HasExited) { throw "A app fechou sozinha (código $($p.ExitCode))." }
+          "A app está aberta (PID $($p.Id)), memória $([math]::Round($p.WorkingSet64/1MB)) MB"
+          $dir = Get-ChildItem "$env:APPDATA" -Directory | Where-Object Name -like "*jolaju*"
+          "Pastas de dados: $($dir.FullName -join ', ')"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Desinstalar
+        run: |
+          $un = Get-ChildItem "$env:LOCALAPPDATA\Programs\Jolaju Gestao" -Filter "unins*.exe" | Select-Object -First 1
+          $p = Start-Process $un.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          "Desinstalação: código $($p.ExitCode)"
+          Start-Sleep -Seconds 5
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Jolaju Gestao\jolaju_gestao_win.exe") { throw "A app não foi removida." }
+          "Removida."
