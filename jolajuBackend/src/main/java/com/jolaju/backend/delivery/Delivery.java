@@ -67,6 +67,12 @@ public class Delivery {
 	public String getFailureReason() { return failureReason; }
 	public Instant getRescheduledFor() { return rescheduledFor; }
 	public String getNotes() { return notes; }
+	/** Junta as notas do entregador (observações, garrafões) às da entrega. */
+	public void addNotes(String extra) {
+		if (extra == null || extra.isBlank()) return;
+		String text = notes == null || notes.isBlank() ? extra.trim() : notes + " · " + extra.trim();
+		this.notes = text.length() > 500 ? text.substring(0, 500) : text;
+	}
 	public Instant getCreatedAt() { return createdAt; }
 	public Instant getUpdatedAt() { return updatedAt; }
 }

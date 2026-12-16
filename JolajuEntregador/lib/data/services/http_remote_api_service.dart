@@ -296,6 +296,7 @@ class HttpRemoteApiService implements RemoteApiService {
         (d['rescheduledFor'] ?? d['scheduledFor'])?.toString() ?? '',
       )?.toLocal(),
       remarcada: d['rescheduledFor'] != null,
+      qtdGarrafoes: _bottleCount(order),
       atualizadoEm: DateTime.tryParse(d['updatedAt']?.toString() ?? '')
           ?.toLocal(),
       descricao: items.join(', '),
@@ -374,25 +375,32 @@ class HttpRemoteApiService implements RemoteApiService {
       final id = await _bottleIdByCode(code);
       if (id != null) collected.add(id);
     }
-    // Garrafão cheio entregue (GAR-<número>): passa para o nome do cliente.
-    // Só vai no pedido se estiver com o entregador e cheio (regra da API);
-    // caso contrário fica nas notas, para a gestão corrigir, sem bloquear a
-    // conclusão da entrega.
-    final deliveredCode = local.galaoReceber.trim();
-    final delivered = deliveredCode.isEmpty
-        ? null
-        : await _bottleByCode(deliveredCode);
-    final deliveredId =
-        delivered != null &&
-            delivered['holderType'] == 'ENTREGADOR' &&
-            delivered['physicalState'] == 'CHEIO'
-        ? delivered['id']?.toString()
-        : null;
+    // Garrafões cheios entregues (GAR-<número>, um por garrafão): passam para
+    // o nome do cliente. Só vão no pedido os que estão com o entregador e
+    // cheios (regra da API); os outros ficam nas notas, para a gestão
+    // corrigir, sem bloquear a conclusão da entrega.
+    final deliveredIds = <String>[];
+    final notMoved = <String>[];
+    for (final code in local.codigosEntregues) {
+      final bottle = await _bottleByCode(code);
+      final id =
+          bottle != null &&
+              bottle['holderType'] == 'ENTREGADOR' &&
+              bottle['physicalState'] == 'CHEIO'
+          ? bottle['id']?.toString()
+          : null;
+      if (id == null) {
+        notMoved.add(code);
+      } else {
+        deliveredIds.add(id);
+      }
+    }
     final notes = [
       if (local.observacoes?.trim().isNotEmpty ?? false)
         local.observacoes!.trim(),
-      if (deliveredCode.isNotEmpty && deliveredId == null)
-        'Garrafão entregue: $deliveredCode (não estava com o entregador)',
+      if (notMoved.isNotEmpty)
+        '${notMoved.length == 1 ? 'Garrafão entregue' : 'Garrafões entregues'}: '
+            '${notMoved.join(', ')} (não estava${notMoved.length == 1 ? '' : 'm'} com o entregador)',
     ].join(' · ');
     await _post('/deliveries/${local.id}/complete', {
       'items': [
@@ -403,12 +411,21 @@ class HttpRemoteApiService implements RemoteApiService {
               'quantityDelivered': item['quantityOrdered'],
             },
       ],
-      if (deliveredId != null) 'deliveredBottleIds': [deliveredId],
+      if (deliveredIds.isNotEmpty) 'deliveredBottleIds': deliveredIds,
       if (collected.isNotEmpty) 'collectedEmptyBottleIds': collected,
       if (notes.isNotEmpty) 'notes': notes,
       // As entregas já estão pagas por subscrição: o entregador não recebe
       // dinheiro.
     });
+  }
+
+  /// Garrafões da encomenda: soma das quantidades dos itens (pelo menos 1).
+  static int _bottleCount(Map order) {
+    var total = 0;
+    for (final i in (order['items'] as List? ?? const [])) {
+      if (i is Map) total += (i['quantity'] as num?)?.toInt() ?? 0;
+    }
+    return total < 1 ? 1 : total;
   }
 
   Future<Map<String, dynamic>?> _bottleByCode(String code) async {

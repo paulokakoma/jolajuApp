@@ -28,7 +28,7 @@ class LocalStorageService {
     final db = await dbFactory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
         singleInstance: singleInstance,
@@ -67,6 +67,8 @@ class LocalStorageService {
         valor_total REAL NOT NULL DEFAULT 0,
         valor_recebido REAL,
         metodo_pagamento TEXT,
+        remarcada INTEGER NOT NULL DEFAULT 0,
+        qtd_garrafoes INTEGER NOT NULL DEFAULT 1,
         PRIMARY KEY (driver_id, id)
       )
     ''');
@@ -129,6 +131,14 @@ class LocalStorageService {
         'valor_total REAL NOT NULL DEFAULT 0',
         'valor_recebido REAL',
         'metodo_pagamento TEXT',
+      ]) {
+        await db.execute('ALTER TABLE deliveries ADD COLUMN $column');
+      }
+    }
+    if (oldVersion < 7) {
+      for (final column in const [
+        'remarcada INTEGER NOT NULL DEFAULT 0',
+        'qtd_garrafoes INTEGER NOT NULL DEFAULT 1',
       ]) {
         await db.execute('ALTER TABLE deliveries ADD COLUMN $column');
       }
@@ -261,6 +271,8 @@ class LocalStorageService {
         'valor_total': delivery.valorTotal,
         'valor_recebido': delivery.valorRecebido,
         'metodo_pagamento': delivery.metodoPagamento,
+        'remarcada': delivery.remarcada ? 1 : 0,
+        'qtd_garrafoes': delivery.qtdGarrafoes,
       },
       where: 'driver_id = ? AND id = ?',
       whereArgs: [driverId, delivery.id],
@@ -423,6 +435,8 @@ class LocalStorageService {
       'valor_total': d.valorTotal,
       'valor_recebido': d.valorRecebido,
       'metodo_pagamento': d.metodoPagamento,
+      'remarcada': d.remarcada ? 1 : 0,
+      'qtd_garrafoes': d.qtdGarrafoes,
     };
   }
 
@@ -465,6 +479,8 @@ class LocalStorageService {
       valorTotal: (row['valor_total'] as num?)?.toDouble() ?? 0,
       valorRecebido: (row['valor_recebido'] as num?)?.toDouble(),
       metodoPagamento: row['metodo_pagamento'] as String?,
+      remarcada: (row['remarcada'] as int? ?? 0) == 1,
+      qtdGarrafoes: row['qtd_garrafoes'] as int? ?? 1,
     );
   }
 }

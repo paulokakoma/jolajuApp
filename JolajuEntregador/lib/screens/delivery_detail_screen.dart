@@ -29,6 +29,10 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
   String? _bottleError;
   final Set<String> _selectedEmptyBottleCodes = {};
 
+  /// Garrafões já indicados (um código de cada vez, até à quantidade da
+  /// encomenda).
+  final List<String> _deliveredCodes = [];
+
   @override
   void initState() {
     super.initState();
@@ -45,12 +49,12 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
 
   void _initFieldsOnce(Delivery delivery) {
     if (_controllersInitialized) return;
-    // O campo guarda só o número; o prefixo JL- é fixo.
-    final current = delivery.galaoReceber.trim().toUpperCase();
-    final digits = current.startsWith(_bottlePrefix)
-        ? current.substring(_bottlePrefix.length)
-        : current.replaceAll(RegExp(r'[^0-9]'), '');
-    _galaoReceberController.text = digits.replaceFirst(RegExp(r'^0+'), '');
+    // O campo guarda só o número; o prefixo GAR- é fixo. Os códigos já
+    // indicados ficam na lista.
+    _deliveredCodes
+      ..clear()
+      ..addAll(delivery.codigosEntregues.map((c) => c.toUpperCase()));
+    _galaoReceberController.clear();
     _observacoesController.text = delivery.observacoes ?? '';
     _selectedEmptyBottleCodes
       ..clear()
@@ -62,14 +66,53 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     _controllersInitialized = true;
   }
 
-  Future<void> _confirmDelivery(Delivery delivery) async {
-    // Não se entrega sem o número do garrafão.
+  /// Passa o número escrito para a lista. Devolve `false` se não foi
+  /// possível (campo vazio, repetido ou lista já completa).
+  bool _addCode(Delivery delivery) {
     final number = _galaoReceberController.text.trim();
     if (number.isEmpty) {
       setState(() => _bottleError = 'Indique o número do garrafão');
+      return false;
+    }
+    final code = '$_bottlePrefix${number.padLeft(6, '0')}';
+    if (_deliveredCodes.contains(code)) {
+      setState(() => _bottleError = 'O $code já está na lista');
+      return false;
+    }
+    if (_deliveredCodes.length >= delivery.qtdGarrafoes) {
+      setState(
+        () => _bottleError = 'Já tem os ${delivery.qtdGarrafoes} garrafões',
+      );
+      return false;
+    }
+    setState(() {
+      _deliveredCodes.add(code);
+      _galaoReceberController.clear();
+      _bottleError = null;
+    });
+    return true;
+  }
+
+  Future<void> _confirmDelivery(Delivery delivery) async {
+    // Não se entrega sem o número de cada garrafão. O que estiver escrito
+    // no campo conta (numa encomenda de 1 garrafão basta escrevê-lo).
+    if (_galaoReceberController.text.trim().isNotEmpty &&
+        _deliveredCodes.length < delivery.qtdGarrafoes &&
+        !_addCode(delivery)) {
       return;
     }
-    final galaoReceber = '$_bottlePrefix${number.padLeft(6, '0')}';
+    final missing = delivery.qtdGarrafoes - _deliveredCodes.length;
+    if (missing > 0) {
+      setState(
+        () => _bottleError = _deliveredCodes.isEmpty
+            ? 'Indique o número do garrafão'
+            : 'Falta${missing == 1 ? '' : 'm'} $missing '
+                  'garraf${missing == 1 ? 'ão' : 'ões'} '
+                  '(${_deliveredCodes.length} de ${delivery.qtdGarrafoes})',
+      );
+      return;
+    }
+    final galaoReceber = _deliveredCodes.join(', ');
     final obs = _observacoesController.text.trim();
     final emptyBottleCodes = delivery.codigosGalaoesRegistados
         .where(_selectedEmptyBottleCodes.contains)
@@ -116,7 +159,9 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                       '${delivery.codigosGalaoesRegistados.isEmpty ? 'nenhum' : delivery.codigosGalaoesRegistados.join(', ')}',
                     ),
                     const SizedBox(height: 4),
-                    Text('Garrafão entregue: $galaoReceber'),
+                    Text(
+                      '${_deliveredCodes.length == 1 ? 'Garrafão entregue' : 'Garrafões entregues'}: $galaoReceber',
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       emptyBottleCodes.isEmpty
@@ -463,23 +508,86 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                             .toList(),
                       ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _galaoReceberController,
-                      enabled: isPending,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) {
-                        if (_bottleError != null) {
-                          setState(() => _bottleError = null);
-                        }
-                      },
-                      decoration: InputDecoration(
-                        labelText: 'Número do garrafão que vai receber *',
-                        prefixIcon: const Icon(Icons.local_shipping_outlined),
-                        prefixText: _bottlePrefix,
-                        errorText: _bottleError,
+                    if (_deliveredCodes.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final code in _deliveredCodes)
+                            InputChip(
+                              avatar: const Icon(
+                                Icons.water_drop_outlined,
+                                size: 18,
+                              ),
+                              label: Text(code),
+                              onDeleted: isPending
+                                  ? () => setState(() {
+                                      _deliveredCodes.remove(code);
+                                      _bottleError = null;
+                                    })
+                                  : null,
+                            ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (delivery.qtdGarrafoes > 1) ...[
+                      Text(
+                        'Garrafões indicados: ${_deliveredCodes.length} de ${delivery.qtdGarrafoes}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _deliveredCodes.length == delivery.qtdGarrafoes
+                              ? AppTheme.successGreen
+                              : AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (isPending &&
+                        _deliveredCodes.length < delivery.qtdGarrafoes)
+                      TextFormField(
+                        controller: _galaoReceberController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        onChanged: (_) {
+                          if (_bottleError != null) {
+                            setState(() => _bottleError = null);
+                          }
+                        },
+                        onFieldSubmitted: delivery.qtdGarrafoes > 1
+                            ? (_) => _addCode(delivery)
+                            : null,
+                        decoration: InputDecoration(
+                          labelText: delivery.qtdGarrafoes > 1
+                              ? 'Garrafão ${_deliveredCodes.length + 1} de ${delivery.qtdGarrafoes} *'
+                              : 'Número do garrafão que vai receber *',
+                          prefixIcon: const Icon(Icons.local_shipping_outlined),
+                          prefixText: _bottlePrefix,
+                          errorText: _bottleError,
+                          suffixIcon: delivery.qtdGarrafoes > 1
+                              ? Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: IconButton.filled(
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: AppTheme.primaryBlue,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    tooltip: 'Adicionar garrafão',
+                                    onPressed: () => _addCode(delivery),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      )
+                    else if (_bottleError != null)
+                      Text(
+                        _bottleError!,
+                        style: const TextStyle(color: AppTheme.errorRed),
+                      ),
                     const SizedBox(height: 12),
                     Material(
                       color: AppTheme.scaffoldBg,

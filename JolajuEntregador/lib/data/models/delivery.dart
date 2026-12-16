@@ -79,6 +79,7 @@ class Delivery {
     this.motivoNaoRealizacao,
     this.dataAgendada,
     this.remarcada = false,
+    this.qtdGarrafoes = 1,
     this.atualizadoEm,
     this.isSynced = true,
     this.codigo = '',
@@ -116,6 +117,9 @@ class Delivery {
 
   /// A data foi mudada (remarcada) depois de agendada.
   final bool remarcada;
+
+  /// Quantos garrafões a encomenda leva (um código por garrafão).
+  final int qtdGarrafoes;
   final DateTime? atualizadoEm;
   final bool isSynced;
 
@@ -133,6 +137,14 @@ class Delivery {
 
   /// DINHEIRO, MULTICAIXA ou TRANSFERENCIA.
   final String? metodoPagamento;
+
+  /// Códigos dos garrafões entregues (vários ficam em [galaoReceber],
+  /// separados por vírgula).
+  List<String> get codigosEntregues => galaoReceber
+      .split(',')
+      .map((c) => c.trim())
+      .where((c) => c.isNotEmpty)
+      .toList();
 
   List<String> get codigosGalaoesRegistados {
     final registered = galaoesRegistados
@@ -194,6 +206,7 @@ class Delivery {
     String? motivoNaoRealizacao,
     DateTime? dataAgendada,
     bool? remarcada,
+    int? qtdGarrafoes,
     DateTime? atualizadoEm,
     bool? isSynced,
     String? codigo,
@@ -234,6 +247,7 @@ class Delivery {
           ? null
           : (dataAgendada ?? this.dataAgendada),
       remarcada: remarcada ?? this.remarcada,
+      qtdGarrafoes: qtdGarrafoes ?? this.qtdGarrafoes,
       atualizadoEm: atualizadoEm ?? this.atualizadoEm,
       isSynced: isSynced ?? this.isSynced,
       codigo: codigo ?? this.codigo,
@@ -276,6 +290,7 @@ class Delivery {
           ? DateTime.tryParse(json['dataAgendada'] as String)
           : null,
       remarcada: json['remarcada'] as bool? ?? false,
+      qtdGarrafoes: json['qtdGarrafoes'] as int? ?? 1,
       atualizadoEm: json['atualizadoEm'] != null
           ? DateTime.tryParse(json['atualizadoEm'] as String)
           : null,
@@ -309,6 +324,7 @@ class Delivery {
       'motivoNaoRealizacao': motivoNaoRealizacao,
       'dataAgendada': dataAgendada?.toIso8601String(),
       'remarcada': remarcada,
+      'qtdGarrafoes': qtdGarrafoes,
       'atualizadoEm': atualizadoEm?.toIso8601String(),
       'isSynced': isSynced,
       'codigo': codigo,

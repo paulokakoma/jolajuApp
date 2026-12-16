@@ -256,6 +256,10 @@ public class DeliveryService {
 		}
 
 		DeliveryStatus finalStatus = partial ? DeliveryStatus.PARCIAL : DeliveryStatus.CONCLUIDA;
+		// As observações do entregador ficam na entrega (a gestão vê-as).
+		if (request != null) {
+			delivery.addNotes(request.notes());
+		}
 		delivery.complete(finalStatus, now);
 		deliveryRepository.save(delivery);
 		order.changeStatus(OrderStatus.CONCLUIDA, now); // parcial fecha encomenda atual; remanescente deve gerar nova encomenda (manual por agora)
