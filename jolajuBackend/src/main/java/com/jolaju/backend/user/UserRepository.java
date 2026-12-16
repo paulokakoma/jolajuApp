@@ -11,4 +11,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
 	boolean existsByUsernameIgnoreCase(String username);
 
+	@org.springframework.data.jpa.repository.Query(
+			"select u from User u join u.roles r where r.code = :code order by u.createdAt")
+	java.util.List<User> findByRole(@org.springframework.data.repository.query.Param("code") RoleCode code);
+
 }

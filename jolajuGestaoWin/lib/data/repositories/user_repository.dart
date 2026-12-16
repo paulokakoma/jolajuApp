@@ -288,51 +288,15 @@ class UserRepository {
     'offline_enabled',
   ];
 
-  /// Garante o utilizador inicial na base local, com a mesma palavra-passe
-  /// do administrador criado pelo servidor no primeiro arranque. Assim é
-  /// possível entrar sem ligação mesmo antes do primeiro login online.
-  /// Não mexe num utilizador que já tenha credencial offline.
-  Future<void> ensureBootstrapUser({
-    required String username,
-    required String password,
-    required String fullName,
-  }) async {
-    final name = username.trim();
-    if (name.isEmpty || password.isEmpty) return;
-    final existing = await database.db.query(
+  /// Se há alguma conta que já pode entrar neste computador.
+  Future<bool> hasAnyOfflineAccount() async {
+    final rows = await database.db.query(
       'users',
-      where: 'username = ? COLLATE NOCASE',
-      whereArgs: [name],
+      columns: ['id'],
+      where: 'offline_enabled = 1 AND offline_hash IS NOT NULL',
       limit: 1,
     );
-    if (existing.isNotEmpty && existing.single['offline_hash'] != null) {
-      return;
-    }
-    final credential = await _passwordHasher._hash(password);
-    final offline = {
-      'offline_salt': credential.salt,
-      'offline_hash': credential.hash,
-      'offline_iterations': credential.iterations,
-      'offline_enabled': 1,
-    };
-    if (existing.isNotEmpty) {
-      await database.db.update(
-        'users',
-        offline,
-        where: 'id = ?',
-        whereArgs: [existing.single['id']],
-      );
-      return;
-    }
-    await database.db.insert('users', {
-      'id': 'local-$name',
-      'username': name,
-      'full_name': fullName,
-      'roles_json': jsonEncode(['ADMIN']),
-      'cached_at': DateTime.now().toUtc().toIso8601String(),
-      'status': 'ACTIVE',
-      ...offline,
-    });
+    return rows.isNotEmpty;
   }
 
   /// Se [username] já iniciou sessão online neste computador (e por isso

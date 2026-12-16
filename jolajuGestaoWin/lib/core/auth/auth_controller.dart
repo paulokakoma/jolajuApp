@@ -129,6 +129,39 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  /// Configuração inicial deste computador:
+  /// - `null`: já há contas aqui, entra-se como sempre;
+  /// - `true`: o servidor ainda não tem gestor configurado (onboarding);
+  /// - `false`: o servidor já está configurado, o primeiro acesso é online.
+  /// Lança [ApiException] se não houver ligação.
+  Future<bool?> needsOnboarding() async {
+    if (await userRepository.hasAnyOfflineAccount()) return null;
+    return !await api.setupConfigured();
+  }
+
+  /// Onboarding: define o gestor no servidor e entra logo com ele. Devolve
+  /// uma mensagem de erro, ou `null`.
+  Future<String?> completeSetup({
+    required String fullName,
+    required String username,
+    required String password,
+  }) async {
+    try {
+      await api.setup(
+        fullName: fullName.trim(),
+        username: username.trim(),
+        password: password,
+      );
+    } on ApiException catch (e) {
+      if (_serverUnavailable(e)) {
+        return 'Sem ligação ao servidor. Verifique a internet.';
+      }
+      return e.message;
+    }
+    final ok = await login(username: username.trim(), password: password);
+    return ok ? null : (_error ?? 'Não foi possível entrar.');
+  }
+
   /// Sem rede, tempo esgotado ou o servidor a responder com erro (5xx, ou
   /// 404/502 de um proxy à frente da API).
   static bool _serverUnavailable(ApiException e) =>
@@ -195,10 +228,16 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return true;
     } on ApiException catch (e) {
-      if (!_serverUnavailable(e)) {
-        // A palavra-passe mudou no servidor: deixa de tentar sozinho.
+      if (!_serverUnavailable(e) &&
+          !await userRepository.hasPendingAccountChange(credentials.username)) {
+        // O servidor já não aceita esta senha (mudou noutro aparelho, ou a
+        // conta foi desativada): a senha antiga deixa de entrar aqui.
         _credentials = null;
         await store.clearCredentials();
+        await userRepository.clearOfflineCredentials(current.user.id);
+        await forceLogout(
+          'A palavra-passe desta conta mudou. Entre com a palavra-passe nova.',
+        );
       }
       return false;
     } catch (_) {

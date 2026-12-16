@@ -197,6 +197,32 @@ class ApiClient {
     return session;
   }
 
+  /// Se o servidor já tem o gestor configurado (onboarding feito).
+  Future<bool> setupConfigured() async {
+    final response = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/setup'),
+    );
+    return _asMap(response.data)['configured'] != false;
+  }
+
+  /// Configuração inicial: utilizador e senha do gestor.
+  Future<void> setup({
+    required String fullName,
+    required String username,
+    required String password,
+  }) async {
+    await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/setup',
+        data: {
+          'fullName': fullName,
+          'username': username,
+          'password': password,
+        },
+      ),
+    );
+  }
+
   Future<void> logout() async {
     final token = refreshToken;
     if (token.isEmpty) return;

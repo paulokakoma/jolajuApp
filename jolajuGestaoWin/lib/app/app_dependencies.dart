@@ -164,11 +164,8 @@ class AppDependencies {
       outboxActor: outboxActor,
       userRepository: users,
     );
-    await users.ensureBootstrapUser(
-      username: AppConfig.bootstrapUsername,
-      password: AppConfig.bootstrapPassword,
-      fullName: AppConfig.bootstrapFullName,
-    );
+    // Sem conta pré-definida: o primeiro acesso num computador novo é feito
+    // com ligação (ou é a configuração inicial do servidor).
     await auth.initialize();
 
     final clients = ClientRepository(database: database, outbox: outbox);

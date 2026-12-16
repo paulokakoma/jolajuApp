@@ -55,7 +55,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   Future<void> initialize() async {
     _deviceId ??= await _loadOrCreateDeviceId();
-    await _ensureBootstrapVerifier();
     // A app abre sempre no login (gestor ou operador escolhem a conta);
     // a sessão anterior não é retomada.
     await _store.delete(SecureSessionStore.sessionKey);
@@ -202,24 +201,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
     );
   }
 
-  /// Primeiro arranque: o gestor inicial (o mesmo da API) já entra offline.
-  Future<void> _ensureBootstrapVerifier() async {
-    if (await _store.read(_verifierFor(AppConfig.bootstrapUsername)) != null ||
-        await _store.read(_verifierKey) != null) {
-      return;
-    }
-    await _saveVerifier(
-      AppConfig.bootstrapUsername,
-      AppConfig.bootstrapPassword,
-      const UserProfile(
-        id: 'local-admin',
-        username: AppConfig.bootstrapUsername,
-        fullName: 'Administrador',
-        roles: {'ADMIN'},
-      ),
-    );
-  }
-
   @override
   Future<bool> refresh() {
     return _refreshInFlight ??= _doRefresh().whenComplete(() {
@@ -271,11 +252,71 @@ class SessionController extends ChangeNotifier implements TokenSource {
       notifyListeners();
       return true;
     } on ApiException catch (error) {
-      if (!error.isNetworkError && (error.statusCode ?? 0) < 500) {
-        // A palavra-passe mudou no servidor: deixa de tentar sozinho.
+      final rejected =
+          !error.isNetworkError &&
+          (error.statusCode ?? 0) < 500 &&
+          (error.statusCode ?? 0) != 404;
+      final username = saved['username'] as String;
+      if (rejected &&
+          !await (hasPendingAccount?.call(username) ?? Future.value(false))) {
+        // O servidor já não aceita esta senha (mudou noutro aparelho, ou a
+        // conta foi desativada): a senha antiga deixa de entrar aqui.
         await _store.delete(_credentialsKey);
+        await _store.delete(_verifierFor(username));
+        final legacy = await _store.read(_verifierKey);
+        if (legacy != null &&
+            (jsonDecode(legacy)['username'] as String).toLowerCase() ==
+                username.trim().toLowerCase()) {
+          await _store.delete(_verifierKey);
+        }
+        await _clearLocal();
+        _errorMessage = 'A palavra-passe desta conta mudou. Entre com a palavra-passe nova.';
+        notifyListeners();
       }
       return false;
+    }
+  }
+
+  /// Conta criada ou com senha mudada neste telemóvel e ainda na fila (o
+  /// servidor ainda não a conhece): não se trata como senha errada.
+  Future<bool> Function(String username)? hasPendingAccount;
+
+  /// Configuração inicial deste telemóvel:
+  /// - `null`: já há contas aqui, entra-se como sempre;
+  /// - `true`: o servidor ainda não tem gestor configurado (onboarding);
+  /// - `false`: o servidor já está configurado, o primeiro acesso é online.
+  /// Lança [ApiException] sem ligação.
+  Future<bool?> needsOnboarding() async {
+    if (await _hasAnyVerifier()) return null;
+    return !await _authService.setupConfigured();
+  }
+
+  Future<bool> _hasAnyVerifier() async {
+    if (await _store.read(_verifierKey) != null) return true;
+    final keys = await _store.keys();
+    return keys.any((k) => k.startsWith('$_verifierKey:'));
+  }
+
+  /// Onboarding: define o gestor no servidor e entra logo com ele. Devolve
+  /// uma mensagem de erro, ou `null`.
+  Future<String?> completeSetup({
+    required String fullName,
+    required String username,
+    required String password,
+  }) async {
+    try {
+      await _authService.setup(
+        fullName: fullName.trim(),
+        username: username.trim(),
+        password: password,
+      );
+      await login(username: username.trim(), password: password);
+      return null;
+    } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        return 'Sem ligação ao servidor. Verifique a internet.';
+      }
+      return e.message;
     }
   }
 

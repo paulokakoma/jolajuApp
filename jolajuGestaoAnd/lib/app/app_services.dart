@@ -39,6 +39,15 @@ class AppServices {
     );
     final outbox = OutboxSync(database: database, session: session, api: api);
     api.send = outbox.submit;
+    // Conta criada ou com senha mudada aqui e ainda na fila: o servidor ainda
+    // não a conhece, por isso uma recusa não quer dizer senha antiga.
+    session.hasPendingAccount = (_) async {
+      final rows = await (await database.database).rawQuery(
+        "SELECT 1 FROM outbox WHERE status IN ('PENDENTE','ENVIADO') "
+        "AND event_type IN ('COURIER_CREATED','COURIER_PASSWORD_RESET') LIMIT 1",
+      );
+      return rows.isNotEmpty;
+    };
     outbox.start();
     return AppServices(
       session: session,

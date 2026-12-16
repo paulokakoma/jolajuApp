@@ -14,6 +14,7 @@ abstract interface class SessionStore {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
   Future<void> delete(String key);
+  Future<List<String>> keys();
 }
 
 class SecureSessionStore implements SessionStore {
@@ -34,6 +35,9 @@ class SecureSessionStore implements SessionStore {
 
   @override
   Future<void> delete(String key) => _storage.delete(key: key);
+
+  @override
+  Future<List<String>> keys() async => (await _storage.readAll()).keys.toList();
 }
 
 /// Comunicação direta com `/auth/*`. Não usa [ApiClient] para evitar
@@ -93,6 +97,37 @@ class AuthService {
     } on Exception {
       // Sem rede: a sessão local é limpa de qualquer forma.
     }
+  }
+
+  /// Se o servidor já tem o gestor configurado (onboarding feito).
+  Future<bool> setupConfigured() async {
+    final response = await _request(
+      () => _http.get(_uri('/setup'), headers: {'Accept': 'application/json'}),
+    );
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    return !(decoded is Map && decoded['configured'] == false);
+  }
+
+  /// Configuração inicial: utilizador e senha do gestor.
+  Future<void> setup({
+    required String fullName,
+    required String username,
+    required String password,
+  }) async {
+    await _request(
+      () => _http.post(
+        _uri('/setup'),
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'fullName': fullName,
+          'username': username,
+          'password': password,
+        }),
+      ),
+    );
   }
 
   Future<UserProfile> me({required String accessToken}) async {

@@ -33,6 +33,9 @@ class _MemorySessionStore implements SessionStore {
 
   @override
   Future<void> delete(String key) async => values.remove(key);
+
+  @override
+  Future<List<String>> keys() async => values.keys.toList();
 }
 
 void main() {
@@ -105,7 +108,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Entrar'));
     await tester.pump();
 
-    expect(find.text('Indique o nome de acesso e a palavra-passe.'), findsOneWidget);
+    expect(
+      find.text('Indique o nome de acesso e a palavra-passe.'),
+      findsOneWidget,
+    );
     expect(session.isLoggedIn, isFalse);
   });
 }

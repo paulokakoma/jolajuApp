@@ -70,6 +70,12 @@ public class AdminBootstrap implements ApplicationRunner {
 		Role adminRole = roleRepository.findByCode(RoleCode.ADMIN)
 				.orElseThrow(() -> new IllegalStateException("Perfil ADMIN não encontrado."));
 
+		// Depois da configuração inicial o gestor pode ter outro nome: havendo
+		// já um administrador, não se cria outro com a senha inicial.
+		if (!userRepository.findByRole(RoleCode.ADMIN).isEmpty()
+				&& userRepository.findByUsernameIgnoreCase(username).isEmpty()) {
+			return;
+		}
 		userRepository.findByUsernameIgnoreCase(username).ifPresentOrElse(existing -> {
 			if (!existing.roleCodes().contains(RoleCode.ADMIN.name())) {
 				Set<Role> roles = new HashSet<>(existing.getRoles());

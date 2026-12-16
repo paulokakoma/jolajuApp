@@ -7,6 +7,7 @@ import '../core/auth/session_controller.dart';
 import '../core/theme/app_theme.dart';
 import '../data/sync/outbox_sync.dart';
 import 'home_shell.dart';
+import 'screens/onboarding_view.dart';
 import 'screens/operator_screen.dart';
 import 'widgets/common.dart';
 
@@ -67,6 +68,9 @@ class _SessionGateState extends State<SessionGate> {
   }
 }
 
+/// O que o ecrã de entrada mostra.
+enum _Mode { checking, login, onboarding, needsInternet }
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -79,6 +83,37 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _obscure = true;
   String? _error;
+  _Mode _mode = _Mode.checking;
+
+  /// Telemóvel sem contas: o primeiro acesso é online.
+  bool _firstAccess = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  /// Telemóvel novo: o servidor ainda não tem gestor → onboarding; já tem →
+  /// entra-se com a conta (precisa de internet desta vez).
+  Future<void> _check() async {
+    setState(() => _mode = _Mode.checking);
+    _Mode mode;
+    var first = false;
+    try {
+      final needs = await context.read<SessionController>().needsOnboarding();
+      first = needs != null;
+      mode = needs == true ? _Mode.onboarding : _Mode.login;
+    } catch (_) {
+      mode = _Mode.needsInternet;
+    }
+    if (mounted) {
+      setState(() {
+        _mode = mode;
+        _firstAccess = first;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -119,7 +154,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = context.watch<SessionController>().isBusy;
+    final session = context.watch<SessionController>();
+    final busy = session.isBusy;
+    final sessionError = session.errorMessage;
     return Scaffold(
       backgroundColor: AppTheme.background,
       body: SafeArea(
@@ -128,88 +165,133 @@ class _LoginScreenState extends State<LoginScreen> {
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Image.asset(
-                    'assets/branding/logo.png',
-                    height: 110,
-                    semanticLabel: 'Jolaju',
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Entrar na gestão',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Use a conta criada pela administração.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppTheme.textSecondary),
-                  ),
-                  const SizedBox(height: 28),
-                  TextField(
-                    controller: _user,
-                    textInputAction: TextInputAction.next,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome de acesso',
-                      prefixIcon: Icon(Icons.person_outline),
+              child: switch (_mode) {
+                _Mode.checking => const Padding(
+                  padding: EdgeInsets.all(48),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                _Mode.onboarding => const OnboardingView(),
+                _Mode.needsInternet => _needsInternet(),
+                _Mode.login => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Image.asset(
+                      'assets/branding/logo.png',
+                      height: 110,
+                      semanticLabel: 'Jolaju',
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _password,
-                    obscureText: _obscure,
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      labelText: 'Palavra-passe',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        onPressed: () => setState(() => _obscure = !_obscure),
-                        icon: Icon(
-                          _obscure
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
+                    const SizedBox(height: 24),
+                    Text(
+                      'Entrar na gestão',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _firstAccess
+                          ? 'Primeiro acesso neste telemóvel: entre com a sua '
+                                'conta. Desta vez é preciso internet; depois '
+                                'funciona também sem ligação.'
+                          : 'Use a conta criada pela administração.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppTheme.textSecondary),
+                    ),
+                    const SizedBox(height: 28),
+                    TextField(
+                      controller: _user,
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome de acesso',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _password,
+                      obscureText: _obscure,
+                      onSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        labelText: 'Palavra-passe',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                          icon: Icon(
+                            _obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  AnimatedSize(
-                    duration: Motion.of(context, Motion.quick),
-                    child: _error == null
-                        ? const SizedBox(height: 16)
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _error!,
-                              style: const TextStyle(color: AppTheme.danger),
+                    AnimatedSize(
+                      duration: Motion.of(context, Motion.quick),
+                      child: (_error ?? sessionError) == null
+                          ? const SizedBox(height: 16)
+                          : Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                (_error ?? sessionError)!,
+                                style: const TextStyle(color: AppTheme.danger),
+                              ),
                             ),
-                          ),
-                  ),
-                  FilledButton(
-                    onPressed: busy ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
                     ),
-                    child: busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('Entrar'),
-                  ),
-                ],
-              ),
+                    FilledButton(
+                      onPressed: busy ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      child: busy
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Entrar'),
+                    ),
+                  ],
+                ),
+              },
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _needsInternet() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Image.asset('assets/branding/logo.png', height: 110),
+      const SizedBox(height: 24),
+      const Icon(
+        Icons.wifi_off_rounded,
+        size: 40,
+        color: AppTheme.textSecondary,
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Ligue o telemóvel à internet',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'É o primeiro acesso neste telemóvel: a conta vem do servidor. '
+        'Depois disso a app funciona também sem ligação.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: AppTheme.textSecondary),
+      ),
+      const SizedBox(height: 24),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        onPressed: _check,
+        icon: const Icon(Icons.refresh_rounded),
+        label: const Text('Tentar outra vez'),
+      ),
+    ],
+  );
 }

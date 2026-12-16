@@ -21,16 +21,5 @@ class AppConfig {
   static const Duration requestTimeout = Duration(seconds: 90);
   static const Duration refreshTimeout = Duration(seconds: 90);
 
-  /// Gestor inicial, igual ao `bootstrap-admin` da API: existe também neste
-  /// telefone, para entrar com ou sem ligação ao servidor.
-  static const String bootstrapUsername = String.fromEnvironment(
-    'JOLAJU_ADMIN_USERNAME',
-    defaultValue: 'admin',
-  );
-  static const String bootstrapPassword = String.fromEnvironment(
-    'JOLAJU_ADMIN_PASSWORD',
-    defaultValue: 'admin123',
-  );
-
   static const int syncBatchSize = 50;
 }

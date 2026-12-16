@@ -46,22 +46,6 @@ class AppConfig {
     return !(kDebugMode && Platform.isMacOS);
   }
 
-  /// Utilizador inicial, igual ao `bootstrap-admin` da API
-  /// (`JOLAJU_ADMIN_USERNAME` / `JOLAJU_ADMIN_PASSWORD`). Existe nas duas bases
-  /// de dados, por isso entra com ou sem ligação ao servidor.
-  static const String bootstrapUsername = String.fromEnvironment(
-    'JOLAJU_ADMIN_USERNAME',
-    defaultValue: 'admin',
-  );
-  static const String bootstrapPassword = String.fromEnvironment(
-    'JOLAJU_ADMIN_PASSWORD',
-    defaultValue: 'admin123',
-  );
-  static const String bootstrapFullName = String.fromEnvironment(
-    'JOLAJU_ADMIN_NAME',
-    defaultValue: 'Administrador',
-  );
-
   static const String apiPrefix = '/api/v1';
 
   /// Fuso oficial de apresentação. As datas são guardadas em UTC.

@@ -132,6 +132,11 @@ public class User {
 		touch();
 	}
 
+	public void changeUsername(String username) {
+		this.username = username;
+		touch();
+	}
+
 	public void changeEmail(String email) {
 		this.email = email;
 		touch();
