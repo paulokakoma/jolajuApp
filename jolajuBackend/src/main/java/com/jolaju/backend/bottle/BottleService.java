@@ -64,7 +64,7 @@ public class BottleService {
 			BottleMovementRepository movementRepository, BottleOccurrenceRepository occurrenceRepository,
 			BottleCountRepository countRepository, BottleCountItemRepository countItemRepository,
 			CodeSequenceService codeSequenceService, EventRecorder eventRecorder,
-			SyncChangeRecorder changeRecorder) {
+			SyncChangeRecorder changeRecorder, com.jolaju.backend.client.ClientRepository clientRepository) {
 		this.typeRepository = typeRepository;
 		this.bottleRepository = bottleRepository;
 		this.movementRepository = movementRepository;
@@ -74,7 +74,10 @@ public class BottleService {
 		this.codeSequenceService = codeSequenceService;
 		this.eventRecorder = eventRecorder;
 		this.changeRecorder = changeRecorder;
+		this.clientRepository = clientRepository;
 	}
+
+	private final com.jolaju.backend.client.ClientRepository clientRepository;
 
 	@Transactional
 	public BottleTypeResponse createType(BottleTypeRequest request) {
@@ -197,6 +200,14 @@ public class BottleService {
 					bottle.getPhysicalState(), bottle.getHolderType(), bottle.getHolderId(),
 					request.toState(), request.toHolderType(), request.toHolderId(),
 					actor, deviceId, request.reason(), request.notes(), now, correlationId);
+			// Sai de um cliente (recolha): fica registado quem o teve por último.
+			if (bottle.getHolderType() == HolderType.CLIENTE && bottle.getHolderId() != null
+					&& request.toHolderType() != HolderType.CLIENTE) {
+				UUID clientId = bottle.getHolderId();
+				String name = clientRepository.findById(clientId)
+						.map(com.jolaju.backend.client.Client::getName).orElse(null);
+				bottle.returnedFrom(clientId, name, now);
+			}
 			bottle.apply(request.toState(), request.toHolderType(), request.toHolderId(), newCondition, now);
 			bottleRepository.save(bottle);
 			changeRecorder.record("BOTTLE", bottle.getId(), "UPDATED", BottleResponse.from(bottle),
@@ -386,9 +397,15 @@ public class BottleService {
 		boolean ok = switch (type) {
 			case LOAD_TO_COURIER -> bottle.getPhysicalState() == BottleState.CHEIO && bottle.getHolderType() == HolderType.ARMAZEM
 					&& toState == BottleState.CHEIO && toHolderType == HolderType.ENTREGADOR;
-			case DELIVER_TO_CLIENT -> bottle.getPhysicalState() == BottleState.CHEIO && bottle.getHolderType() == HolderType.ENTREGADOR
+			// O entregador é externo: o garrafão cheio sai do armazém direto para
+			// o cliente (o ENTREGADOR fica só para dados antigos).
+			case DELIVER_TO_CLIENT -> bottle.getPhysicalState() == BottleState.CHEIO
+					&& (bottle.getHolderType() == HolderType.ARMAZEM || bottle.getHolderType() == HolderType.ENTREGADOR)
 					&& toState == BottleState.CHEIO && toHolderType == HolderType.CLIENTE;
-			case COLLECT_EMPTY -> bottle.getPhysicalState() == BottleState.VAZIO && bottle.getHolderType() == HolderType.CLIENTE
+			// No sistema o garrafão do cliente ainda está CHEIO (foi entregue
+			// cheio); na recolha já vem vazio.
+			case COLLECT_EMPTY -> (bottle.getPhysicalState() == BottleState.VAZIO || bottle.getPhysicalState() == BottleState.CHEIO)
+					&& bottle.getHolderType() == HolderType.CLIENTE
 					&& toState == BottleState.VAZIO && (toHolderType == HolderType.ENTREGADOR || toHolderType == HolderType.ARMAZEM);
 			case COLLECT_FULL -> bottle.getPhysicalState() == BottleState.CHEIO && bottle.getHolderType() == HolderType.CLIENTE
 					&& toState == BottleState.CHEIO && (toHolderType == HolderType.ENTREGADOR || toHolderType == HolderType.ARMAZEM);

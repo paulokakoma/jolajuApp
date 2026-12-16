@@ -26,6 +26,26 @@ class BottlesScreen extends StatefulWidget {
 
 class _BottlesScreenState extends State<BottlesScreen> {
   HolderType? _holderFilter;
+
+  /// Garrafões que voltaram de clientes (controlo de danos), mais recentes
+  /// primeiro.
+  List<Map<String, dynamic>> _returned = const [];
+
+  Future<List<Map<String, dynamic>>> _returnedBottles() async {
+    final all = await context.read<AppDependencies>().catalog.bottlesOf(
+      holderType: 'ARMAZEM',
+      size: 5000,
+    );
+    return all
+        .where((b) => (b['lastClientName'] ?? '').toString().isNotEmpty)
+        .toList()
+      ..sort(
+        (a, b) => '${b['lastReturnedAt'] ?? ''}'.compareTo(
+          '${a['lastReturnedAt'] ?? ''}',
+        ),
+      );
+  }
+
   BottleTotals _totals = const BottleTotals(full: 0, empty: 0, damaged: 0);
   List<BottleBalance> _balances = const [];
   List<BottleMovement> _movements = const [];
@@ -50,8 +70,10 @@ class _BottlesScreenState extends State<BottlesScreen> {
       final totals = await repo.totals();
       final balances = await repo.balances(holderType: _holderFilter);
       final movements = await repo.movements();
+      final returned = await _returnedBottles();
       if (!mounted) return;
       setState(() {
+        _returned = returned;
         _totals = totals;
         _balances = balances;
         _movements = movements;
@@ -351,7 +373,7 @@ class _BottlesScreenState extends State<BottlesScreen> {
     final tokens = JolajuTokens.of(context);
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Padding(
         padding: const EdgeInsets.all(JolajuSpacing.x8),
         child: Column(
@@ -414,6 +436,7 @@ class _BottlesScreenState extends State<BottlesScreen> {
                         tabs: [
                           Tab(text: 'Saldos por detentor'),
                           Tab(text: 'Histórico de movimentos'),
+                          Tab(text: 'Recolhidos'),
                         ],
                       ),
                     ),
@@ -595,6 +618,61 @@ class _BottlesScreenState extends State<BottlesScreen> {
                                             DataCell(
                                               SyncStatusChip(
                                                 syncStatus: m.syncStatus,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+
+                        // Tab 3: Recolhidos, com o último cliente
+                        SectionCard(
+                          title: 'Garrafões recolhidos',
+                          subtitle: 'No armazém, com o último cliente que os teve (controlo de danos)',
+                          padding: EdgeInsets.zero,
+                          child: _returned.isEmpty
+                              ? const EmptyState(
+                                  icon: Icons.assignment_return_outlined,
+                                  title: 'Ainda sem garrafões recolhidos',
+                                  message: 'Quando o entregador recolhe um garrafão, aparece aqui com o cliente de onde veio.',
+                                )
+                              : TableScroll(
+                                  child: DataTable(
+                                    columns: const [
+                                      DataColumn(label: Text('CÓDIGO')),
+                                      DataColumn(label: Text('ESTADO')),
+                                      DataColumn(label: Text('ÚLTIMO CLIENTE')),
+                                      DataColumn(label: Text('RECOLHIDO EM')),
+                                    ],
+                                    rows: [
+                                      for (final b in _returned)
+                                        DataRow(
+                                          cells: [
+                                            DataCell(
+                                              Text('${b['code'] ?? '—'}'),
+                                            ),
+                                            DataCell(
+                                              Text(
+                                                switch ('${b['physicalState']}') {
+                                                  'VAZIO' => 'Vazio',
+                                                  'CHEIO' => 'Cheio',
+                                                  'DANIFICADO' => 'Danificado',
+                                                  final other => other,
+                                                },
+                                              ),
+                                            ),
+                                            DataCell(
+                                              Text('${b['lastClientName']}'),
+                                            ),
+                                            DataCell(
+                                              Text(
+                                                Formats.dateTime(
+                                                  DateTime.tryParse(
+                                                    '${b['lastReturnedAt'] ?? ''}',
+                                                  )?.toLocal(),
+                                                ),
                                               ),
                                             ),
                                           ],

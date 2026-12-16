@@ -375,17 +375,18 @@ class HttpRemoteApiService implements RemoteApiService {
       final id = await _bottleIdByCode(code);
       if (id != null) collected.add(id);
     }
-    // Garrafões cheios entregues (GAR-<número>, um por garrafão): passam para
-    // o nome do cliente. Só vão no pedido os que estão com o entregador e
-    // cheios (regra da API); os outros ficam nas notas, para a gestão
-    // corrigir, sem bloquear a conclusão da entrega.
+    // Garrafões cheios entregues (GAR-<número>, um por garrafão): saem do
+    // armazém direto para o nome do cliente (o entregador é externo, nunca
+    // fica com garrafões). Os que não estão cheios no armazém ficam nas
+    // notas, para a gestão corrigir, sem bloquear a conclusão da entrega.
     final deliveredIds = <String>[];
     final notMoved = <String>[];
     for (final code in local.codigosEntregues) {
       final bottle = await _bottleByCode(code);
       final id =
           bottle != null &&
-              bottle['holderType'] == 'ENTREGADOR' &&
+              (bottle['holderType'] == 'ARMAZEM' ||
+                  bottle['holderType'] == 'ENTREGADOR') &&
               bottle['physicalState'] == 'CHEIO'
           ? bottle['id']?.toString()
           : null;
@@ -400,7 +401,7 @@ class HttpRemoteApiService implements RemoteApiService {
         local.observacoes!.trim(),
       if (notMoved.isNotEmpty)
         '${notMoved.length == 1 ? 'Garrafão entregue' : 'Garrafões entregues'}: '
-            '${notMoved.join(', ')} (não estava${notMoved.length == 1 ? '' : 'm'} com o entregador)',
+            '${notMoved.join(', ')} (não estava${notMoved.length == 1 ? '' : 'm'} cheio${notMoved.length == 1 ? '' : 's'} no armazém)',
     ].join(' · ');
     await _post('/deliveries/${local.id}/complete', {
       'items': [

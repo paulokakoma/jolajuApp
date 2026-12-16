@@ -171,6 +171,25 @@ class DeliveryRepository {
     return updated;
   }
 
+  /// A versão do servidor não traz os garrafões que o entregador indicou
+  /// (entregues e recolhidos): mantém-se o registo feito no telemóvel.
+  static Delivery _keepCourierRecord(Delivery remote, Delivery local) {
+    return remote.copyWith(
+      isSynced: true,
+      galaoReceber: remote.galaoReceber.trim().isEmpty
+          ? local.galaoReceber
+          : null,
+      garrafaoVazioRecolhido:
+          remote.garrafaoVazioRecolhido || local.garrafaoVazioRecolhido,
+      qtdGarrafoesVaziosRecolhidos: remote.galaoesVaziosRecolhidos.isEmpty
+          ? local.qtdGarrafoesVaziosRecolhidos
+          : null,
+      galaoesVaziosRecolhidos: remote.galaoesVaziosRecolhidos.isEmpty
+          ? local.galaoesVaziosRecolhidos
+          : null,
+    );
+  }
+
   Future<({List<Delivery> deliveries, SyncResult result})> syncWithServer({
     required String driverId,
   }) async {
@@ -215,7 +234,7 @@ class DeliveryRepository {
       } else if (stillPending.contains(existing.id)) {
         merged.add(existing);
       } else {
-        merged.add(remoteItem.copyWith(isSynced: true));
+        merged.add(_keepCourierRecord(remoteItem, existing));
       }
     }
 

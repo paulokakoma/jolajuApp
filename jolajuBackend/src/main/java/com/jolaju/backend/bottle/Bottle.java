@@ -39,6 +39,16 @@ public class Bottle {
 	@Column(name = "holder_id")
 	private UUID holderId;
 
+	/** Último cliente que teve o garrafão (controlo de danos). */
+	@Column(name = "last_client_id")
+	private UUID lastClientId;
+
+	@Column(name = "last_client_name", length = 120)
+	private String lastClientName;
+
+	@Column(name = "last_returned_at")
+	private Instant lastReturnedAt;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private BottleCondition condition;
@@ -89,6 +99,17 @@ public class Bottle {
 		this.condition = newCondition;
 		this.updatedAt = now;
 	}
+
+	/** O garrafão saiu do cliente [clientId] (recolha). */
+	public void returnedFrom(UUID clientId, String clientName, Instant now) {
+		this.lastClientId = clientId;
+		this.lastClientName = clientName;
+		this.lastReturnedAt = now;
+	}
+
+	public UUID getLastClientId() { return lastClientId; }
+	public String getLastClientName() { return lastClientName; }
+	public Instant getLastReturnedAt() { return lastReturnedAt; }
 
 	public void markRegularized(String newCode, Instant now) {
 		this.code = newCode;

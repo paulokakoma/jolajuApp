@@ -257,9 +257,11 @@ class _BottlesView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = context.read<AppServices>().api;
-    return AsyncView<List<Json>>(
-      load: api.bottleBalances,
-      builder: (context, rows, reload) {
+    return AsyncView<(List<Json>, List<Json>)>(
+      load: () async =>
+          (await api.bottleBalances(), await api.returnedBottles()),
+      builder: (context, data, reload) {
+        final (rows, returned) = data;
         final totals = <String, Map<String, int>>{};
         for (final r in rows) {
           final holder = r.str('holderType');
@@ -322,6 +324,42 @@ class _BottlesView extends StatelessWidget {
                     ),
                   ),
                 ),
+            // Recolhidos: de que cliente veio cada garrafão (controlo de danos).
+            Panel(
+              title: 'Recolhidos (${returned.length})',
+              padding: EdgeInsets.zero,
+              child: returned.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Quando o entregador recolhe um garrafão, aparece aqui com o cliente de onde veio.',
+                        style: TextStyle(color: AppTheme.textSecondary),
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (final b in returned.take(100))
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(
+                              Icons.assignment_return_outlined,
+                            ),
+                            title: Text(
+                              '${b.str('code')} · ${switch (b.str('physicalState')) {
+                                'VAZIO' => 'Vazio',
+                                'CHEIO' => 'Cheio',
+                                'DANIFICADO' => 'Danificado',
+                                final o => o,
+                              }}',
+                            ),
+                            subtitle: Text(
+                              'Último cliente: ${b.str('lastClientName')} · '
+                              '${Formatters.dateTime(b.date('lastReturnedAt'))}',
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
           ],
         );
       },

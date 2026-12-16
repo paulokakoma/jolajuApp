@@ -248,10 +248,10 @@ public class DeliveryService {
 					"Entrega " + delivery.getCode(), request.notes()), actor, deviceId);
 		}
 		if (request != null && request.collectedEmptyBottleIds() != null && !request.collectedEmptyBottleIds().isEmpty()) {
-			UUID toHolder = delivery.getCourierId();
-			HolderType toType = toHolder == null ? HolderType.ARMAZEM : HolderType.ENTREGADOR;
+			// Os vazios recolhidos voltam direto ao armazém (o entregador nunca
+			// fica com garrafões).
 			bottleService.move(new BottleMoveRequest(request.collectedEmptyBottleIds(), BottleMovementType.COLLECT_EMPTY,
-					BottleState.VAZIO, toType, toHolder, correlationId,
+					BottleState.VAZIO, HolderType.ARMAZEM, null, correlationId,
 					"Recolha na entrega " + delivery.getCode(), request.notes()), actor, deviceId);
 		}
 

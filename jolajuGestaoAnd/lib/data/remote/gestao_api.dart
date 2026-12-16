@@ -332,6 +332,21 @@ class GestaoApi {
     ];
   }
 
+  /// Garrafões que voltaram de clientes e estão no armazém, com o último
+  /// cliente (controlo de danos); mais recentes primeiro.
+  Future<List<Json>> returnedBottles() async =>
+      (await local.all(bottle_))
+          .where(
+            (b) =>
+                b['active'] != false &&
+                b.str('holderType') == 'ARMAZEM' &&
+                b.str('lastClientName').isNotEmpty,
+          )
+          .toList()
+        ..sort(
+          (a, b) => b.str('lastReturnedAt').compareTo(a.str('lastReturnedAt')),
+        );
+
   /// Garrafões de um detentor (ex.: em nome de um cliente).
   Future<List<Json>> bottlesOf(
     String holderType, {
