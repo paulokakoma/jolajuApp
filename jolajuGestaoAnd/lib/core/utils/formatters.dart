@@ -27,10 +27,10 @@ class Formatters {
 
   static String compactMoney(num value) {
     if (value.abs() >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)} M Kz';
+      return '${(value / 1000000).toStringAsFixed(1).replaceAll('.', ',')} M Kz';
     }
     if (value.abs() >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)} mil Kz';
+      return '${(value / 1000).toStringAsFixed(1).replaceAll('.', ',')} mil Kz';
     }
     return money(value);
   }

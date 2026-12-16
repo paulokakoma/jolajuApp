@@ -39,8 +39,13 @@ public class DeviceRegistryService {
 						throw ApiException.forbidden("DEVICE_REVOKED", "O dispositivo foi revogado.");
 					}
 					if (!device.getUserId().equals(actor.id())) {
-						throw ApiException.forbidden("DEVICE_NOT_BOUND",
-								"O dispositivo está vinculado a outro utilizador.");
+						// Na gestão o mesmo aparelho é partilhado (gestor e operador):
+						// passa para quem entrou. Só o entregador fica preso ao seu.
+						if (isCourierOnly(actor)) {
+							throw ApiException.forbidden("DEVICE_NOT_BOUND",
+									"O dispositivo está vinculado a outro utilizador.");
+						}
+						device.rebind(actor.id(), now);
 					}
 					device.touch(appVersion, now);
 					return deviceRepository.save(device);

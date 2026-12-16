@@ -215,7 +215,8 @@ Future<String?> _askText(
       ],
     ),
   );
-  controller.dispose();
+  // Sem dispose aqui: o diálogo ainda está a fechar (animação) e usaria o
+  // controlador já destruído.
   return value;
 }
 
@@ -446,8 +447,9 @@ class NewOrderForm extends StatefulWidget {
 class _NewOrderFormState extends State<NewOrderForm> {
   Json? _client;
   Json? _courier;
-  final _qty = TextEditingController(text: '2');
-  final _price = TextEditingController(text: '1500');
+  // Recarga habitual: 1 garrafão a 1 000 Kz (900 da água + 100 da entrega).
+  final _qty = TextEditingController(text: '1');
+  final _price = TextEditingController(text: '1000');
   final _notes = TextEditingController();
   DateTime _date = DateTime.now().add(const Duration(hours: 2));
   String? _error;

@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -49,7 +51,16 @@ class ReportExport {
     List<(String kind, String title, List<(String, double)> points)> charts =
         const [],
   }) async {
-    final doc = pw.Document();
+    // Letra com acentos (a Helvetica do PDF não tem ã, ç, é…).
+    final regular = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/Roboto-Regular.ttf'),
+    );
+    final bold = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/Roboto-Bold.ttf'),
+    );
+    final doc = pw.Document(
+      theme: pw.ThemeData.withFont(base: regular, bold: bold),
+    );
     final color = PdfColor.fromInt(accent);
     final palette = _palette(accent);
     final logoImage = logo == null
@@ -129,12 +140,16 @@ class ReportExport {
                   period,
                   style: const pw.TextStyle(color: PdfColors.white),
                 ),
+                // Numa linha própria: ao lado do período sobrepunha-se.
+                pw.Text(
+                  'Jolaju · Página ${context.pageNumber}/${context.pagesCount}',
+                  style: const pw.TextStyle(
+                    color: PdfColors.white,
+                    fontSize: 9,
+                  ),
+                ),
               ],
             ),
-          ),
-          pw.Text(
-            'Jolaju · Página ${context.pageNumber}/${context.pagesCount}',
-            style: const pw.TextStyle(color: PdfColors.white, fontSize: 9),
           ),
         ],
       ),
@@ -227,12 +242,31 @@ class ReportExport {
   }
 
   static String _axis(num v) => v >= 1000
-      ? '${(v / 1000).toStringAsFixed(v >= 10000 ? 0 : 1)} mil'
+      ? '${(v / 1000).toStringAsFixed(v >= 10000 ? 0 : 1).replaceAll('.', ',')} mil'
       : v.round().toString();
 
+  /// Rótulos do eixo X. Com um só ponto o eixo ficava com amplitude zero
+  /// (divisão por zero no PDF): junta-se uma posição vazia.
+  static List<String> _labels(List<(String, double)> points) {
+    final labels = [for (final p in points) p.$1];
+    if (labels.length < 2) labels.add('');
+    return labels;
+  }
+
+  /// Marcas do eixo Y em números redondos (1, 2, 2,5 ou 5 × 10ⁿ).
   static List<double> _ticks(double max) {
-    final top = max <= 0 ? 1.0 : max * 1.15;
-    return [for (var i = 0; i <= 4; i++) top * i / 4];
+    if (max <= 0) return [0, 1, 2, 3, 4];
+    final raw = max / 4;
+    final magnitude = math.pow(10, (math.log(raw) / math.ln10).floor());
+    final step = [
+      1,
+      2,
+      2.5,
+      5,
+      10,
+    ].map((m) => m * magnitude).firstWhere((s) => s >= raw).toDouble();
+    final count = (max / step).ceil() + 1;
+    return [for (var i = 0; i <= count; i++) step * i];
   }
 
   static pw.Widget _chart(
@@ -260,7 +294,7 @@ class ReportExport {
         return pw.Chart(
           grid: pw.CartesianGrid(
             xAxis: pw.FixedAxis.fromStrings(
-              [for (final p in points) p.$1],
+              _labels(points),
               marginStart: 10,
               marginEnd: 10,
               textStyle: const pw.TextStyle(fontSize: 6),
@@ -340,7 +374,7 @@ class ReportExport {
         return pw.Chart(
           grid: pw.CartesianGrid(
             xAxis: pw.FixedAxis.fromStrings(
-              [for (final p in points) p.$1],
+              _labels(points),
               marginStart: 18,
               marginEnd: 18,
               textStyle: const pw.TextStyle(fontSize: 6),

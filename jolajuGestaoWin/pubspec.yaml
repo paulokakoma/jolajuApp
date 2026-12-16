@@ -34,3 +34,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
+    # Letra com acentos para os PDF dos relatórios.
+    - assets/fonts/Roboto-Regular.ttf
+    - assets/fonts/Roboto-Bold.ttf

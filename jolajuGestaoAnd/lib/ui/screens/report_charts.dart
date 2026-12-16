@@ -182,7 +182,7 @@ class ReportChartCard extends StatelessWidget {
 }
 
 String _short(double v) => v >= 1000
-    ? Formatters.compactMoney(v).replaceAll(' AOA', '')
+    ? Formatters.compactMoney(v).replaceAll(' AOA', '').replaceAll(' Kz', '')
     : (v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1));
 
 class _Pie extends StatelessWidget {

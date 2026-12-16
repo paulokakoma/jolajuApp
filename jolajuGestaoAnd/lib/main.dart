@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app/app_services.dart';
+import 'core/auth/session_controller.dart';
+import 'data/sync/outbox_sync.dart';
 
 import 'core/theme/app_theme.dart';
 import 'ui/session_gate.dart';
@@ -11,7 +16,16 @@ const _defaultSplashDuration = Duration(milliseconds: 1900);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pt_PT');
-  runApp(const JolajuApp());
+  // Os serviços (base local, API, sincronização) ficam acima do Navigator:
+  // assim chegam a todos os ecrãs abertos por cima (Navigator.push) e aos
+  // diálogos. Se falharem aqui, o SessionGate tenta outra vez e mostra o erro.
+  AppServices? services;
+  try {
+    services = await AppServices.create();
+  } catch (_) {
+    services = null;
+  }
+  runApp(JolajuApp(services: services));
 }
 
 class JolajuApp extends StatelessWidget {
@@ -19,15 +33,37 @@ class JolajuApp extends StatelessWidget {
     super.key,
     this.welcomeStateStore,
     this.splashDuration = _defaultSplashDuration,
+    this.services,
   });
 
   final WelcomeStateStore? welcomeStateStore;
   final Duration splashDuration;
+  final AppServices? services;
 
   @override
   Widget build(BuildContext context) {
+    final services = this.services;
+    final app = _app();
+    if (services == null) return app;
+    return MultiProvider(
+      providers: [
+        Provider<AppServices>.value(value: services),
+        ChangeNotifierProvider<SessionController>.value(
+          value: services.session,
+        ),
+        ChangeNotifierProvider<OutboxSync>.value(value: services.outbox),
+      ],
+      child: app,
+    );
+  }
+
+  Widget _app() {
     return MaterialApp(
       title: 'Jolaju Gestão',
+      // Toda a app em português (calendários, botões e textos do sistema).
+      locale: const Locale('pt', 'PT'),
+      supportedLocales: const [Locale('pt', 'PT'), Locale('pt')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: _AppStartup(

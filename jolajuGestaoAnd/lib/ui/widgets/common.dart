@@ -211,7 +211,10 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
 
   Future<void> _reload() async {
     final next = widget.load();
-    setState(() => _future = next);
+    // Bloco (não seta): a seta devolveria o Future e o Flutter recusa.
+    setState(() {
+      _future = next;
+    });
     try {
       await next;
     } catch (_) {}

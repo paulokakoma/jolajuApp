@@ -20,7 +20,11 @@ class SessionGate extends StatefulWidget {
 }
 
 class _SessionGateState extends State<SessionGate> {
-  late final Future<AppServices> _services = AppServices.create();
+  // Normalmente já criados em main() (acima do Navigator); senão, cria aqui.
+  late final Future<AppServices> _services = () {
+    final existing = context.read<AppServices?>();
+    return existing != null ? Future.value(existing) : AppServices.create();
+  }();
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +141,13 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       final roles = session.user?.roles ?? const <String>{};
       if (!roles.any(
-        (r) => const {'ADMIN', 'MANAGER', 'FINANCE', 'WAREHOUSE'}.contains(r),
+        (r) => const {
+          'ADMIN',
+          'MANAGER',
+          'FINANCE',
+          'WAREHOUSE',
+          'OPERATOR',
+        }.contains(r),
       )) {
         await session.logout();
         setState(

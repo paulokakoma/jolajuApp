@@ -292,8 +292,12 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
             ),
           ),
           onPressed: () => Navigator.of(context).pop(value),
-          icon: Icon(icon, size: 24),
-          label: Text(text),
+          icon: Icon(icon, size: 22),
+          // Numa só linha: em ecrãs estreitos a letra encolhe, não parte.
+          label: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(text, maxLines: 1),
+          ),
         ),
       ),
     );
@@ -1095,6 +1099,9 @@ class _NewClientViewState extends State<_NewClientView> {
                       style: FilledButton.styleFrom(
                         backgroundColor: AppTheme.success,
                         foregroundColor: Colors.white,
+                        // O tema estica os botões a toda a largura; numa
+                        // linha, ao lado do total, isso parte o ecrã.
+                        minimumSize: const Size(0, 52),
                       ),
                       onPressed: _saving || _samePhone != null ? null : _save,
                       icon: const Icon(Icons.check_rounded),

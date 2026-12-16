@@ -413,7 +413,13 @@ class _SubscribeForm extends StatefulWidget {
 }
 
 class _SubscribeFormState extends State<_SubscribeForm> {
-  late String _planId = widget.plans.first.str('id');
+  // Por omissão: Plano Normal (6 000 Kz, de 5 em 5 dias), se existir.
+  late String _planId = widget.plans
+      .firstWhere(
+        (p) => p.str('id') == '00000000-0000-4000-9000-000000000001',
+        orElse: () => widget.plans.first,
+      )
+      .str('id');
   String? _promoId;
   DateTime _start = DateTime.now();
 

@@ -42,8 +42,19 @@ class OutboxSync extends ChangeNotifier {
   int revision = 0;
 
   /// Sem sincronização automática: só quando a pessoa carrega no botão.
+  /// A única exceção é a primeira vez num aparelho novo: ao entrar, recebe
+  /// os dados do servidor (senão a app abria vazia).
   void start() {
     refreshCounts();
+    session.addListener(_firstSyncOnLogin);
+  }
+
+  bool _firstSyncTried = false;
+
+  Future<void> _firstSyncOnLogin() async {
+    if (_firstSyncTried || !session.isLoggedIn) return;
+    _firstSyncTried = true;
+    if (await api.local.meta(_cursorKey) == null) await sync();
   }
 
   static const _cursorKey = 'sync.cursor';
@@ -89,6 +100,7 @@ class OutboxSync extends ChangeNotifier {
 
   @override
   void dispose() {
+    session.removeListener(_firstSyncOnLogin);
     _timer?.cancel();
     super.dispose();
   }
@@ -153,6 +165,9 @@ class OutboxSync extends ChangeNotifier {
     // Sem sessão no servidor (entrou offline): tenta abri-la; se não der,
     // fica para a próxima, sem tocar no trabalho local.
     if ((session.accessToken ?? '').isEmpty && !await session.refresh()) {
+      lastError =
+          'Sem ligação ao servidor. Verifique a internet e tente outra vez.';
+      notifyListeners();
       return;
     }
     syncing = true;
@@ -186,7 +201,9 @@ class OutboxSync extends ChangeNotifier {
         if (pulled > 0) revision++;
         lastSyncAt = DateTime.now();
       } on ApiException catch (error) {
-        lastError ??= error.isNetworkError ? null : error.message;
+        lastError ??= error.isNetworkError
+            ? 'Sem ligação ao servidor: não foi possível receber os dados.'
+            : error.message;
       }
       await refreshCounts();
     } on DatabaseException catch (error) {

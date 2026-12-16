@@ -71,6 +71,12 @@ public class UserDevice {
 		return active;
 	}
 
+	/** O aparelho passa a ser usado por outro utilizador (gestão partilhada). */
+	public void rebind(UUID newUserId, Instant now) {
+		this.userId = newUserId;
+		this.lastSeenAt = now;
+	}
+
 	public void touch(String appVersion, Instant now) {
 		this.lastSeenAt = now;
 		if (appVersion != null && !appVersion.isBlank()) {

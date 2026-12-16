@@ -292,7 +292,7 @@ class _ReportDetailsState extends State<_ReportDetails> {
       appBar: AppBar(
         backgroundColor: color,
         foregroundColor: onColor,
-        title: Text(r.label),
+        title: Text(r.label, style: const TextStyle(color: onColor)),
         actions: [
           IconButton(
             tooltip: 'Imprimir',
@@ -338,18 +338,30 @@ class _ReportDetailsState extends State<_ReportDetails> {
                     child: Row(
                       children: [
                         for (final x in _Range.values) ...[
-                          ChoiceChip(
-                            label: Text(x.label),
-                            selected: _range == x,
-                            showCheckmark: false,
-                            selectedColor: onColor,
-                            backgroundColor: onColor.withValues(alpha: 0.16),
-                            side: BorderSide.none,
-                            labelStyle: TextStyle(
-                              color: _range == x ? color : onColor,
-                              fontWeight: FontWeight.w600,
+                          // Pílula própria: o tema dos chips punha o fundo
+                          // branco e o texto (branco) desaparecia.
+                          Material(
+                            color: _range == x
+                                ? onColor
+                                : onColor.withValues(alpha: 0.18),
+                            shape: const StadiumBorder(),
+                            child: InkWell(
+                              customBorder: const StadiumBorder(),
+                              onTap: () => _pickRange(x),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  x.label,
+                                  style: TextStyle(
+                                    color: _range == x ? color : onColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ),
-                            onSelected: (_) => _pickRange(x),
                           ),
                           const SizedBox(width: 8),
                         ],
