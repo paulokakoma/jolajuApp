@@ -7,9 +7,7 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../data/sync/sync_service.dart';
 
 class SyncStatusPill extends StatelessWidget {
-  const SyncStatusPill({super.key, required this.onOpenSync});
-
-  final VoidCallback onOpenSync;
+  const SyncStatusPill({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -65,28 +63,26 @@ class SyncStatusPill extends StatelessWidget {
       semantics = 'Estado de sincronização local';
     }
 
+    // Um clique sincroniza (não abre o ecrã de sincronização).
     return Semantics(
       button: true,
       label: semantics,
-      child: Container(
-        height: 36,
-        decoration: BoxDecoration(
+      child: Tooltip(
+        message: 'Sincronizar agora (Ctrl+R)',
+        child: Material(
           color: bg,
-          borderRadius: JolajuRadius.allPill,
-          border: Border.all(color: fg.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              onTap: onOpenSync,
-              borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(JolajuRadius.pill),
-              ),
+          shape: StadiumBorder(
+            side: BorderSide(color: fg.withValues(alpha: 0.25)),
+          ),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: sync.syncing ? null : () => syncWithLogin(context),
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 180),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: JolajuSpacing.x3,
-                  vertical: JolajuSpacing.x1 + 2,
+                  vertical: JolajuSpacing.x2,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -107,6 +103,7 @@ class SyncStatusPill extends StatelessWidget {
                       label,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: fg,
+                        fontWeight: FontWeight.w600,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -114,24 +111,7 @@ class SyncStatusPill extends StatelessWidget {
                 ),
               ),
             ),
-            Container(width: 1, height: 18, color: fg.withValues(alpha: 0.2)),
-            Tooltip(
-              message: 'Sincronizar agora (Ctrl+R)',
-              child: InkWell(
-                onTap: sync.syncing ? null : () => syncWithLogin(context),
-                borderRadius: const BorderRadius.horizontal(
-                  right: Radius.circular(JolajuRadius.pill),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: JolajuSpacing.x2 + 2,
-                    vertical: JolajuSpacing.x1 + 2,
-                  ),
-                  child: Icon(Icons.refresh_rounded, size: 16, color: fg),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

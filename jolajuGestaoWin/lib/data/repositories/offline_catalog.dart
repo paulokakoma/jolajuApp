@@ -101,6 +101,9 @@ class OfflineCatalog {
   Future<List<Map<String, dynamic>>> listPromotions() async =>
       (await _all(promotion))..sort(_byName);
 
+  /// Todas as subscrições guardadas (lista de clientes do operador).
+  Future<List<Map<String, dynamic>>> allSubscriptions() => _all(subscription);
+
   Future<List<Map<String, dynamic>>> subscriptionsOf(String clientId) async =>
       (await _all(subscription))
           .where((s) => s['clientId']?.toString() == clientId)

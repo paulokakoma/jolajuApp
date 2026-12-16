@@ -97,7 +97,13 @@ public class SyncService {
 	@Transactional
 	public SyncPullResponse pull(String headerDeviceId, Long cursor, Integer limit, AuthenticatedUser actor) {
 		String deviceId = requireDevice(headerDeviceId);
-		long from = cursor == null ? 0L : Math.max(0L, cursor);
+		long requested = cursor == null ? 0L : Math.max(0L, cursor);
+		// Cursor à frente do último registo: veio de outro servidor (ex.: o
+		// Render, antes da Fly.io) ou de uma base reposta. Recomeça do início
+		// para o aparelho receber tudo o que este servidor tem.
+		long last = changeRepository.findTopByOrderByServerSequenceDesc()
+				.map(SyncChange::getServerSequence).orElse(0L);
+		final long from = requested > last ? 0L : requested;
 		int size = limit == null ? DEFAULT_PULL_LIMIT : Math.max(1, Math.min(limit, MAX_PULL_LIMIT));
 		deviceRegistry.ensureBound(deviceId, null, null, actor);
 

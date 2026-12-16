@@ -121,7 +121,8 @@ class ApiException implements Exception {
 
   factory ApiException.network([String? detail]) {
     return ApiException(
-      message: detail ??
+      message:
+          detail ??
           'Sem ligação ao servidor. Os dados locais continuam disponíveis.',
       code: 'NETWORK_ERROR',
       isNetworkError: true,

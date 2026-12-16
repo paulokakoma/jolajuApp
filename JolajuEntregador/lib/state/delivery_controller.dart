@@ -17,7 +17,7 @@ class DeliveryController extends ChangeNotifier {
 
   final DeliveryRepository _repository;
 
-  String _activeDriverId = 'drv-01';
+  String _activeDriverId = '';
   List<Delivery> _deliveries = [];
   bool _isLoading = false;
   bool _isSyncing = false;

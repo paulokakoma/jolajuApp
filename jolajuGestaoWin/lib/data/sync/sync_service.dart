@@ -258,9 +258,7 @@ class SyncController extends ChangeNotifier {
       const Duration(seconds: 45),
       (_) => refreshCounts(),
     );
-    _autoSync ??= Timer.periodic(autoSyncInterval, (_) {
-      if (service.api.hasSession && !syncing) syncNow();
-    });
+    // Sem sincronização automática: só quando a pessoa carrega no botão.
   }
 
   @override

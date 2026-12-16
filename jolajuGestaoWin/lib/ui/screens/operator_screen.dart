@@ -17,6 +17,7 @@ import '../../data/repositories/quick_sale.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/jolaju_snackbar.dart';
+import '../widgets/sync_status_pill.dart';
 
 /// Secções do operador (vendas rápidas e cadastro porta-a-porta).
 enum OperatorSection {
@@ -173,11 +174,19 @@ class _OperatorScreenState extends State<OperatorScreen> {
                       bottom: BorderSide(color: tokens.borderSubtle),
                     ),
                   ),
-                  child: Text(
-                    _section.label,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _section.label,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      // Sincronizar é sempre manual: um clique aqui.
+                      const SyncStatusPill(),
+                    ],
                   ),
                 ),
                 Expanded(
@@ -185,8 +194,8 @@ class _OperatorScreenState extends State<OperatorScreen> {
                     OperatorSection.sale => const _QuickSaleView(),
                     OperatorSection.deliveries => const _TodayDeliveriesView(),
                     OperatorSection.newClient => const _NewClientView(),
-                    // Restantes secções: a construir.
-                    _ => const SizedBox.expand(),
+                    OperatorSection.clients => const _ClientsView(),
+                    OperatorSection.today => const _TodaySalesView(),
                   },
                 ),
               ],
@@ -292,7 +301,7 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
     final deps = context.read<AppDependencies>();
     final seller = context.read<AuthController>().displayName;
     await _sales.sell(product, price, quantity, seller);
-    unawaited(deps.sync.syncNow());
+    unawaited(deps.sync.refreshCounts());
     await _load();
     if (mounted) {
       showJolajuSnack(
@@ -727,7 +736,7 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
           at.minute,
         ),
       );
-      unawaited(deps.sync.syncNow());
+      unawaited(deps.sync.refreshCounts());
       await _load();
       if (mounted) {
         showJolajuSnack(
@@ -774,11 +783,12 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
             Container(
               margin: const EdgeInsets.only(bottom: JolajuSpacing.x2),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
                 borderRadius: JolajuRadius.allMd,
                 border: Border.all(color: tokens.borderSubtle),
               ),
               child: ListTile(
+                tileColor: theme.colorScheme.surface,
+                shape: RoundedRectangleBorder(borderRadius: JolajuRadius.allMd),
                 leading: Text(
                   Formats.time(d.scheduledAt),
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -907,7 +917,13 @@ class _NewClientViewState extends State<_NewClientView> {
       final active = plans.where((p) => p['active'] != false).toList();
       setState(() {
         _plans = active;
-        _planId ??= active.isEmpty ? null : active.first['id']?.toString();
+        // Por omissão: Plano Normal (6 000 Kz, de 5 em 5 dias).
+        _planId ??=
+            active.any((p) => p['id'] == '00000000-0000-4000-9000-000000000001')
+            ? '00000000-0000-4000-9000-000000000001'
+            : active.isEmpty
+            ? null
+            : active.first['id']?.toString();
       });
     });
   }
@@ -1003,8 +1019,6 @@ class _NewClientViewState extends State<_NewClientView> {
   }
 
   bool get _plausibleName => _cleanName.split(' ').every(_plausibleWord);
-
-  bool get _validName => _hasTwoNames && _plausibleName;
 
   String? get _nameError => _cleanName.isNotEmpty && !_plausibleName
       ? 'Nome inválido: verifique a escrita'
@@ -1105,7 +1119,7 @@ class _NewClientViewState extends State<_NewClientView> {
           clientId: client.id,
         );
       }
-      unawaited(deps.sync.syncNow());
+      unawaited(deps.sync.refreshCounts());
       if (!mounted) return;
       showJolajuSnack(context, '${client.name} registado.');
       // Casa seguinte: mantém a quadra, o tipo e o plano.
@@ -1488,6 +1502,606 @@ class _FieldToggle<T> extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Clientes (operador): pesquisa, filtro por tipo e lista paginada de 7 em
+/// 7; tocar abre a ficha (só consulta). Tudo da base deste computador.
+class _ClientsView extends StatefulWidget {
+  const _ClientsView();
+
+  @override
+  State<_ClientsView> createState() => _ClientsViewState();
+}
+
+class _ClientRow {
+  const _ClientRow(this.client, this.subscribed, this.subscription);
+  final Client client;
+  final bool subscribed;
+  final Map<String, dynamic>? subscription;
+}
+
+class _ClientsViewState extends State<_ClientsView> {
+  static const _pageSize = 7;
+  final _search = TextEditingController();
+  Timer? _debounce;
+  String? _type; // null = todos; 'SUBSCRITO' / 'INDEPENDENTE'
+  int _page = 0;
+  List<_ClientRow>? _rows;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final deps = context.read<AppDependencies>();
+    final term = _search.text.trim().toLowerCase();
+    final rows = await deps.database.db.query(
+      'clients',
+      where: term.isEmpty
+          ? null
+          : '(LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(code) LIKE ?)',
+      whereArgs: term.isEmpty ? null : ['%$term%', '%$term%', '%$term%'],
+      orderBy: 'name COLLATE NOCASE',
+      limit: 500,
+    );
+    final subs = <String, Map<String, dynamic>>{};
+    for (final s in await deps.catalog.allSubscriptions()) {
+      if (s['status'] == 'ATIVA') subs[s['clientId']?.toString() ?? ''] = s;
+    }
+    final list = [
+      for (final r in rows)
+        () {
+          final c = Client.fromDbMap(r);
+          final sub = subs[c.id];
+          final type = r['customer_type'] as String?;
+          return _ClientRow(c, type == 'SUBSCRITO' || sub != null, sub);
+        }(),
+    ];
+    if (!mounted) return;
+    setState(() {
+      _rows = list;
+      _page = 0;
+    });
+  }
+
+  void _onSearch(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), _load);
+  }
+
+  static String address(Client c) {
+    final building = c.building ?? '';
+    final isBuilding =
+        c.residenceType == ResidenceType.predio ||
+        c.residenceType == ResidenceType.apartamento;
+    if (isBuilding) {
+      return 'Quadra ${c.block} · Prédio $building'
+          '${(c.apartment ?? '').isEmpty ? '' : ', Ap. ${c.apartment}'}';
+    }
+    return 'Quadra ${c.block}${building.isEmpty ? '' : ' · Casa $building'}';
+  }
+
+  Future<void> _open(_ClientRow row) async {
+    final deps = context.read<AppDependencies>();
+    final deliveries = (await deps.deliveries.forClient(row.client.id))
+      ..sort((a, b) => b.scheduledAt.compareTo(a.scheduledAt));
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) =>
+          _ClientCard(row: row, deliveries: deliveries.take(5).toList()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+    final all = _rows;
+    final rows = all
+        ?.where(
+          (r) => switch (_type) {
+            'SUBSCRITO' => r.subscribed,
+            'INDEPENDENTE' => !r.subscribed,
+            _ => true,
+          },
+        )
+        .toList();
+    final pages = rows == null ? 0 : (rows.length / _pageSize).ceil();
+    final page = rows?.skip(_page * _pageSize).take(_pageSize).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(JolajuSpacing.x6),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _search,
+                onChanged: _onSearch,
+                decoration: const InputDecoration(
+                  hintText: 'Pesquisar por nome, telefone ou código',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(width: JolajuSpacing.x3),
+            SizedBox(
+              width: 420,
+              child: _FieldToggle<String?>(
+                value: _type,
+                onChanged: (v) => setState(() {
+                  _type = v;
+                  _page = 0;
+                }),
+                options: const [
+                  (null, Icons.groups_outlined, 'Todos'),
+                  ('SUBSCRITO', Icons.event_repeat, 'Subscritos'),
+                  ('INDEPENDENTE', Icons.water_drop_outlined, 'Independentes'),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JolajuSpacing.x4),
+        if (rows == null)
+          const Center(child: CircularProgressIndicator())
+        else if (rows.isEmpty)
+          const EmptyState(
+            icon: Icons.groups_outlined,
+            title: 'Sem clientes',
+            message: 'Os clientes registados aparecem aqui.',
+          )
+        else ...[
+          Text(
+            '${rows.length} ${rows.length == 1 ? 'cliente' : 'clientes'}',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: JolajuSpacing.x2),
+          for (final r in page!)
+            Container(
+              margin: const EdgeInsets.only(bottom: JolajuSpacing.x2),
+              decoration: BoxDecoration(
+                borderRadius: JolajuRadius.allMd,
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: ListTile(
+                tileColor: theme.colorScheme.surface,
+                shape: RoundedRectangleBorder(borderRadius: JolajuRadius.allMd),
+                onTap: () => _open(r),
+                leading: CircleAvatar(
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  child: Text(
+                    r.client.name.isEmpty
+                        ? '?'
+                        : r.client.name[0].toUpperCase(),
+                    style: TextStyle(color: theme.colorScheme.primary),
+                  ),
+                ),
+                title: Text(r.client.name),
+                subtitle: Text(
+                  [
+                    r.client.phone,
+                    address(r.client),
+                    if (r.subscription != null)
+                      '${r.subscription!['planName'] ?? 'Plano'}'
+                          '${r.subscription!['nextDelivery'] == null ? '' : ' · próxima ${Formats.date(DateTime.tryParse('${r.subscription!['nextDelivery']}'))}'}',
+                  ].join(' · '),
+                ),
+                trailing: StatusChip(
+                  label: r.subscribed ? 'Subscrito' : 'Independente',
+                  tone: r.subscribed ? SemanticTone.info : SemanticTone.neutral,
+                  icon: r.subscribed
+                      ? Icons.event_repeat
+                      : Icons.water_drop_outlined,
+                ),
+              ),
+            ),
+          if (pages > 1) ...[
+            const SizedBox(height: JolajuSpacing.x3),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  label: const Text('Anterior'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: JolajuSpacing.x4,
+                  ),
+                  child: Text('Página ${_page + 1} de $pages'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _page + 1 < pages
+                      ? () => setState(() => _page++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  label: const Text('Seguinte'),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+/// Ficha do cliente (só consulta).
+class _ClientCard extends StatelessWidget {
+  const _ClientCard({required this.row, required this.deliveries});
+
+  final _ClientRow row;
+  final List<Delivery> deliveries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+    final c = row.client;
+    final sub = row.subscription;
+
+    Widget line(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: JolajuSpacing.x2),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: tokens.textMuted),
+          const SizedBox(width: JolajuSpacing.x3),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+
+    Widget title(String text) => Padding(
+      padding: const EdgeInsets.only(
+        top: JolajuSpacing.x4,
+        bottom: JolajuSpacing.x2,
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          Expanded(child: Text(c.name)),
+          StatusChip(
+            label: row.subscribed ? 'Subscrito' : 'Independente',
+            tone: row.subscribed ? SemanticTone.info : SemanticTone.neutral,
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              line(Icons.badge_outlined, c.code),
+              line(Icons.phone_outlined, c.phone),
+              line(Icons.place_outlined, _ClientsViewState.address(c)),
+              if (sub != null) ...[
+                title('Subscrição'),
+                line(Icons.event_repeat, '${sub['planName'] ?? 'Plano'}'),
+                line(
+                  Icons.water_drop_outlined,
+                  '${sub['doneInCycle'] ?? 0} de ${sub['deliveriesInCycle'] ?? 0} '
+                  'entregas feitas neste ciclo',
+                ),
+                if (sub['nextDelivery'] != null)
+                  line(
+                    Icons.event_outlined,
+                    'Próxima: ${Formats.date(DateTime.tryParse('${sub['nextDelivery']}'))}',
+                  ),
+              ],
+              title('Últimas entregas'),
+              if (deliveries.isEmpty)
+                Text(
+                  'Ainda sem entregas.',
+                  style: TextStyle(color: tokens.textMuted),
+                )
+              else
+                for (final d in deliveries)
+                  line(
+                    Icons.local_shipping_outlined,
+                    '${Formats.date(d.scheduledAt)} · ${d.status.label}'
+                    '${d.courierName.isEmpty ? '' : ' · ${d.courierName}'}',
+                  ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Fechar'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Tipos de venda do operador, pela descrição gravada em cada movimento.
+enum _SaleKind {
+  quick('Venda rápida', 'Venda rápida · ', Icons.water_drop_outlined),
+  subscription('Subscrições', 'Subscrição · ', Icons.event_repeat),
+  kit('Kits', 'Kit galão + dispensador · ', Icons.inventory_2_outlined);
+
+  const _SaleKind(this.label, this.prefix, this.icon);
+  final String label;
+  final String prefix;
+  final IconData icon;
+
+  static _SaleKind? of(String description) {
+    for (final k in values) {
+      if (description.startsWith(k.prefix)) return k;
+    }
+    return null;
+  }
+}
+
+class _Sale {
+  const _Sale(this.kind, this.at, this.description, this.amount, this.method);
+  final _SaleKind kind;
+  final DateTime at;
+  final String description;
+  final double amount;
+  final String method;
+}
+
+/// Vendas de hoje (operador): total do dia, resumo por tipo e lista
+/// paginada de 7 em 7, só de consulta. Da base deste computador.
+class _TodaySalesView extends StatefulWidget {
+  const _TodaySalesView();
+
+  @override
+  State<_TodaySalesView> createState() => _TodaySalesViewState();
+}
+
+class _TodaySalesViewState extends State<_TodaySalesView> {
+  static const _pageSize = 7;
+  List<_Sale>? _sales;
+  _SaleKind? _filter;
+  int _page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final db = context.read<AppDependencies>().database.db;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day).toUtc();
+    final rows = await db.query(
+      'finance_movements',
+      columns: ['occurred_at', 'description', 'amount', 'payment_method'],
+      where: "movement_type = 'ENTRADA' AND occurred_at >= ?",
+      whereArgs: [start.toIso8601String()],
+      orderBy: 'occurred_at DESC',
+    );
+    final sales = <_Sale>[];
+    for (final r in rows) {
+      final description = r['description'] as String? ?? '';
+      final kind = _SaleKind.of(description);
+      if (kind == null) continue;
+      sales.add(
+        _Sale(
+          kind,
+          DateTime.tryParse(r['occurred_at'] as String? ?? '')?.toLocal() ??
+              now,
+          description,
+          (r['amount'] as num?)?.toDouble() ?? 0,
+          PaymentMethod.fromCode(r['payment_method'] as String?).label,
+        ),
+      );
+    }
+    if (mounted) setState(() => _sales = sales);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+    final sales = _sales;
+    if (sales == null) return const Center(child: CircularProgressIndicator());
+
+    final total = sales.fold<double>(0, (t, s) => t + s.amount);
+    final bottles = <String, int>{};
+    for (final s in sales.where((s) => s.kind == _SaleKind.quick)) {
+      final (label, qty) = QuickSales.parse(s.description);
+      bottles[label] = (bottles[label] ?? 0) + qty;
+    }
+    final shown = _filter == null
+        ? sales
+        : sales.where((s) => s.kind == _filter).toList();
+    final pages = (shown.length / _pageSize).ceil();
+
+    Widget summary(_SaleKind k) {
+      final items = sales.where((s) => s.kind == k).toList();
+      final sum = items.fold<double>(0, (t, s) => t + s.amount);
+      final detail = k == _SaleKind.quick && bottles.isNotEmpty
+          ? [
+              for (final p in QuickProduct.all)
+                if ((bottles[p.label] ?? 0) > 0)
+                  '${bottles[p.label]} × ${p.label}',
+            ].join(' · ')
+          : '${items.length} ${items.length == 1 ? 'venda' : 'vendas'}';
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(JolajuSpacing.x4),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: JolajuRadius.allMd,
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(k.icon, size: 18, color: theme.colorScheme.primary),
+                  const SizedBox(width: JolajuSpacing.x2),
+                  Text(k.label, style: theme.textTheme.titleSmall),
+                ],
+              ),
+              const SizedBox(height: JolajuSpacing.x2),
+              Text(
+                Formats.money(sum),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: tokens.textStrong,
+                ),
+              ),
+              Text(
+                detail,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(JolajuSpacing.x6),
+        children: [
+          Text(
+            'Total de hoje',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: tokens.textMuted,
+            ),
+          ),
+          Text(
+            Formats.money(total),
+            style: theme.textTheme.displaySmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: tokens.textStrong,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Text(
+            '${sales.length} ${sales.length == 1 ? 'venda' : 'vendas'}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: JolajuSpacing.x5),
+          Row(
+            children: [
+              summary(_SaleKind.quick),
+              const SizedBox(width: JolajuSpacing.x3),
+              summary(_SaleKind.subscription),
+              const SizedBox(width: JolajuSpacing.x3),
+              summary(_SaleKind.kit),
+            ],
+          ),
+          const SizedBox(height: JolajuSpacing.x5),
+          SizedBox(
+            width: 620,
+            child: _FieldToggle<_SaleKind?>(
+              value: _filter,
+              onChanged: (v) => setState(() {
+                _filter = v;
+                _page = 0;
+              }),
+              options: const [
+                (null, Icons.receipt_long_outlined, 'Todas'),
+                (_SaleKind.quick, Icons.water_drop_outlined, 'Venda rápida'),
+                (_SaleKind.subscription, Icons.event_repeat, 'Subscrições'),
+                (_SaleKind.kit, Icons.inventory_2_outlined, 'Kits'),
+              ],
+            ),
+          ),
+          const SizedBox(height: JolajuSpacing.x3),
+          if (shown.isEmpty)
+            const EmptyState(
+              icon: Icons.receipt_long_outlined,
+              title: 'Ainda sem vendas hoje',
+              message: 'As vendas confirmadas hoje aparecem aqui.',
+            )
+          else ...[
+            for (final s in shown.skip(_page * _pageSize).take(_pageSize))
+              Container(
+                margin: const EdgeInsets.only(bottom: JolajuSpacing.x2),
+                decoration: BoxDecoration(
+                  borderRadius: JolajuRadius.allMd,
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: ListTile(
+                  tileColor: theme.colorScheme.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: JolajuRadius.allMd,
+                  ),
+                  leading: Text(
+                    Formats.time(s.at),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  title: Text(s.description.substring(s.kind.prefix.length)),
+                  subtitle: Text('${s.kind.label} · ${s.method}'),
+                  trailing: Text(
+                    Formats.money(s.amount),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: tokens.success,
+                    ),
+                  ),
+                ),
+              ),
+            if (pages > 1)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    label: const Text('Anterior'),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: JolajuSpacing.x4,
+                    ),
+                    child: Text('Página ${_page + 1} de $pages'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _page + 1 < pages
+                        ? () => setState(() => _page++)
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    label: const Text('Seguinte'),
+                  ),
+                ],
+              ),
+          ],
         ],
       ),
     );

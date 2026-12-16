@@ -19,14 +19,20 @@ abstract final class Labels {
   /// Prazo de uma entrega por fazer: expira às 23:59 do dia agendado;
   /// nas 24 h antes fica "A expirar". `null` quando está em dia.
   static (String, Tone, IconData)? deadline(Json delivery, [DateTime? now]) {
-    if (!const {'PENDENTE', 'EM_ROTA', 'REMARCADA'}.contains(delivery.str('status'))) {
+    if (!const {
+      'PENDENTE',
+      'EM_ROTA',
+      'REMARCADA',
+    }.contains(delivery.str('status'))) {
       return null;
     }
-    final when = delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
+    final when =
+        delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
     if (when == null) return null;
     final end = DateTime(when.year, when.month, when.day, 23, 59, 59);
     final clock = now ?? DateTime.now();
-    if (clock.isAfter(end)) return ('Expirada', Tone.danger, Icons.event_busy_outlined);
+    if (clock.isAfter(end))
+      return ('Expirada', Tone.danger, Icons.event_busy_outlined);
     if (!clock.isBefore(end.subtract(const Duration(hours: 24)))) {
       return ('A expirar', Tone.warning, Icons.alarm_rounded);
     }

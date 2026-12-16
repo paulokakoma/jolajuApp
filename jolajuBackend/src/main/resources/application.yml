@@ -66,9 +66,12 @@ springdoc:
     path: /v3/api-docs
 
 jolaju:
-  whatsapp:
-    verify-token: ${JOLAJU_WHATSAPP_VERIFY_TOKEN:}
-    app-secret: ${JOLAJU_WHATSAPP_APP_SECRET:}
+  # SMS pela MIMO (token só em segredo do servidor).
+  sms:
+    mimo:
+      base-url: ${JOLAJU_MIMO_BASE_URL:https://api.mimo.it.ao/mimosms/v1}
+      token: ${JOLAJU_MIMO_TOKEN:}
+      sender: ${JOLAJU_MIMO_SENDER:}
   jwt:
     secret: ${JOLAJU_JWT_SECRET:dev-only-secret-change-me-please-32-chars-minimum}
     issuer: ${JOLAJU_JWT_ISSUER:jolaju}

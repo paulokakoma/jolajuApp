@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#52C8FF"/><stop offset=".45" stop-color="#0C62FF"/><stop offset="1" stop-color="#0A22C9"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#2150F0"/><stop offset="1" stop-color="#0A1A7A"/></linearGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#9AA6B6"/><stop offset=".6" stop-color="#F3F6FA"/><stop offset="1" stop-color="#6B788C"/></linearGradient>
+<linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFE6FF"/></linearGradient>
+<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"/><stop offset=".55" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+</defs><rect x="12" y="34" width="104" height="76" rx="13" fill="none" stroke="#0A1A7A" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/><rect x="12" y="34" width="104" height="76" rx="13" fill="url(#body)" stroke="url(#chrome)" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/><rect x="12" y="34" width="104" height="76" rx="13" fill="url(#gloss)"/><path d="M12 56 V47 Q12 34 25 34 H103 Q116 34 116 47 V56 Z" fill="none" stroke="#0A1A7A" stroke-width="0" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 56 V47 Q12 34 25 34 H103 Q116 34 116 47 V56 Z" fill="url(#deep)" stroke="url(#chrome)" stroke-width="0" stroke-linejoin="round" stroke-linecap="round"/><rect x="80" y="62" width="42" height="26" rx="13" fill="url(#chrome)" stroke="#0A1A7A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="96" cy="75" r="5.5" fill="#FFFFFF"/><path d="M24 70 H64" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/></svg>

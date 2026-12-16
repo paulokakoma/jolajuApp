@@ -5,11 +5,11 @@ import 'package:sqflite/sqflite.dart';
 /// (`entities`, `snapshots`) e fila de operações por enviar (`outbox`).
 class AppDatabase {
   AppDatabase({DatabaseFactory? factory, String? path})
-      : _factory = factory,
-        _path = path;
+    : _factory = factory,
+      _path = path;
 
   static const String databaseName = 'jolaju_gestao.db';
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   final DatabaseFactory? _factory;
   final String? _path;
@@ -20,11 +20,8 @@ class AppDatabase {
     if (existing != null) return existing;
 
     final factory = _factory ?? databaseFactory;
-    final dbPath = _path ??
-        p.join(
-          await factory.getDatabasesPath(),
-          databaseName,
-        );
+    final dbPath =
+        _path ?? p.join(await factory.getDatabasesPath(), databaseName);
 
     final opened = await factory.openDatabase(
       dbPath,
@@ -39,6 +36,11 @@ class AppDatabase {
         },
         onUpgrade: (db, from, to) async {
           if (from < 2) await createLocalStore(db);
+          // O WhatsApp foi substituído por SMS: as tabelas antigas saem.
+          if (from < 3) {
+            await db.execute('DROP TABLE IF EXISTS whatsapp_messages');
+            await db.execute('DROP TABLE IF EXISTS whatsapp_conversations');
+          }
         },
       ),
     );
@@ -143,7 +145,9 @@ class AppDatabase {
       )
     ''');
     batch.execute('CREATE INDEX idx_deliveries_status ON deliveries(status)');
-    batch.execute('CREATE INDEX idx_deliveries_client ON deliveries(client_id)');
+    batch.execute(
+      'CREATE INDEX idx_deliveries_client ON deliveries(client_id)',
+    );
 
     batch.execute('''
       CREATE TABLE bottle_balances (
@@ -217,36 +221,6 @@ class AppDatabase {
     ''');
     batch.execute('CREATE INDEX idx_payables_status ON payables(status)');
     batch.execute('CREATE INDEX idx_payables_due ON payables(due_date)');
-
-    batch.execute('''
-      CREATE TABLE whatsapp_conversations (
-        id TEXT PRIMARY KEY,
-        client_id TEXT,
-        client_name TEXT NOT NULL,
-        phone TEXT NOT NULL,
-        last_message TEXT NOT NULL,
-        last_message_at TEXT NOT NULL,
-        unread_count INTEGER NOT NULL DEFAULT 0,
-        is_archived INTEGER NOT NULL DEFAULT 0,
-        sync_state TEXT NOT NULL DEFAULT 'SINCRONIZADO'
-      )
-    ''');
-
-    batch.execute('''
-      CREATE TABLE whatsapp_messages (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL,
-        direction TEXT NOT NULL,
-        body TEXT NOT NULL,
-        sent_at TEXT NOT NULL,
-        status TEXT NOT NULL,
-        sync_state TEXT NOT NULL DEFAULT 'SINCRONIZADO'
-      )
-    ''');
-    batch.execute(
-      'CREATE INDEX idx_whatsapp_messages_conversation '
-      'ON whatsapp_messages(conversation_id)',
-    );
 
     batch.execute('''
       CREATE TABLE outbox (

@@ -1,11 +1,12 @@
 import 'dart:async';
 
+import 'support/fake_remote_api_service.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jolaju_entregador/core/theme/app_theme.dart';
 import 'package:jolaju_entregador/data/models/delivery.dart';
 import 'package:jolaju_entregador/data/repositories/delivery_repository.dart';
 import 'package:jolaju_entregador/data/services/local_storage_service.dart';
-import 'package:jolaju_entregador/data/services/remote_api_service.dart';
 import 'package:jolaju_entregador/main.dart';
 import 'package:jolaju_entregador/screens/deliveries_screen.dart';
 import 'package:jolaju_entregador/services/biometric_service.dart';

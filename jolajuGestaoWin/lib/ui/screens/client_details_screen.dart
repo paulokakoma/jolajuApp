@@ -9,6 +9,7 @@ import '../../data/models/client.dart';
 import '../../data/models/finance.dart';
 import '../../data/models/order.dart';
 import '../../data/repositories/details_repository.dart';
+import '../../data/repositories/sms_repository.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
@@ -107,6 +108,11 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             subtitle: '${c.code} · ${c.phone} · ${c.addressLine}',
             status: ClientStatusChip(status: c.status),
             actions: [
+              OutlinedButton.icon(
+                onPressed: () => sendSmsToClient(context, c),
+                icon: const Icon(Icons.sms_outlined, size: 18),
+                label: const Text('Enviar SMS'),
+              ),
               PopupMenuButton<ClientStatus>(
                 enabled: !_busy,
                 tooltip: 'Alterar estado',
@@ -399,6 +405,63 @@ class _Info extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// SMS a um cliente: fica na fila e segue ao sincronizar (só leitura para o
+/// cliente, que não responde).
+Future<void> sendSmsToClient(BuildContext context, Client c) async {
+  final controller = TextEditingController();
+  final text = await showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text('SMS para ${c.name}'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 640,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Mensagem',
+              alignLabelWithHint: true,
+              helperText: c.phone,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton.icon(
+            onPressed: controller.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(context, controller.text.trim()),
+            icon: const Icon(Icons.send_rounded, size: 18),
+            label: const Text('Enviar'),
+          ),
+        ],
+      ),
+    ),
+  );
+  controller.dispose();
+  if (text == null || !context.mounted) return;
+  final deps = context.read<AppDependencies>();
+  await deps.sms.queue([
+    SmsRecipient(phone: c.phone, clientId: c.id, clientName: c.name),
+  ], text);
+  await deps.sync.refreshCounts();
+  if (context.mounted) {
+    showJolajuSnack(
+      context,
+      'SMS na fila. Segue ao sincronizar.',
+      icon: Icons.sms_outlined,
     );
   }
 }

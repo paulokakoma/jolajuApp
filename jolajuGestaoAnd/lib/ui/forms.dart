@@ -787,7 +787,9 @@ class _NewMovementFormState extends State<NewMovementForm> {
         'movementType': _type,
         'amount': amount,
         'occurredAt': now,
-        'category': _category.text.trim().isEmpty ? 'Geral' : _category.text.trim(),
+        'category': _category.text.trim().isEmpty
+            ? 'Geral'
+            : _category.text.trim(),
         'description': _description.text.trim(),
         'paymentMethod': _method,
         'createdAt': now,
@@ -994,7 +996,11 @@ Future<void> _payOffline(
         final updated = [
           for (final o in saved)
             if (o is Map)
-              _paidLocally(Map<String, dynamic>.from(o), occurrence.str('id'), amount),
+              _paidLocally(
+                Map<String, dynamic>.from(o),
+                occurrence.str('id'),
+                amount,
+              ),
         ].whereType<Json>().toList();
         await local.saveSnapshot('occurrences', updated);
       }

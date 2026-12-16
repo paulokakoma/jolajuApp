@@ -16,7 +16,8 @@ enum ClientStatus {
   static ClientStatus fromApi(String? value) {
     final normalized = value?.toUpperCase().trim();
     return ClientStatus.values.firstWhere(
-      (status) => status.apiValue == normalized ||
+      (status) =>
+          status.apiValue == normalized ||
           status.name.toUpperCase() == normalized,
       orElse: () => ClientStatus.prospecto,
     );
@@ -38,7 +39,8 @@ enum ResidenceType {
   static ResidenceType fromApi(String? value) {
     final normalized = value?.toUpperCase().trim();
     return ResidenceType.values.firstWhere(
-      (type) => type.apiValue == normalized || type.name.toUpperCase() == normalized,
+      (type) =>
+          type.apiValue == normalized || type.name.toUpperCase() == normalized,
       orElse: () => ResidenceType.casa,
     );
   }
@@ -68,7 +70,8 @@ enum ClientSource {
     final normalized = value?.toUpperCase().trim();
     return ClientSource.values.firstWhere(
       (source) =>
-          source.apiValue == normalized || source.name.toUpperCase() == normalized,
+          source.apiValue == normalized ||
+          source.name.toUpperCase() == normalized,
       orElse: () => ClientSource.androidGestao,
     );
   }
@@ -147,29 +150,29 @@ class Client {
   String get createdAtLabel => Formatters.date(createdAt);
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'code': code,
-        'name': name,
-        'phone': phone,
-        'phone_raw': phoneRaw,
-        'block': block,
-        'residence_type': residenceType.apiValue,
-        'building': building,
-        'apartment': apartment,
-        'location_reference': locationReference,
-        'notes': notes,
-        'status': status.apiValue,
-        'source': source.apiValue,
-        'campaign_id': campaignId,
-        'registered_by': registeredBy,
-        'consent_operational': consentOperational ? 1 : 0,
-        'consent_marketing': consentMarketing ? 1 : 0,
-        'consent_version': consentVersion,
-        'inactive_at': inactiveAt?.toUtc().toIso8601String(),
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'code': code,
+    'name': name,
+    'phone': phone,
+    'phone_raw': phoneRaw,
+    'block': block,
+    'residence_type': residenceType.apiValue,
+    'building': building,
+    'apartment': apartment,
+    'location_reference': locationReference,
+    'notes': notes,
+    'status': status.apiValue,
+    'source': source.apiValue,
+    'campaign_id': campaignId,
+    'registered_by': registeredBy,
+    'consent_operational': consentOperational ? 1 : 0,
+    'consent_marketing': consentMarketing ? 1 : 0,
+    'consent_version': consentVersion,
+    'inactive_at': inactiveAt?.toUtc().toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory Client.fromDbMap(Map<String, Object?> map) {
     return Client(
@@ -208,8 +211,9 @@ class Client {
       phone: phone,
       phoneRaw: (json['phoneRaw'] ?? json['phone_raw'] ?? phone).toString(),
       block: (json['block'] ?? '').toString(),
-      residenceType: ResidenceType.fromApi(json['residenceType']?.toString() ??
-          json['residence_type']?.toString()),
+      residenceType: ResidenceType.fromApi(
+        json['residenceType']?.toString() ?? json['residence_type']?.toString(),
+      ),
       building: _nullable(json['building']),
       apartment: _nullable(json['apartment']),
       locationReference: _nullable(
@@ -227,11 +231,13 @@ class Client {
       consentMarketing: _asBool(
         json['consentMarketing'] ?? json['consent_marketing'],
       ),
-      consentVersion:
-          _nullable(json['consentVersion'] ?? json['consent_version']),
+      consentVersion: _nullable(
+        json['consentVersion'] ?? json['consent_version'],
+      ),
       inactiveAt: _parseDate(json['inactiveAt'] ?? json['inactive_at']),
       createdAt: createdAt ?? DateTime.now(),
-      updatedAt: _parseDate(json['updatedAt'] ?? json['updated_at']) ??
+      updatedAt:
+          _parseDate(json['updatedAt'] ?? json['updated_at']) ??
           createdAt ??
           DateTime.now(),
       syncState: LocalSyncState.synced,

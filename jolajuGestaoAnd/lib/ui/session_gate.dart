@@ -54,7 +54,7 @@ class _SessionGateState extends State<SessionGate> {
           child: Consumer<SessionController>(
             builder: (context, session, _) => AnimatedSwitcher(
               duration: Motion.of(context, Motion.base),
-              child: !session.isLoggedIn || session.isDemo
+              child: !session.isLoggedIn
                   ? const LoginScreen(key: ValueKey('login'))
                   : session.user?.isOperator ?? false
                   ? const OperatorScreen(key: ValueKey('operator'))
@@ -111,7 +111,6 @@ class _LoginScreenState extends State<LoginScreen> {
         );
         return;
       }
-      context.read<OutboxSync>().sync();
     } on ApiException {
       // Com ou sem internet, a única mensagem de erro do login.
       setState(() => _error = SessionController.wrongCredentials);

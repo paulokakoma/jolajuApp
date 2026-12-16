@@ -16,7 +16,8 @@ enum DeliveryStatus {
     final normalized = value?.toUpperCase().trim();
     return DeliveryStatus.values.firstWhere(
       (status) =>
-          status.apiValue == normalized || status.name.toUpperCase() == normalized,
+          status.apiValue == normalized ||
+          status.name.toUpperCase() == normalized,
       orElse: () => DeliveryStatus.pendente,
     );
   }
@@ -65,21 +66,21 @@ class Delivery {
       );
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'order_id': orderId,
-        'client_id': clientId,
-        'client_name': clientName,
-        'courier_name': courierName,
-        'status': status.apiValue,
-        'scheduled_for': scheduledFor.toUtc().toIso8601String(),
-        'full_bottles_out': fullBottlesOut,
-        'empty_bottles_in': emptyBottlesIn,
-        'amount_collected': amountCollected,
-        'notes': notes,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'order_id': orderId,
+    'client_id': clientId,
+    'client_name': clientName,
+    'courier_name': courierName,
+    'status': status.apiValue,
+    'scheduled_for': scheduledFor.toUtc().toIso8601String(),
+    'full_bottles_out': fullBottlesOut,
+    'empty_bottles_in': emptyBottlesIn,
+    'amount_collected': amountCollected,
+    'notes': notes,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory Delivery.fromDbMap(Map<String, Object?> map) {
     return Delivery(
@@ -107,13 +108,15 @@ class Delivery {
       id: (json['id'] ?? '').toString(),
       orderId: (json['orderId'] ?? json['order_id'] ?? '').toString(),
       clientId: (json['clientId'] ?? json['client_id'] ?? '').toString(),
-      clientName:
-          (json['clientName'] ?? json['client_name'] ?? '').toString(),
-      courierName:
-          (json['courierName'] ?? json['courier_name'] ?? '').toString(),
+      clientName: (json['clientName'] ?? json['client_name'] ?? '').toString(),
+      courierName: (json['courierName'] ?? json['courier_name'] ?? '')
+          .toString(),
       status: DeliveryStatus.fromApi(json['status']?.toString()),
-      scheduledFor: _asDate(
-            json['scheduledFor'] ?? json['scheduled_for'] ?? json['scheduledAt'],
+      scheduledFor:
+          _asDate(
+            json['scheduledFor'] ??
+                json['scheduled_for'] ??
+                json['scheduledAt'],
           ) ??
           createdAt,
       fullBottlesOut: _asInt(
@@ -122,8 +125,9 @@ class Delivery {
       emptyBottlesIn: _asInt(
         json['emptyBottlesIn'] ?? json['empty_bottles_in'],
       ),
-      amountCollected:
-          _asDouble(json['amountCollected'] ?? json['amount_collected']),
+      amountCollected: _asDouble(
+        json['amountCollected'] ?? json['amount_collected'],
+      ),
       notes: _nullable(json['notes']),
       createdAt: createdAt,
       updatedAt: _asDate(json['updatedAt'] ?? json['updated_at']) ?? createdAt,

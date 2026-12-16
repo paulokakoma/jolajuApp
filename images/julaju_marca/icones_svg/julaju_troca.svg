@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#52C8FF"/><stop offset=".45" stop-color="#0C62FF"/><stop offset="1" stop-color="#0A22C9"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#2150F0"/><stop offset="1" stop-color="#0A1A7A"/></linearGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#9AA6B6"/><stop offset=".6" stop-color="#F3F6FA"/><stop offset="1" stop-color="#6B788C"/></linearGradient>
+<linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFE6FF"/></linearGradient>
+<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"/><stop offset=".55" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+</defs><path d="M27.7 47.1 A40 40 0 0 1 96.8 41.1" fill="none" stroke="#0A1A7A" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/><path d="M109.9 31.9 L109.4 59.1 L83.7 50.2 Z" fill="#0A1A7A" stroke="#0A1A7A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.7 47.1 A40 40 0 0 1 96.8 41.1" fill="none" stroke="url(#body)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path d="M109.9 31.9 L109.4 59.1 L83.7 50.2 Z" fill="url(#chrome)" stroke="url(#chrome)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><path d="M100.3 80.9 A40 40 0 0 1 31.2 86.9" fill="none" stroke="#0A1A7A" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.1 96.1 L18.6 68.9 L44.3 77.8 Z" fill="#0A1A7A" stroke="#0A1A7A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M100.3 80.9 A40 40 0 0 1 31.2 86.9" fill="none" stroke="url(#body)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.1 96.1 L18.6 68.9 L44.3 77.8 Z" fill="url(#chrome)" stroke="url(#chrome)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><g transform="translate(64 66) scale(1.15)"><path d="M0 -22 C0 -22 -16 -2 -16 8 A16 16 0 0 0 16 8 C16 -2 0 -22 0 -22Z" fill="#0C62FF"/></g></svg>

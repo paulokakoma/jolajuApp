@@ -39,11 +39,17 @@ class _PlansPageState extends State<PlansPage> {
     final body = await showFormSheet<Json>(context, _PlanForm(plan: plan));
     if (body == null || !mounted) return;
     final api = context.read<AppServices>().api;
-    await _save(() => api.savePlan(plan?.str('id'), body), 'Plano ${body['name']} guardado.');
+    await _save(
+      () => api.savePlan(plan?.str('id'), body),
+      'Plano ${body['name']} guardado.',
+    );
   }
 
   Future<void> _editPromo([Json? promo]) async {
-    final body = await showFormSheet<Json>(context, _PromotionForm(promotion: promo));
+    final body = await showFormSheet<Json>(
+      context,
+      _PromotionForm(promotion: promo),
+    );
     if (body == null || !mounted) return;
     final api = context.read<AppServices>().api;
     await _save(
@@ -72,7 +78,10 @@ class _PlansPageState extends State<PlansPage> {
               ),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: plans.isEmpty
-                  ? const MessageView(icon: Icons.event_repeat, title: 'Ainda não há planos')
+                  ? const MessageView(
+                      icon: Icons.event_repeat,
+                      title: 'Ainda não há planos',
+                    )
                   : Column(
                       children: [
                         for (final p in plans)
@@ -85,7 +94,9 @@ class _PlansPageState extends State<PlansPage> {
                             ),
                             trailing: Text(
                               Formatters.money(p.amount('price')),
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             onTap: () => _editPlan(p),
                           ),
@@ -102,7 +113,10 @@ class _PlansPageState extends State<PlansPage> {
               ),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: promos.isEmpty
-                  ? const MessageView(icon: Icons.local_offer_outlined, title: 'Ainda não há promoções')
+                  ? const MessageView(
+                      icon: Icons.local_offer_outlined,
+                      title: 'Ainda não há promoções',
+                    )
                   : Column(
                       children: [
                         for (final p in promos)
@@ -114,7 +128,9 @@ class _PlansPageState extends State<PlansPage> {
                             ),
                             trailing: Text(
                               _value(p),
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             onTap: () => _editPromo(p),
                           ),
@@ -159,10 +175,18 @@ class _PlanForm extends StatefulWidget {
 }
 
 class _PlanFormState extends State<_PlanForm> {
-  late final _name = TextEditingController(text: widget.plan?.str('name') ?? '');
-  late final _refills = TextEditingController(text: '${widget.plan?['refillsPerCycle'] ?? 6}');
-  late final _interval = TextEditingController(text: '${widget.plan?['intervalDays'] ?? 5}');
-  late final _bottles = TextEditingController(text: '${widget.plan?['bottlesPerRefill'] ?? 1}');
+  late final _name = TextEditingController(
+    text: widget.plan?.str('name') ?? '',
+  );
+  late final _refills = TextEditingController(
+    text: '${widget.plan?['refillsPerCycle'] ?? 6}',
+  );
+  late final _interval = TextEditingController(
+    text: '${widget.plan?['intervalDays'] ?? 5}',
+  );
+  late final _bottles = TextEditingController(
+    text: '${widget.plan?['bottlesPerRefill'] ?? 1}',
+  );
   late final _price = TextEditingController(
     text: (widget.plan?.amount('price') ?? 0).toStringAsFixed(0),
   );
@@ -177,7 +201,8 @@ class _PlanFormState extends State<_PlanForm> {
     super.dispose();
   }
 
-  Widget _number(TextEditingController c, String label, {String? suffix}) => TextField(
+  Widget _number(TextEditingController c, String label, {String? suffix}) =>
+      TextField(
         controller: c,
         keyboardType: TextInputType.number,
         inputFormatters: _digits,
@@ -197,7 +222,10 @@ class _PlanFormState extends State<_PlanForm> {
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
-        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nome do plano')),
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Nome do plano'),
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -237,7 +265,9 @@ class _PlanFormState extends State<_PlanForm> {
                 interval <= 0 ||
                 _int(_bottles.text) <= 0 ||
                 _int(_price.text) <= 0) {
-              setState(() => _error = 'Preencha o nome e números maiores que zero.');
+              setState(
+                () => _error = 'Preencha o nome e números maiores que zero.',
+              );
               return;
             }
             Navigator.pop(context, <String, dynamic>{
@@ -266,12 +296,18 @@ class _PromotionForm extends StatefulWidget {
 }
 
 class _PromotionFormState extends State<_PromotionForm> {
-  late final _name = TextEditingController(text: widget.promotion?.str('name') ?? '');
+  late final _name = TextEditingController(
+    text: widget.promotion?.str('name') ?? '',
+  );
   late final _discount = TextEditingController(
     text: (widget.promotion?.amount('discountPercent') ?? 0).toStringAsFixed(0),
   );
-  late final _free = TextEditingController(text: '${widget.promotion?['freeRefills'] ?? 0}');
-  late DateTime? _from = DateTime.tryParse(widget.promotion?.str('startsOn') ?? '');
+  late final _free = TextEditingController(
+    text: '${widget.promotion?['freeRefills'] ?? 0}',
+  );
+  late DateTime? _from = DateTime.tryParse(
+    widget.promotion?.str('startsOn') ?? '',
+  );
   late DateTime? _to = DateTime.tryParse(widget.promotion?.str('endsOn') ?? '');
   late bool _active = widget.promotion?['active'] != false;
   String? _error;
@@ -305,7 +341,10 @@ class _PromotionFormState extends State<_PromotionForm> {
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
-        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nome')),
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Nome'),
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -314,7 +353,10 @@ class _PromotionFormState extends State<_PromotionForm> {
                 controller: _discount,
                 keyboardType: TextInputType.number,
                 inputFormatters: _digits,
-                decoration: const InputDecoration(labelText: 'Desconto', suffixText: '%'),
+                decoration: const InputDecoration(
+                  labelText: 'Desconto',
+                  suffixText: '%',
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -334,14 +376,22 @@ class _PromotionFormState extends State<_PromotionForm> {
             Expanded(
               child: OutlinedButton(
                 onPressed: () => _pick(true),
-                child: Text(_from == null ? 'Início: sempre' : 'Início ${Formatters.date(_from)}'),
+                child: Text(
+                  _from == null
+                      ? 'Início: sempre'
+                      : 'Início ${Formatters.date(_from)}',
+                ),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton(
                 onPressed: () => _pick(false),
-                child: Text(_to == null ? 'Fim: sem prazo' : 'Fim ${Formatters.date(_to)}'),
+                child: Text(
+                  _to == null
+                      ? 'Fim: sem prazo'
+                      : 'Fim ${Formatters.date(_to)}',
+                ),
               ),
             ),
           ],

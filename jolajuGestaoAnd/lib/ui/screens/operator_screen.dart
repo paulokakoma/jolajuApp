@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/phone_normalizer.dart';
 import '../../data/remote/gestao_api.dart';
+import '../../data/sync/outbox_sync.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
@@ -53,7 +54,10 @@ class _OperatorScreenState extends State<OperatorScreen> {
     final session = context.watch<SessionController>();
     final name = session.user?.fullName ?? '';
     return Scaffold(
-      appBar: AppBar(title: Text(_section.label)),
+      appBar: AppBar(
+        title: Text(_section.label),
+        actions: const [_SyncButton()],
+      ),
       drawer: NavigationDrawer(
         selectedIndex: _section.index,
         onDestinationSelected: (i) {
@@ -101,8 +105,8 @@ class _OperatorScreenState extends State<OperatorScreen> {
         OperatorSection.sale => const _QuickSaleView(),
         OperatorSection.deliveries => const _TodayDeliveriesView(),
         OperatorSection.newClient => const _NewClientView(),
-        // Restantes secções: a construir.
-        _ => const SizedBox.expand(),
+        OperatorSection.clients => const _ClientsView(),
+        OperatorSection.today => const _TodaySalesView(),
       },
     );
   }
@@ -615,7 +619,15 @@ class _NewClientViewState extends State<_NewClientView> {
       final active = plans.where((p) => p['active'] != false).toList();
       setState(() {
         _plans = active;
-        _planId ??= active.isEmpty ? null : active.first.str('id');
+        // Por omissão: Plano Normal (6 000 Kz, de 5 em 5 dias).
+        _planId ??=
+            active.any(
+              (p) => p.str('id') == '00000000-0000-4000-9000-000000000001',
+            )
+            ? '00000000-0000-4000-9000-000000000001'
+            : active.isEmpty
+            ? null
+            : active.first.str('id');
       });
     });
   }
@@ -714,8 +726,6 @@ class _NewClientViewState extends State<_NewClientView> {
   }
 
   bool get _plausibleName => _cleanName.split(' ').every(_plausibleWord);
-
-  bool get _validName => _hasTwoNames && _plausibleName;
 
   String? get _nameError => _cleanName.isNotEmpty && !_plausibleName
       ? 'Nome inválido: verifique a escrita'
@@ -1178,6 +1188,547 @@ class _FieldToggle<T> extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Clientes (operador): pesquisa, filtro por tipo e lista paginada de 7 em
+/// 7; tocar abre a ficha (só consulta). Tudo do telemóvel.
+class _ClientsView extends StatefulWidget {
+  const _ClientsView();
+
+  @override
+  State<_ClientsView> createState() => _ClientsViewState();
+}
+
+class _ClientsViewState extends State<_ClientsView> {
+  static const _pageSize = 7;
+  final _search = TextEditingController();
+  Timer? _debounce;
+  String? _type; // null = todos; 'SUBSCRITO' / 'INDEPENDENTE'
+  int _page = 0;
+  List<(Json, bool, Json?)>? _rows;
+
+  GestaoApi get _api => context.read<AppServices>().api;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final api = _api;
+    final clients = await api.clients(query: _search.text.trim(), limit: 5000);
+    final subs = <String, Json>{
+      for (final s in await api.allSubscriptions())
+        if (s.str('status') == 'ATIVA') s.str('clientId'): s,
+    };
+    final rows =
+        [
+          for (final c in clients)
+            (
+              c,
+              c.str('customerType') == 'SUBSCRITO' ||
+                  subs.containsKey(c.str('id')),
+              subs[c.str('id')],
+            ),
+        ]..sort(
+          (a, b) => a.$1
+              .str('name')
+              .toLowerCase()
+              .compareTo(b.$1.str('name').toLowerCase()),
+        );
+    if (!mounted) return;
+    setState(() {
+      _rows = rows;
+      _page = 0;
+    });
+  }
+
+  static String address(Json c) {
+    final building = c.str('building');
+    final apt = c.str('apartment');
+    if (const {'PREDIO', 'APARTAMENTO'}.contains(c.str('residenceType'))) {
+      return 'Quadra ${c.str('block')} · Prédio $building${apt.isEmpty ? '' : ', Ap. $apt'}';
+    }
+    return 'Quadra ${c.str('block')}${building.isEmpty ? '' : ' · Casa $building'}';
+  }
+
+  Future<void> _open((Json, bool, Json?) row) async {
+    final api = _api;
+    final id = row.$1.str('id');
+    final deliveries =
+        (await api.deliveries()).where((d) => d.str('clientId') == id).toList()
+          ..sort(
+            (a, b) => b.str('scheduledFor').compareTo(a.str('scheduledFor')),
+          );
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) =>
+          _ClientSheet(row: row, deliveries: deliveries.take(5).toList()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final all = _rows;
+    final rows = all
+        ?.where(
+          (r) => switch (_type) {
+            'SUBSCRITO' => r.$2,
+            'INDEPENDENTE' => !r.$2,
+            _ => true,
+          },
+        )
+        .toList();
+    final pages = rows == null ? 0 : (rows.length / _pageSize).ceil();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        TextField(
+          controller: _search,
+          onChanged: (_) {
+            _debounce?.cancel();
+            _debounce = Timer(const Duration(milliseconds: 250), _load);
+          },
+          decoration: const InputDecoration(
+            hintText: 'Nome, telefone ou código',
+            prefixIcon: Icon(Icons.search_rounded),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _FieldToggle<String?>(
+          value: _type,
+          onChanged: (v) => setState(() {
+            _type = v;
+            _page = 0;
+          }),
+          options: const [
+            (null, Icons.groups_outlined, 'Todos'),
+            ('SUBSCRITO', Icons.event_repeat, 'Subscritos'),
+            ('INDEPENDENTE', Icons.water_drop_outlined, 'Indep.'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (rows == null)
+          const Center(child: CircularProgressIndicator())
+        else if (rows.isEmpty)
+          const MessageView(icon: Icons.groups_outlined, title: 'Sem clientes')
+        else ...[
+          Text(
+            '${rows.length} ${rows.length == 1 ? 'cliente' : 'clientes'}',
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          for (final r in rows.skip(_page * _pageSize).take(_pageSize))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Panel(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  onTap: () => _open(r),
+                  leading: CircleAvatar(
+                    backgroundColor: scheme.primaryContainer,
+                    child: Text(
+                      r.$1.str('name').isEmpty
+                          ? '?'
+                          : r.$1.str('name')[0].toUpperCase(),
+                      style: TextStyle(color: scheme.primary),
+                    ),
+                  ),
+                  title: Text(
+                    r.$1.str('name'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      r.$1.str('phone'),
+                      address(r.$1),
+                      if (r.$3 != null) r.$3!.str('planName', 'Plano'),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: StatusPill(
+                    r.$2 ? 'Subscrito' : 'Indep.',
+                    tone: r.$2 ? Tone.info : Tone.neutral,
+                  ),
+                ),
+              ),
+            ),
+          if (pages > 1)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  label: const Text('Anterior'),
+                ),
+                Text('${_page + 1} de $pages'),
+                TextButton.icon(
+                  onPressed: _page + 1 < pages
+                      ? () => setState(() => _page++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  label: const Text('Seguinte'),
+                ),
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Ficha do cliente (só consulta).
+class _ClientSheet extends StatelessWidget {
+  const _ClientSheet({required this.row, required this.deliveries});
+
+  final (Json, bool, Json?) row;
+  final List<Json> deliveries;
+
+  @override
+  Widget build(BuildContext context) {
+    final (c, subscribed, sub) = row;
+    Widget line(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppTheme.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+    Widget title(String t) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800)),
+    );
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      c.str('name'),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  StatusPill(
+                    subscribed ? 'Subscrito' : 'Independente',
+                    tone: subscribed ? Tone.info : Tone.neutral,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              line(Icons.badge_outlined, c.str('code')),
+              line(Icons.phone_outlined, c.str('phone')),
+              line(Icons.place_outlined, _ClientsViewState.address(c)),
+              if (sub != null) ...[
+                title('Subscrição'),
+                line(Icons.event_repeat, sub.str('planName', 'Plano')),
+                line(
+                  Icons.water_drop_outlined,
+                  '${sub['doneInCycle'] ?? 0} de ${sub['deliveriesInCycle'] ?? 0} entregas feitas neste ciclo',
+                ),
+                if (sub.str('nextDelivery').isNotEmpty)
+                  line(
+                    Icons.event_outlined,
+                    'Próxima: ${Formatters.date(sub.date('nextDelivery'))}',
+                  ),
+              ],
+              title('Últimas entregas'),
+              if (deliveries.isEmpty)
+                const Text(
+                  'Ainda sem entregas.',
+                  style: TextStyle(color: AppTheme.textSecondary),
+                )
+              else
+                for (final d in deliveries)
+                  line(
+                    Icons.local_shipping_outlined,
+                    '${Formatters.date(d.date('rescheduledFor') ?? d.date('scheduledFor'))} · '
+                    '${Labels.delivery(d.str('status')).$1}'
+                    '${d.str('courierName').isEmpty ? '' : ' · ${d.str('courierName')}'}',
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tipos de venda do operador, pela descrição gravada em cada movimento.
+enum _SaleKind {
+  quick('Venda rápida', 'Venda rápida · ', Icons.water_drop_outlined),
+  subscription('Subscrições', 'Subscrição · ', Icons.event_repeat),
+  kit('Kits', 'Kit galão + dispensador · ', Icons.inventory_2_outlined);
+
+  const _SaleKind(this.label, this.prefix, this.icon);
+  final String label;
+  final String prefix;
+  final IconData icon;
+
+  static _SaleKind? of(String description) {
+    for (final k in values) {
+      if (description.startsWith(k.prefix)) return k;
+    }
+    return null;
+  }
+}
+
+/// Vendas de hoje (operador): total do dia, resumo por tipo e lista
+/// paginada de 7 em 7, só de consulta. Do telemóvel.
+class _TodaySalesView extends StatefulWidget {
+  const _TodaySalesView();
+
+  @override
+  State<_TodaySalesView> createState() => _TodaySalesViewState();
+}
+
+class _TodaySalesViewState extends State<_TodaySalesView> {
+  static const _pageSize = 7;
+  List<(_SaleKind, Json)>? _sales;
+  _SaleKind? _filter;
+  int _page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = context.read<AppServices>().api;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final list = <(_SaleKind, Json)>[];
+    for (final m in await api.movements(size: 100000)) {
+      if (m.str('movementType') != 'ENTRADA') continue;
+      final at = m.date('occurredAt');
+      if (at == null || at.isBefore(start)) continue;
+      final kind = _SaleKind.of(m.str('description'));
+      if (kind != null) list.add((kind, m));
+    }
+    if (mounted) setState(() => _sales = list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final sales = _sales;
+    if (sales == null) return const Center(child: CircularProgressIndicator());
+
+    final total = sales.fold<double>(0, (t, s) => t + s.$2.amount('amount'));
+    final bottles = <String, int>{};
+    for (final s in sales.where((s) => s.$1 == _SaleKind.quick)) {
+      final bits = s.$2.str('description').split('· ').last.split(' × ');
+      final qty = bits.length > 1 ? int.tryParse(bits[1]) ?? 1 : 1;
+      bottles[bits.first] = (bottles[bits.first] ?? 0) + qty;
+    }
+    final shown = _filter == null
+        ? sales
+        : sales.where((s) => s.$1 == _filter).toList();
+    final pages = (shown.length / _pageSize).ceil();
+
+    Widget summary(_SaleKind k) {
+      final items = sales.where((s) => s.$1 == k).toList();
+      final sum = items.fold<double>(0, (t, s) => t + s.$2.amount('amount'));
+      final detail = k == _SaleKind.quick && bottles.isNotEmpty
+          ? [
+              for (final (_, label, _) in GestaoApi.quickProducts)
+                if ((bottles[label] ?? 0) > 0) '${bottles[label]}×$label',
+            ].join(' ')
+          : '${items.length} ${items.length == 1 ? 'venda' : 'vendas'}';
+      return Panel(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(k.icon, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    k.label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    detail,
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              Formatters.money(sum),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Total de hoje',
+            style: TextStyle(color: AppTheme.textSecondary),
+          ),
+          Text(
+            Formatters.money(total),
+            style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            '${sales.length} ${sales.length == 1 ? 'venda' : 'vendas'}',
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          for (final k in _SaleKind.values) ...[
+            summary(k),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 8),
+          _FieldToggle<_SaleKind?>(
+            value: _filter,
+            onChanged: (v) => setState(() {
+              _filter = v;
+              _page = 0;
+            }),
+            options: const [
+              (null, Icons.receipt_long_outlined, 'Todas'),
+              (_SaleKind.quick, Icons.water_drop_outlined, 'Rápida'),
+              (_SaleKind.subscription, Icons.event_repeat, 'Subscr.'),
+              (_SaleKind.kit, Icons.inventory_2_outlined, 'Kits'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (shown.isEmpty)
+            const MessageView(
+              icon: Icons.receipt_long_outlined,
+              title: 'Ainda sem vendas hoje',
+            )
+          else ...[
+            for (final s in shown.skip(_page * _pageSize).take(_pageSize))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Panel(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Text(
+                      Formatters.time(s.$2.date('occurredAt')),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    title: Text(
+                      s.$2.str('description').substring(s.$1.prefix.length),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${s.$1.label} · ${Labels.paymentMethods[s.$2.str('paymentMethod')] ?? s.$2.str('paymentMethod')}',
+                    ),
+                    trailing: Text(
+                      Formatters.money(s.$2.amount('amount')),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.success,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (pages > 1)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    label: const Text('Anterior'),
+                  ),
+                  Text('${_page + 1} de $pages'),
+                  TextButton.icon(
+                    onPressed: _page + 1 < pages
+                        ? () => setState(() => _page++)
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    label: const Text('Seguinte'),
+                  ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Sincronizar é sempre manual: só quando se carrega aqui.
+class _SyncButton extends StatelessWidget {
+  const _SyncButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = context.watch<OutboxSync>();
+    return IconButton(
+      tooltip: sync.pending > 0
+          ? '${sync.pending} por enviar — sincronizar'
+          : 'Sincronizar',
+      onPressed: sync.syncing
+          ? null
+          : () async {
+              await sync.sync();
+              if (!context.mounted) return;
+              notify(
+                context,
+                sync.lastError ??
+                    (sync.pending == 0
+                        ? 'Tudo sincronizado.'
+                        : '${sync.pending} ainda por enviar.'),
+                error: sync.lastError != null,
+              );
+            },
+      icon: Badge(
+        isLabelVisible: sync.pending > 0,
+        label: Text('${sync.pending}'),
+        child: sync.syncing
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.sync_rounded),
       ),
     );
   }

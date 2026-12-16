@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../data/sync/sync_service.dart';
+import 'jolaju_snackbar.dart';
 
 /// Garante sessão no servidor sem abrir o ecrã de login: volta a entrar
 /// sozinho com as credenciais do último login. Devolve `true` se ficou online.
@@ -21,7 +22,10 @@ Future<SyncOutcome?> syncWithLogin(BuildContext context) async {
   final outcome = await sync.syncNow();
   if (!context.mounted || outcome == null) return outcome;
   if (outcome.needsLogin || outcome.unavailable) return outcome;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(outcome.message)));
+  showJolajuSnack(
+    context,
+    outcome.message,
+    icon: Icons.cloud_done_outlined,
+  );
   return outcome;
 }

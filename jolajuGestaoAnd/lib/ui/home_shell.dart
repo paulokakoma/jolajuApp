@@ -20,7 +20,13 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  static const _titles = ['Painel', 'Entregas', 'Clientes', 'Financeiro', 'Mais'];
+  static const _titles = [
+    'Painel',
+    'Entregas',
+    'Clientes',
+    'Financeiro',
+    'Mais',
+  ];
 
   void _go(int index) => setState(() => _index = index);
 
@@ -99,10 +105,7 @@ class _HomeShellState extends State<HomeShell> {
             selectedIcon: Icon(Icons.account_balance_wallet),
             label: 'Financeiro',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.more_horiz),
-            label: 'Mais',
-          ),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Mais'),
         ],
       ),
     );

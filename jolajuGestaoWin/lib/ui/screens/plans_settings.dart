@@ -10,7 +10,6 @@ import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
-import '../widgets/sync_actions.dart';
 
 /// Planos mensais e promoções, geridos pelo gestor (precisa de ligação).
 class PlansCard extends StatefulWidget {

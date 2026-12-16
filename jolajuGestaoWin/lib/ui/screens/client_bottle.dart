@@ -10,7 +10,6 @@ import '../../data/models/client.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
-import '../widgets/sync_actions.dart';
 
 /// Garrafão em nome do cliente. O primeiro é atribuído pela gestão logo que
 /// o cliente é registado (com aprovação); pode ser retirado por rescisão do
@@ -54,7 +53,7 @@ Future<bool> proposeFirstBottle(BuildContext context, Client client) async {
     );
     if (client.status != ClientStatus.ativo) {
       await deps.clients.changeStatus(client, ClientStatus.ativo);
-      unawaited(deps.sync.syncNow());
+      unawaited(deps.sync.refreshCounts());
     }
     if (context.mounted) {
       showJolajuSnack(context, '${next['code']} atribuído a ${client.name}.');
@@ -158,7 +157,7 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
           ClientStatus.inativo,
           reason: 'Rescisão do contrato: $reason',
         );
-        unawaited(deps.sync.syncNow());
+        unawaited(deps.sync.refreshCounts());
       }
       if (!mounted) return;
       showJolajuSnack(context, 'Garrafão retirado de ${widget.client.name}.');

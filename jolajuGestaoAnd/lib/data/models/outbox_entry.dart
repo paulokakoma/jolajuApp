@@ -122,10 +122,12 @@ class OutboxPushResult {
 
   factory OutboxPushResult.fromJson(Map<String, dynamic> json) {
     final rawServerSequence =
-        json['serverSequence'] ?? json['server_sequence'] ?? json['serverSequence'];
+        json['serverSequence'] ??
+        json['server_sequence'] ??
+        json['serverSequence'];
     return OutboxPushResult(
-      eventId:
-          (json['eventId'] ?? json['event_id'] ?? json['id'] ?? '').toString(),
+      eventId: (json['eventId'] ?? json['event_id'] ?? json['id'] ?? '')
+          .toString(),
       status: OutboxStatus.fromServer(
         json['result']?.toString() ??
             json['status']?.toString() ??

@@ -33,7 +33,9 @@ class _DeliveriesTabState extends State<DeliveriesTab> {
           child: Row(
             children: [
               IconButton(
-                onPressed: () => setState(() => _day = _day.subtract(const Duration(days: 1))),
+                onPressed: () => setState(
+                  () => _day = _day.subtract(const Duration(days: 1)),
+                ),
                 icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
@@ -42,7 +44,9 @@ class _DeliveriesTabState extends State<DeliveriesTab> {
                     final picked = await showDatePicker(
                       context: context,
                       initialDate: _day,
-                      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                      firstDate: DateTime.now().subtract(
+                        const Duration(days: 365),
+                      ),
                       lastDate: DateTime.now().add(const Duration(days: 365)),
                     );
                     if (picked != null) setState(() => _day = picked);
@@ -56,7 +60,8 @@ class _DeliveriesTabState extends State<DeliveriesTab> {
                 ),
               ),
               IconButton(
-                onPressed: () => setState(() => _day = _day.add(const Duration(days: 1))),
+                onPressed: () =>
+                    setState(() => _day = _day.add(const Duration(days: 1))),
                 icon: const Icon(Icons.chevron_right),
               ),
             ],
@@ -65,7 +70,10 @@ class _DeliveriesTabState extends State<DeliveriesTab> {
         Expanded(
           child: AsyncView<List<Json>>(
             key: ValueKey(_start),
-            load: () => api.deliveries(from: _start, to: _start.add(const Duration(days: 1))),
+            load: () => api.deliveries(
+              from: _start,
+              to: _start.add(const Duration(days: 1)),
+            ),
             builder: (context, list, reload) {
               if (list.isEmpty) {
                 return ListView(
@@ -103,8 +111,14 @@ class _DeliveryCard extends StatelessWidget {
     // Por fazer e fora do prazo: "Expirada" / "A expirar" em destaque.
     final (label, tone, icon) =
         Labels.deadline(delivery) ?? Labels.delivery(status);
-    final open = const {'PENDENTE', 'EM_ROTA', 'REMARCADA', 'FALHADA'}.contains(status);
-    final when = delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
+    final open = const {
+      'PENDENTE',
+      'EM_ROTA',
+      'REMARCADA',
+      'FALHADA',
+    }.contains(status);
+    final when =
+        delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
     final courier = delivery.str('courierName');
 
     return Panel(
@@ -114,13 +128,20 @@ class _DeliveryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(Formatters.time(when),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              Text(
+                Formatters.time(when),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(delivery.str('clientName', 'Cliente'),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(
+                  delivery.str('clientName', 'Cliente'),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
               StatusPill(label, tone: tone, icon: icon),
             ],
@@ -129,12 +150,17 @@ class _DeliveryCard extends StatelessWidget {
           Text(
             '${delivery.str('code')} · ${courier.isEmpty ? 'Entregador por atribuir' : courier}',
             style: TextStyle(
-              color: courier.isEmpty ? AppTheme.warning : AppTheme.textSecondary,
+              color: courier.isEmpty
+                  ? AppTheme.warning
+                  : AppTheme.textSecondary,
             ),
           ),
           if (delivery.str('failureReason').isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(delivery.str('failureReason'), style: const TextStyle(color: AppTheme.textSecondary)),
+            Text(
+              delivery.str('failureReason'),
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
           ],
           if (open) ...[
             const SizedBox(height: 8),
@@ -144,7 +170,10 @@ class _DeliveryCard extends StatelessWidget {
                 if (status != 'FALHADA')
                   OutlinedButton.icon(
                     onPressed: () => assignCourier(context, delivery),
-                    icon: const Icon(Icons.person_pin_circle_outlined, size: 18),
+                    icon: const Icon(
+                      Icons.person_pin_circle_outlined,
+                      size: 18,
+                    ),
                     label: Text(courier.isEmpty ? 'Atribuir' : 'Trocar'),
                   ),
                 OutlinedButton.icon(

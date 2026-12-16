@@ -643,7 +643,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Consentimento para campanhas'),
                   subtitle: const Text(
-                    'Autoriza comunicações promocionais por WhatsApp.',
+                    'Autoriza comunicações promocionais por SMS.',
                   ),
                 ),
               ],

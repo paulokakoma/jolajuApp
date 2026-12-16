@@ -117,6 +117,7 @@ public class SyncEventProcessor {
 	private final com.jolaju.backend.user.UserAdminService userAdminService;
 	private final com.jolaju.backend.product.ProductService productService;
 	private final com.jolaju.backend.finance.FinanceService financeService;
+	private final com.jolaju.backend.sms.SmsService smsService;
 
 	public SyncEventProcessor(SyncEventResultRepository resultRepository, SyncChangeRepository changeRepository,
 			SyncChangeRecorder changeRecorder, EventRecorder eventRecorder, CodeSequenceService codeSequenceService,
@@ -131,7 +132,9 @@ public class SyncEventProcessor {
 			com.jolaju.backend.delivery.DeliveryService deliveryService, SubscriptionService subscriptionService,
 			com.jolaju.backend.user.UserAdminService userAdminService,
 			com.jolaju.backend.product.ProductService productService,
-			com.jolaju.backend.finance.FinanceService financeService) {
+			com.jolaju.backend.finance.FinanceService financeService,
+			com.jolaju.backend.sms.SmsService smsService) {
+		this.smsService = smsService;
 		this.userAdminService = userAdminService;
 		this.productService = productService;
 		this.financeService = financeService;
@@ -219,6 +222,7 @@ public class SyncEventProcessor {
 			case "SUBSCRIPTION_ENDED" -> applySubscriptionEnded(deviceId, actor, event);
 			case "SUBSCRIPTION_EXTRA" -> applySubscriptionExtra(deviceId, actor, event);
 			case "COURIER_CREATED" -> applyCourierCreated(deviceId, actor, event);
+			case "SMS_QUEUED" -> applySmsQueued(deviceId, actor, event);
 			case "PRODUCT_SAVED" -> applyProductSaved(actor, event);
 			case "FINANCE_CATEGORY_SAVED" -> applyCategorySaved(deviceId, actor, event);
 			case "COURIER_UPDATED" -> applyCourierUpdated(deviceId, actor, event);
@@ -757,6 +761,18 @@ public class SyncEventProcessor {
 		}
 		Integer bottles = p.get("bottles") == null ? null : Math.max(1, integer(p.get("bottles"), 1));
 		subscriptionService.extra(id, new ExtraRequest(date, bottles), actor, deviceId);
+	}
+
+	// ------------------------------------------------------------------------ SMS
+
+	private void applySmsQueued(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		if (actor == null || !actor.hasAnyRole("ADMIN", "MANAGER", "OPERATOR")) {
+			throw ApiException.forbidden("FORBIDDEN", "Sem permissão para enviar SMS.");
+		}
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("sms_id"), event.aggregateId()), "sms_id");
+		smsService.queue(id, uuid(p.get("client_id")), text(p.get("phone")), text(p.get("text")), actor.id(),
+				deviceId);
 	}
 
 	// ------------------------------------------------------- produtos e categorias

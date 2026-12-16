@@ -23,7 +23,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final driverId =
-          context.read<AuthController>().currentDriver?.id ?? 'drv-01';
+          context.read<AuthController>().currentDriver?.id ?? '';
       context.read<DeliveryController>().loadDeliveries(driverId: driverId);
     });
   }

@@ -122,23 +122,20 @@ class StoredSession {
     required this.refreshToken,
     required this.expiresAt,
     required this.user,
-    this.isDemo = false,
   });
 
   final String accessToken;
   final String refreshToken;
   final DateTime expiresAt;
   final UserProfile user;
-  final bool isDemo;
 
-  bool get canRefresh => !isDemo && refreshToken.isNotEmpty;
+  bool get canRefresh => refreshToken.isNotEmpty;
 
   String encode() => jsonEncode({
     'accessToken': accessToken,
     'refreshToken': refreshToken,
     'expiresAt': expiresAt.toUtc().toIso8601String(),
     'user': user.toJson(),
-    'isDemo': isDemo,
   });
 
   static StoredSession? decode(String? raw) {
@@ -155,7 +152,6 @@ class StoredSession {
             DateTime.tryParse(json['expiresAt']?.toString() ?? '')?.toLocal() ??
             DateTime.fromMillisecondsSinceEpoch(0),
         user: UserProfile.fromJson(Map<String, dynamic>.from(userJson)),
-        isDemo: json['isDemo'] == true,
       );
     } on FormatException {
       return null;

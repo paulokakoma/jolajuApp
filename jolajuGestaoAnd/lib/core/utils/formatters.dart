@@ -17,6 +17,14 @@ class Formatters {
 
   static String money(num value) => _currency.format(value);
 
+  static final NumberFormat _integer = NumberFormat.decimalPattern('pt_PT');
+
+  static String integer(num value) => _integer.format(value);
+
+  /// Percentagem com uma casa decimal e vírgula: `12,4%`.
+  static String percent(double value, {int decimals = 1}) =>
+      '${value.toStringAsFixed(decimals).replaceAll('.', ',')}%';
+
   static String compactMoney(num value) {
     if (value.abs() >= 1000000) {
       return '${(value / 1000000).toStringAsFixed(1)} M Kz';

@@ -28,7 +28,10 @@ class FinanceTab extends StatelessWidget {
       ),
       body: AsyncView<List<Object>>(
         load: () => Future.wait<Object>([
-          api.financeSummary(DateTime(now.year, now.month), DateTime(now.year, now.month + 1)),
+          api.financeSummary(
+            DateTime(now.year, now.month),
+            DateTime(now.year, now.month + 1),
+          ),
           api.openOccurrences(),
           api.movements(size: 30),
         ]),
@@ -38,7 +41,8 @@ class FinanceTab extends StatelessWidget {
           final movements = data[2] as List<Json>;
           final categories = [
             for (final c in (summary['byCategory'] as List? ?? const []))
-              if (c is Map && c['type'] == 'SAIDA') Map<String, dynamic>.from(c),
+              if (c is Map && c['type'] == 'SAIDA')
+                Map<String, dynamic>.from(c),
           ]..sort((a, b) => b.amount('total').compareTo(a.amount('total')));
           final totalOut = summary.amount('totalOut');
 
@@ -49,9 +53,17 @@ class FinanceTab extends StatelessWidget {
                 title: Formatters.monthYear(now),
                 child: Row(
                   children: [
-                    _Figure('Entradas', summary.amount('totalIn'), AppTheme.primaryBright),
+                    _Figure(
+                      'Entradas',
+                      summary.amount('totalIn'),
+                      AppTheme.primaryBright,
+                    ),
                     _Figure('Saídas', totalOut, const Color(0xFFEB6834)),
-                    _Figure('Resultado', summary.amount('balance'), AppTheme.textPrimary),
+                    _Figure(
+                      'Resultado',
+                      summary.amount('balance'),
+                      AppTheme.textPrimary,
+                    ),
                   ],
                 ),
               ),
@@ -70,15 +82,21 @@ class FinanceTab extends StatelessWidget {
                               Row(
                                 children: [
                                   Expanded(child: Text(c.str('name'))),
-                                  Text(Formatters.money(c.amount('total')),
-                                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  Text(
+                                    Formatters.money(c.amount('total')),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 4),
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: LinearProgressIndicator(
-                                  value: totalOut == 0 ? 0 : c.amount('total') / totalOut,
+                                  value: totalOut == 0
+                                      ? 0
+                                      : c.amount('total') / totalOut,
                                   minHeight: 6,
                                   color: const Color(0xFFEB6834),
                                   backgroundColor: AppTheme.softBlue,
@@ -96,34 +114,52 @@ class FinanceTab extends StatelessWidget {
                 title: 'Contas a pagar',
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: occurrences.isEmpty
-                    ? const MessageView(icon: Icons.check_circle_outline, title: 'Nada por pagar')
+                    ? const MessageView(
+                        icon: Icons.check_circle_outline,
+                        title: 'Nada por pagar',
+                      )
                     : Column(
                         children: [
                           for (final o in occurrences)
-                            Builder(builder: (context) {
-                              final occ = Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {});
-                              final (label, tone, icon) = Labels.occurrence(occ.str('status'));
-                              final due = occ.amount('confirmedAmount') > 0
-                                  ? occ.amount('confirmedAmount')
-                                  : occ.amount('expectedAmount');
-                              return ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(o.str('payableName')),
-                                subtitle: Text(
-                                  '${o.str('payee')} · ${Formatters.date(DateTime.tryParse(occ.str('dueDate')))}',
-                                ),
-                                trailing: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(Formatters.money(math.max(0, due - occ.amount('paidAmount'))),
-                                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    StatusPill(label, tone: tone, icon: icon),
-                                  ],
-                                ),
-                                onTap: () => payOccurrence(context, o),
-                              );
-                            }),
+                            Builder(
+                              builder: (context) {
+                                final occ = Map<String, dynamic>.from(
+                                  o['occurrence'] as Map? ?? const {},
+                                );
+                                final (label, tone, icon) = Labels.occurrence(
+                                  occ.str('status'),
+                                );
+                                final due = occ.amount('confirmedAmount') > 0
+                                    ? occ.amount('confirmedAmount')
+                                    : occ.amount('expectedAmount');
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(o.str('payableName')),
+                                  subtitle: Text(
+                                    '${o.str('payee')} · ${Formatters.date(DateTime.tryParse(occ.str('dueDate')))}',
+                                  ),
+                                  trailing: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        Formatters.money(
+                                          math.max(
+                                            0,
+                                            due - occ.amount('paidAmount'),
+                                          ),
+                                        ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      StatusPill(label, tone: tone, icon: icon),
+                                    ],
+                                  ),
+                                  onTap: () => payOccurrence(context, o),
+                                );
+                              },
+                            ),
                         ],
                       ),
               ),
@@ -132,7 +168,10 @@ class FinanceTab extends StatelessWidget {
                 title: 'Últimos movimentos',
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: movements.isEmpty
-                    ? const MessageView(icon: Icons.receipt_long, title: 'Sem movimentos')
+                    ? const MessageView(
+                        icon: Icons.receipt_long,
+                        title: 'Sem movimentos',
+                      )
                     : Column(
                         children: [
                           for (final m in movements)
@@ -152,7 +191,9 @@ class FinanceTab extends StatelessWidget {
                               ),
                               trailing: Text(
                                 '${m.str('movementType') == 'ENTRADA' ? '+' : '−'}${Formatters.money(m.amount('amount'))}',
-                                style: const TextStyle(fontWeight: FontWeight.w700),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                         ],
@@ -179,14 +220,21 @@ class _Figure extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+          Text(
+            label,
+            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+          ),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: AnimatedAmount(
               value: value,
               format: Formatters.compactMoney,
-              style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: color,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],

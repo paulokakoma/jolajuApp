@@ -57,11 +57,6 @@ class AppConfig {
     defaultValue: 'Administrador',
   );
 
-  /// Dados de demonstração (um ano de operação) na base local, só para ver
-  /// os ecrãs com volume. `true` preenche uma vez; `reset` volta a gerar em
-  /// cada arranque. Ex.: `--dart-define=JOLAJU_DEMO_SEED=true`.
-  static const String demoSeed = String.fromEnvironment('JOLAJU_DEMO_SEED');
-
   static const String apiPrefix = '/api/v1';
 
   /// Fuso oficial de apresentação. As datas são guardadas em UTC.

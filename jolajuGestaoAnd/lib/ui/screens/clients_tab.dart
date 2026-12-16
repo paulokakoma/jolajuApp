@@ -53,7 +53,10 @@ class _ClientsTabState extends State<ClientsTab> {
                 if (list.isEmpty) {
                   return ListView(
                     children: const [
-                      MessageView(icon: Icons.person_search, title: 'Nenhum cliente encontrado'),
+                      MessageView(
+                        icon: Icons.person_search,
+                        title: 'Nenhum cliente encontrado',
+                      ),
                     ],
                   );
                 }
@@ -71,10 +74,14 @@ class _ClientsTabState extends State<ClientsTab> {
                         child: Text(c.str('name', '?')[0].toUpperCase()),
                       ),
                       title: Text(c.str('name')),
-                      subtitle: Text('${c.str('phone')} · Quadra ${c.str('block')}'),
+                      subtitle: Text(
+                        '${c.str('phone')} · Quadra ${c.str('block')}',
+                      ),
                       trailing: StatusPill(label, tone: tone),
                       onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => ClientPage(client: c)),
+                        MaterialPageRoute(
+                          builder: (_) => ClientPage(client: c),
+                        ),
                       ),
                     );
                   },

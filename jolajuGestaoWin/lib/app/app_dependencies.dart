@@ -6,7 +6,6 @@ import '../core/auth/auth_controller.dart';
 import '../core/auth/session_store.dart';
 import '../core/config/app_config.dart';
 import '../data/local/app_database.dart';
-import '../dev/demo_seed.dart';
 import '../data/outbox/outbox_service.dart';
 import '../data/repositories/offline_catalog.dart';
 import '../data/repositories/bottle_repository.dart';
@@ -19,7 +18,7 @@ import '../data/repositories/finance_repository.dart';
 import '../data/repositories/order_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/user_repository.dart';
-import '../data/repositories/whatsapp_repository.dart';
+import '../data/repositories/sms_repository.dart';
 import '../data/sync/remote_change_applier.dart';
 import '../data/sync/sync_service.dart';
 
@@ -97,7 +96,7 @@ class AppDependencies {
     required this.dashboard,
     required this.details,
     required this.reports,
-    required this.whatsapp,
+    required this.sms,
     required this.catalog,
     required this.syncService,
     required this.sync,
@@ -121,7 +120,8 @@ class AppDependencies {
   final DashboardRepository dashboard;
   final DetailsRepository details;
   final ReportsRepository reports;
-  final WhatsAppRepository whatsapp;
+  /// SMS aos clientes (MIMO), em vez do WhatsApp.
+  final SmsRepository sms;
 
   /// Planos, promoções, subscrições e garrafões (offline-first).
   final OfflineCatalog catalog;
@@ -136,9 +136,6 @@ class AppDependencies {
     bool startSyncTimer = true,
   }) async {
     final database = databaseOverride ?? await AppDatabase.open();
-    if (databaseOverride == null && AppConfig.demoSeed.isNotEmpty) {
-      await _seedDemo(database);
-    }
     final settings = SettingsRepository(database: database);
     final savedUrl = await settings.get(SettingsRepository.apiBaseUrlKey);
     final savedTheme = await settings.get(ThemeModeController.settingsKey);
@@ -179,7 +176,7 @@ class AppDependencies {
     final deliveries = DeliveryRepository(database: database, outbox: outbox);
     final bottles = BottleRepository(database: database, outbox: outbox);
     final finance = FinanceRepository(database: database, outbox: outbox);
-    final whatsapp = WhatsAppRepository(database: database, outbox: outbox);
+    final sms = SmsRepository(database: database, outbox: outbox);
     final catalog = OfflineCatalog(database: database, outbox: outbox);
     final syncService = SyncService(
       api: api,
@@ -228,7 +225,7 @@ class AppDependencies {
       ),
       details: DetailsRepository(database: database),
       reports: ReportsRepository(database: database),
-      whatsapp: whatsapp,
+      sms: sms,
       catalog: catalog,
       syncService: syncService,
       sync: sync,
@@ -248,20 +245,5 @@ class AppDependencies {
     auth.dispose();
     themeMode.dispose();
     sidebar.dispose();
-  }
-
-  /// Gera os dados de demonstração uma vez (ou sempre, com `reset`).
-  static Future<void> _seedDemo(AppDatabase database) async {
-    final rows = await database.db.query(
-      'app_settings',
-      where: 'key = ?',
-      whereArgs: [DemoSeeder.settingsKey],
-      limit: 1,
-    );
-    final seeded =
-        rows.isNotEmpty && rows.single['value'] == DemoSeeder.version;
-    if (seeded && AppConfig.demoSeed != 'reset') return;
-    final summary = await DemoSeeder(database).run();
-    debugPrint(summary.toString());
   }
 }

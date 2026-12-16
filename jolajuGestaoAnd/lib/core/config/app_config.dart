@@ -21,13 +21,6 @@ class AppConfig {
   static const Duration requestTimeout = Duration(seconds: 90);
   static const Duration refreshTimeout = Duration(seconds: 90);
 
-  /// Dados de demonstração apenas quando a base local está vazia.
-  /// Desativar em produção através do construtor da app.
-  static const bool enableDemoSeed = bool.fromEnvironment(
-    'JOLAJU_DEMO_DATA',
-    defaultValue: false,
-  );
-
   /// Gestor inicial, igual ao `bootstrap-admin` da API: existe também neste
   /// telefone, para entrar com ou sem ligação ao servidor.
   static const String bootstrapUsername = String.fromEnvironment(

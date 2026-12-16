@@ -1,20 +1,21 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_dependencies.dart';
-import '../../core/api/api_error.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/repositories/report_export.dart';
 import '../../data/repositories/reports_repository.dart';
 import 'detail_parts.dart';
+import 'report_charts.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
-import '../widgets/sync_actions.dart';
 import '../widgets/skeleton.dart';
 
 enum _Report {
@@ -34,6 +35,23 @@ enum _Report {
   final String label;
   final IconData icon;
   final bool usesPeriod;
+
+  /// Cor do cartão, levada para a tela de detalhes.
+  Color get color => switch (this) {
+    deliveries => const Color(0xFF1E8E5A),
+    financial => const Color(0xFF1565F5),
+    payables => const Color(0xFFE0703A),
+    clients => const Color(0xFF7C4DDB),
+    bottles => const Color(0xFF0E9AA7),
+  };
+
+  String get description => switch (this) {
+    deliveries => 'Feitas, falhadas e por entregador',
+    financial => 'O que entrou e o que saiu',
+    payables => 'Contas com vencimento no período',
+    clients => 'Novos clientes e maiores clientes',
+    bottles => 'Onde estão os garrafões agora',
+  };
 
   ReportKind get kind => switch (this) {
     deliveries => ReportKind.deliveries,
@@ -67,6 +85,9 @@ class ReportsScreen extends StatefulWidget {
 
 class _ReportsScreenState extends State<ReportsScreen> {
   _Report _report = _Report.deliveries;
+
+  /// Relatório aberto (tela de detalhes); `null` mostra os cartões.
+  _Report? _opened;
   _Range _range = _Range.thisMonth;
   late DateTimeRange _custom = DateTimeRange(
     start: DateTime.now().subtract(const Duration(days: 30)),
@@ -138,12 +159,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
       // Gerado neste computador com os dados locais (sem servidor).
       final report = await future;
       final title = 'Relatório · ${_report.label}';
-      final range = _report.usesPeriod
-          ? '${Formats.date(period.start)} a ${Formats.date(period.end)}'
-          : 'Situação a ${Formats.date(DateTime.now())}';
-      final bytes = format == 'pdf'
-          ? await ReportExport.pdf(report, title, range)
-          : ReportExport.csv(report, title, range);
+      // Datas por extenso, em português.
+      final long = DateFormat("d 'de' MMMM 'de' y", 'pt_PT');
+      final generated = DateFormat(
+        "d 'de' MMMM 'de' y', às' HH:mm",
+        'pt_PT',
+      ).format(DateTime.now());
+      final range =
+          '${_report.usesPeriod ? '${long.format(period.start)} a ${long.format(period.end)}' : 'Situação a ${long.format(DateTime.now())}'}'
+          ' · Gerado em $generated';
+      final List<int> bytes;
+      if (format == 'pdf') {
+        // Cabeçalho com o logótipo, a cor do relatório e os gráficos.
+        final logo = (await rootBundle.load('assets/images/logo.png')).buffer
+            .asUint8List();
+        bytes = await ReportExport.pdf(
+          report,
+          title,
+          range,
+          logo: logo,
+          accent: _report.color.toARGB32(),
+          charts: [
+            for (final (kind, chartTitle, points) in ReportChartData.charts(
+              report,
+              _report.index,
+            ))
+              (
+                kind.name,
+                chartTitle,
+                [for (final p in points) (p.label, p.value)],
+              ),
+          ],
+        );
+      } else {
+        bytes = ReportExport.csv(report, title, range);
+      }
       final folder =
           await getDownloadsDirectory() ??
           await getApplicationDocumentsDirectory();
@@ -152,6 +202,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         p.join(folder.path, 'jolaju-${_report.key}-$stamp.$format'),
       );
       await file.writeAsBytes(bytes, flush: true);
+      // PDF: abre logo, pronto a imprimir.
+      if (format == 'pdf') await _open(file.path);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -184,94 +236,192 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  void _openReport(_Report r) {
+    setState(() {
+      _report = r;
+      _opened = r;
+    });
+    _load();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _opened == null ? _cards(context) : _details(context, _opened!);
+
+  /// Cartões coloridos, um por relatório.
+  Widget _cards(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
-    final api = context.read<AppDependencies>().api;
+    return ListView(
+      padding: const EdgeInsets.all(JolajuSpacing.x6),
+      children: [
+        Text(
+          'Relatórios',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: tokens.textStrong,
+          ),
+        ),
+        Text(
+          'Escolha um relatório para ver os detalhes e imprimir.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
+        ),
+        const SizedBox(height: JolajuSpacing.x5),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns = box.maxWidth >= 1100
+                ? 3
+                : box.maxWidth >= 700
+                ? 2
+                : 1;
+            final width =
+                (box.maxWidth - JolajuSpacing.x5 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: JolajuSpacing.x5,
+              runSpacing: JolajuSpacing.x5,
+              children: [
+                for (final r in _Report.values)
+                  SizedBox(
+                    width: width,
+                    height: 160,
+                    child: _ReportTile(report: r, onTap: () => _openReport(r)),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Tela de detalhes, com a cor do cartão aberto.
+  Widget _details(BuildContext context, _Report r) {
+    final theme = Theme.of(context);
     final period = _period;
+    final color = r.color;
+    const onColor = Colors.white;
+
+    final header = Container(
+      padding: const EdgeInsets.fromLTRB(
+        JolajuSpacing.x3,
+        JolajuSpacing.x4,
+        JolajuSpacing.x5,
+        JolajuSpacing.x4,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: JolajuRadius.allLg,
+        gradient: LinearGradient(
+          colors: [color, Color.lerp(color, Colors.black, 0.22)!],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Voltar aos relatórios',
+            onPressed: () => setState(() => _opened = null),
+            icon: const Icon(Icons.arrow_back_rounded, color: onColor),
+          ),
+          const SizedBox(width: JolajuSpacing.x2),
+          Icon(r.icon, color: onColor, size: 28),
+          const SizedBox(width: JolajuSpacing.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  r.label,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: onColor,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  r.usesPeriod
+                      ? '${Formats.date(period.start)} a ${Formats.date(period.end)}'
+                      : 'Situação atual',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: onColor.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (r.usesPeriod) ...[
+            Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: JolajuSpacing.x3),
+              decoration: BoxDecoration(
+                color: onColor.withValues(alpha: 0.16),
+                borderRadius: JolajuRadius.allMd,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<_Range>(
+                  value: _range,
+                  dropdownColor: theme.colorScheme.surface,
+                  iconEnabledColor: onColor,
+                  selectedItemBuilder: (context) => [
+                    for (final x in _Range.values)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          x == _Range.custom ? 'Outras datas' : x.label,
+                          style: const TextStyle(
+                            color: onColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                  items: [
+                    for (final x in _Range.values)
+                      DropdownMenuItem(
+                        value: x,
+                        child: Text(
+                          x == _Range.custom ? 'Outras datas…' : x.label,
+                        ),
+                      ),
+                  ],
+                  onChanged: (x) {
+                    if (x == null) return;
+                    if (x == _Range.custom) {
+                      _pickCustom();
+                      return;
+                    }
+                    setState(() => _range = x);
+                    _load();
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: JolajuSpacing.x3),
+          ],
+          IconButton(
+            tooltip: 'Exportar CSV (Excel)',
+            onPressed: _exporting ? null : () => _export('csv'),
+            icon: const Icon(Icons.table_view_outlined, color: onColor),
+          ),
+          const SizedBox(width: JolajuSpacing.x2),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: onColor,
+              foregroundColor: color,
+            ),
+            onPressed: _exporting ? null : () => _export('pdf'),
+            icon: const Icon(Icons.print_rounded, size: 18),
+            label: Text(_exporting ? 'A preparar…' : 'Imprimir'),
+          ),
+        ],
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.all(JolajuSpacing.x6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: JolajuSpacing.x2,
-            runSpacing: JolajuSpacing.x2,
-            children: [
-              for (final r in _Report.values)
-                ChoiceChip(
-                  avatar: Icon(r.icon, size: 18),
-                  label: Text(r.label),
-                  selected: r == _report,
-                  onSelected: (_) {
-                    setState(() => _report = r);
-                    _load();
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: JolajuSpacing.x3),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: JolajuSpacing.x3,
-            runSpacing: JolajuSpacing.x3,
-            children: [
-              if (_report.usesPeriod)
-                Wrap(
-                  spacing: JolajuSpacing.x2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final r in _Range.values.where(
-                      (r) => r != _Range.custom,
-                    ))
-                      ChoiceChip(
-                        label: Text(r.label),
-                        selected: r == _range,
-                        onSelected: (_) {
-                          setState(() => _range = r);
-                          _load();
-                        },
-                      ),
-                    ActionChip(
-                      avatar: const Icon(Icons.date_range_outlined, size: 18),
-                      label: Text(
-                        _range == _Range.custom
-                            ? '${Formats.date(period.start)} – ${Formats.date(period.end)}'
-                            : 'Outras datas',
-                      ),
-                      onPressed: _pickCustom,
-                    ),
-                  ],
-                )
-              else
-                Text(
-                  _report == _Report.bottles
-                      ? 'Posse atual'
-                      : 'Todos os registos',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: tokens.textMuted,
-                  ),
-                ),
-              Wrap(
-                spacing: JolajuSpacing.x2,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _exporting ? null : () => _export('csv'),
-                    icon: const Icon(Icons.table_view_outlined, size: 18),
-                    label: const Text('Exportar CSV'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _exporting ? null : () => _export('pdf'),
-                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                    label: Text(_exporting ? 'A exportar…' : 'Exportar PDF'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          header,
           const SizedBox(height: JolajuSpacing.x4),
           Expanded(
             child: FutureBuilder<LocalReport>(
@@ -289,11 +439,103 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 }
                 final data = snapshot.data;
                 if (data == null) return const _ReportSkeleton();
-                return _ReportView(report: data);
+                return _ReportView(
+                  key: ValueKey(r),
+                  report: data,
+                  color: color,
+                  variant: r.index,
+                );
               },
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Cartão colorido de um relatório.
+class _ReportTile extends StatefulWidget {
+  const _ReportTile({required this.report, required this.onTap});
+  final _Report report;
+  final VoidCallback onTap;
+
+  @override
+  State<_ReportTile> createState() => _ReportTileState();
+}
+
+class _ReportTileState extends State<_ReportTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final r = widget.report;
+    final color = r.color;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: AnimatedScale(
+        scale: _hover ? 1.02 : 1,
+        duration: const Duration(milliseconds: 160),
+        child: Material(
+          borderRadius: JolajuRadius.allLg,
+          elevation: _hover ? 6 : 1,
+          shadowColor: color.withValues(alpha: 0.4),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Ink(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [color, Color.lerp(color, Colors.black, 0.25)!],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              padding: const EdgeInsets.all(JolajuSpacing.x5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: JolajuRadius.allMd,
+                        ),
+                        child: Icon(r.icon, color: Colors.white),
+                      ),
+                      const Spacer(),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: Colors.white,
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Text(
+                    r.label,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    r.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -314,26 +556,157 @@ class _ReportSkeleton extends StatelessWidget {
   }
 }
 
-class _ReportView extends StatelessWidget {
-  const _ReportView({required this.report});
+class _ReportView extends StatefulWidget {
+  const _ReportView({
+    super.key,
+    required this.report,
+    required this.color,
+    required this.variant,
+  });
 
   final LocalReport report;
+  final Color color;
+
+  /// Muda a ordem dos gráficos de relatório para relatório.
+  final int variant;
+
+  @override
+  State<_ReportView> createState() => _ReportViewState();
+}
+
+class _ReportViewState extends State<_ReportView> {
+  static const _pageSize = 10;
+  int _page = 0;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = JolajuTokens.of(context);
+    final report = widget.report;
+    final details = report.details;
+    final pages = (details.rows.length / _pageSize).ceil();
+    final pageRows = details.rows
+        .skip(_page * _pageSize)
+        .take(_pageSize)
+        .toList();
+
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DetailStats(
-            children: [for (final s in report.stats) _StatCard(stat: s)],
+          // Indicadores numa só faixa.
+          Container(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              borderRadius: JolajuRadius.allLg,
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < report.stats.length; i++) ...[
+                    if (i > 0)
+                      VerticalDivider(width: 1, color: tokens.borderSubtle),
+                    Expanded(child: _StatCard(stat: report.stats[i])),
+                  ],
+                ],
+              ),
+            ),
           ),
-          for (final table in report.groups) ...[
-            const SizedBox(height: JolajuSpacing.x5),
-            _TableCard(table: table),
+          // Gráficos coloridos e variados (pizza, montanha, palitos, cubos).
+          ...() {
+            final charts = ReportChartData.charts(report, widget.variant);
+            if (charts.isEmpty) return const <Widget>[];
+            return [
+              const SizedBox(height: JolajuSpacing.x4),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final columns = box.maxWidth >= 820 ? 2 : 1;
+                  final width =
+                      (box.maxWidth - JolajuSpacing.x4 * (columns - 1)) /
+                      columns;
+                  return Wrap(
+                    spacing: JolajuSpacing.x4,
+                    runSpacing: JolajuSpacing.x4,
+                    children: [
+                      for (final (kind, title, points) in charts)
+                        SizedBox(
+                          width: width,
+                          child: ReportChartCard(
+                            kind: kind,
+                            title: title,
+                            points: points,
+                            color: widget.color,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ];
+          }(),
+          // Agrupamentos lado a lado.
+          if (report.groups.isNotEmpty) ...[
+            const SizedBox(height: JolajuSpacing.x4),
+            LayoutBuilder(
+              builder: (context, box) {
+                final columns = box.maxWidth >= 820 ? 2 : 1;
+                final width =
+                    (box.maxWidth - JolajuSpacing.x4 * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: JolajuSpacing.x4,
+                  runSpacing: JolajuSpacing.x4,
+                  children: [
+                    for (final t in report.groups)
+                      SizedBox(
+                        width: width,
+                        child: _TableCard(table: t, maxRows: 8),
+                      ),
+                  ],
+                );
+              },
+            ),
           ],
-          const SizedBox(height: JolajuSpacing.x5),
-          _TableCard(table: report.details),
+          // Lista detalhada, paginada.
+          const SizedBox(height: JolajuSpacing.x4),
+          _TableCard(
+            table: ReportTable(
+              title: details.title,
+              subtitle: details.subtitle,
+              columns: details.columns,
+              rows: pageRows,
+            ),
+            total: details.rows.length,
+            footer: pages <= 1
+                ? null
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Página ${_page + 1} de $pages',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: JolajuSpacing.x2),
+                      IconButton(
+                        tooltip: 'Anterior',
+                        onPressed: _page > 0
+                            ? () => setState(() => _page--)
+                            : null,
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Seguinte',
+                        onPressed: _page + 1 < pages
+                            ? () => setState(() => _page++)
+                            : null,
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+          ),
         ],
       ),
     );
@@ -406,13 +779,8 @@ class _ColoredDetail extends StatelessWidget {
     final rest = detail == null || change == null
         ? detail
         : detail!.substring(change!.length);
-    return Container(
+    return Padding(
       padding: const EdgeInsets.all(JolajuSpacing.x5),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: JolajuRadius.allLg,
-        border: Border.all(color: tokens.borderSubtle),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -459,64 +827,97 @@ class _ColoredDetail extends StatelessWidget {
 }
 
 class _TableCard extends StatelessWidget {
-  const _TableCard({required this.table});
+  const _TableCard({
+    required this.table,
+    this.maxRows,
+    this.total,
+    this.footer,
+  });
 
   final ReportTable table;
+
+  /// Mostra só as primeiras linhas (agrupamentos compactos).
+  final int? maxRows;
+
+  /// Total de registos (quando [table] é só uma página).
+  final int? total;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final tokens = JolajuTokens.of(context);
-    final count = '${table.rows.length} registo(s)';
+    final count = '${total ?? table.rows.length} registo(s)';
+    final rows = maxRows == null
+        ? table.rows
+        : table.rows.take(maxRows!).toList();
     return SectionCard(
       title: table.title,
       subtitle: table.subtitle == null ? count : '${table.subtitle} · $count',
       padding: EdgeInsets.zero,
-      child: table.rows.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.all(JolajuSpacing.x5),
-              child: Text(
-                'Sem registos neste período.',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: tokens.textMuted),
-              ),
-            )
-          : LayoutBuilder(
-              builder: (context, box) => SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: box.maxWidth),
-                  child: DataTable(
-                    columns: [
-                      for (final c in table.columns)
-                        DataColumn(
-                          numeric: c.numeric,
-                          label: Text(c.label.toUpperCase()),
-                        ),
-                    ],
-                    rows: [
-                      for (final r in table.rows)
-                        DataRow(
-                          cells: [
-                            for (var i = 0; i < r.length; i++)
-                              DataCell(
-                                Text(
-                                  r[i],
-                                  style: table.columns[i].numeric
-                                      ? const TextStyle(
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        )
-                                      : null,
+      child: _withFooter(
+        table.rows.isEmpty
+            ? Padding(
+                padding: const EdgeInsets.all(JolajuSpacing.x5),
+                child: Text(
+                  'Sem registos neste período.',
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: tokens.textMuted),
+                ),
+              )
+            : LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: box.maxWidth),
+                    child: DataTable(
+                      columns: [
+                        for (final c in table.columns)
+                          DataColumn(
+                            numeric: c.numeric,
+                            label: Text(c.label.toUpperCase()),
+                          ),
+                      ],
+                      rows: [
+                        for (final r in rows)
+                          DataRow(
+                            cells: [
+                              for (var i = 0; i < r.length; i++)
+                                DataCell(
+                                  Text(
+                                    r[i],
+                                    style: table.columns[i].numeric
+                                        ? const TextStyle(
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          )
+                                        : null,
+                                  ),
                                 ),
-                              ),
-                          ],
-                        ),
-                    ],
+                            ],
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+      ),
     );
   }
+
+  Widget _withFooter(Widget body) => footer == null
+      ? body
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            body,
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: JolajuSpacing.x3,
+                vertical: JolajuSpacing.x1,
+              ),
+              child: footer,
+            ),
+          ],
+        );
 }

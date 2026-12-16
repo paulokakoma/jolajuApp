@@ -17,7 +17,8 @@ enum OrderStatus {
     final normalized = value?.toUpperCase().trim();
     return OrderStatus.values.firstWhere(
       (status) =>
-          status.apiValue == normalized || status.name.toUpperCase() == normalized,
+          status.apiValue == normalized ||
+          status.name.toUpperCase() == normalized,
       orElse: () => OrderStatus.rascunho,
     );
   }
@@ -62,19 +63,19 @@ class Order {
       );
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'code': code,
-        'client_id': clientId,
-        'client_name': clientName,
-        'status': status.apiValue,
-        'total_amount': totalAmount,
-        'item_summary': itemSummary,
-        'scheduled_for': scheduledFor.toUtc().toIso8601String(),
-        'notes': notes,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'code': code,
+    'client_id': clientId,
+    'client_name': clientName,
+    'status': status.apiValue,
+    'total_amount': totalAmount,
+    'item_summary': itemSummary,
+    'scheduled_for': scheduledFor.toUtc().toIso8601String(),
+    'notes': notes,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory Order.fromDbMap(Map<String, Object?> map) {
     return Order(
@@ -100,15 +101,16 @@ class Order {
       id: (json['id'] ?? '').toString(),
       code: (json['code'] ?? '').toString(),
       clientId: (json['clientId'] ?? json['client_id'] ?? '').toString(),
-      clientName:
-          (json['clientName'] ?? json['client_name'] ?? '').toString(),
+      clientName: (json['clientName'] ?? json['client_name'] ?? '').toString(),
       status: OrderStatus.fromApi(json['status']?.toString()),
-      totalAmount:
-          _asDouble(json['totalAmount'] ?? json['total_amount'] ?? json['amount']),
+      totalAmount: _asDouble(
+        json['totalAmount'] ?? json['total_amount'] ?? json['amount'],
+      ),
       itemSummary:
           (json['itemSummary'] ?? json['item_summary'] ?? json['items'] ?? '')
               .toString(),
-      scheduledFor: _asDate(
+      scheduledFor:
+          _asDate(
             json['scheduledFor'] ??
                 json['scheduled_for'] ??
                 json['scheduledAt'],

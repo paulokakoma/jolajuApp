@@ -56,6 +56,8 @@ class RemoteChangeApplier {
           await _applyPayable(txn, data);
         case 'PAYABLE_OCCURRENCE':
           await _applyOccurrence(txn, data);
+        case 'SMS':
+          await _applySms(txn, data);
         default:
           return false;
       }
@@ -412,6 +414,26 @@ class RemoteChangeApplier {
   }
 
   // ---------------------------------------------------------------- Auxiliares
+
+  // ---------------------------------------------------------------------- SMS
+
+  /// Estado de um SMS enviado pelo servidor (mantém o nome do cliente local).
+  Future<void> _applySms(Transaction txn, Map<String, dynamic> data) async {
+    final id = _text(data['id'])!;
+    final current = await _findById(txn, 'sms_messages', id);
+    await _upsert(txn, 'sms_messages', {
+      'id': id,
+      'client_id': _text(data['clientId']),
+      'client_name': current?['client_name'],
+      'phone': _text(data['phone']) ?? current?['phone'] ?? '',
+      'text': _text(data['text']) ?? current?['text'] ?? '',
+      'status': _text(data['status']) ?? 'PENDENTE',
+      'error': _text(data['error']),
+      'created_at':
+          _text(data['createdAt']) ?? DateTime.now().toUtc().toIso8601String(),
+      'sent_at': _text(data['sentAt']),
+    });
+  }
 
   Future<void> _upsert(
     Transaction txn,

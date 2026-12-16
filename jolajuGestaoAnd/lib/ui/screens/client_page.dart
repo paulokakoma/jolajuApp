@@ -11,6 +11,7 @@ import '../../data/remote/gestao_api.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
+import 'sms_page.dart';
 
 /// Página do cliente: subscrição, garrafão em seu nome e nova encomenda.
 class ClientPage extends StatefulWidget {
@@ -56,7 +57,6 @@ class _ClientPageState extends State<ClientPage> {
     try {
       await action();
       // Traz já o que o servidor gerou (ex.: as entregas do ciclo).
-      unawaited(services.outbox.sync());
       services.outbox.revision++;
       if (mounted) notify(context, done);
     } catch (error) {
@@ -77,7 +77,9 @@ class _ClientPageState extends State<ClientPage> {
     List<Json> promos;
     try {
       plans = (await api.plans()).where((p) => p['active'] != false).toList();
-      promos = (await api.promotions()).where((p) => p['active'] != false).toList();
+      promos = (await api.promotions())
+          .where((p) => p['active'] != false)
+          .toList();
     } catch (error) {
       if (mounted) notify(context, errorText(error), error: true);
       return;
@@ -124,7 +126,10 @@ class _ClientPageState extends State<ClientPage> {
     );
     if (reason == null || !mounted) return;
     final api = context.read<AppServices>().api;
-    await _run(() => api.endSubscription(sub.str('id'), reason), 'Subscrição terminada.');
+    await _run(
+      () => api.endSubscription(sub.str('id'), reason),
+      'Subscrição terminada.',
+    );
   }
 
   Future<void> _assignBottle(Json client) async {
@@ -164,9 +169,19 @@ class _ClientPageState extends State<ClientPage> {
   Widget build(BuildContext context) {
     final api = context.read<AppServices>().api;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.client.str('name', 'Cliente'))),
+      appBar: AppBar(
+        title: Text(widget.client.str('name', 'Cliente')),
+        actions: [
+          IconButton(
+            tooltip: 'Enviar SMS',
+            onPressed: () => sendSmsToClient(context, widget.client),
+            icon: const Icon(Icons.sms_outlined),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showFormSheet(context, NewOrderForm(client: widget.client)),
+        onPressed: () =>
+            showFormSheet(context, NewOrderForm(client: widget.client)),
         icon: const Icon(Icons.add_shopping_cart),
         label: const Text('Encomenda'),
       ),
@@ -188,11 +203,16 @@ class _ClientPageState extends State<ClientPage> {
                         children: [
                           Text(
                             c.str('name'),
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                           Text(
                             '${c.str('code')} · ${c.str('phone')} · Quadra ${c.str('block')}',
-                            style: const TextStyle(color: AppTheme.textSecondary),
+                            style: const TextStyle(
+                              color: AppTheme.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -324,7 +344,9 @@ Future<bool> proposeFirstBottle(BuildContext context, Json client) async {
   try {
     if ((await api.bottlesOf('CLIENTE', holderId: id)).isNotEmpty) return false;
     final stock = await api.bottlesOf('ARMAZEM', size: 100);
-    final next = stock.where((b) => b.str('physicalState') == 'CHEIO').firstOrNull;
+    final next = stock
+        .where((b) => b.str('physicalState') == 'CHEIO')
+        .firstOrNull;
     if (!context.mounted) return false;
     if (next == null) {
       notify(context, 'Não há garrafões cheios no armazém.', error: true);
@@ -363,7 +385,6 @@ Future<bool> proposeFirstBottle(BuildContext context, Json client) async {
     }
     if (context.mounted) {
       final outbox = context.read<AppServices>().outbox;
-      unawaited(outbox.sync());
       outbox.revision++;
     }
     if (context.mounted) {
@@ -400,14 +421,16 @@ class _SubscribeFormState extends State<_SubscribeForm> {
     final day = DateTime(_start.year, _start.month, _start.day);
     final from = DateTime.tryParse(p.str('startsOn'));
     final to = DateTime.tryParse(p.str('endsOn'));
-    return (from == null || !day.isBefore(from)) && (to == null || !day.isAfter(to));
+    return (from == null || !day.isBefore(from)) &&
+        (to == null || !day.isAfter(to));
   }
 
   @override
   Widget build(BuildContext context) {
     final plan = widget.plans.firstWhere((p) => p.str('id') == _planId);
     final promos = widget.promotions.where(_valid).toList();
-    if (_promoId != null && !promos.any((p) => p.str('id') == _promoId)) _promoId = null;
+    if (_promoId != null && !promos.any((p) => p.str('id') == _promoId))
+      _promoId = null;
     final promo = promos.where((p) => p.str('id') == _promoId).firstOrNull;
     final pct = promo?.amount('discountPercent') ?? 0;
     final free = (promo?['freeRefills'] as num?)?.toInt() ?? 0;
@@ -437,9 +460,15 @@ class _SubscribeFormState extends State<_SubscribeForm> {
           initialValue: _promoId,
           decoration: const InputDecoration(labelText: 'Promoção'),
           items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('Sem promoção')),
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('Sem promoção'),
+            ),
             for (final p in promos)
-              DropdownMenuItem<String?>(value: p.str('id'), child: Text(p.str('name'))),
+              DropdownMenuItem<String?>(
+                value: p.str('id'),
+                child: Text(p.str('name')),
+              ),
           ],
           onChanged: (v) => setState(() => _promoId = v),
         ),
@@ -497,7 +526,10 @@ class _ExtraFormState extends State<_ExtraForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Entrega extra', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text(
+          'Entrega extra',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () async {

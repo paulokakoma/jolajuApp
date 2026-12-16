@@ -367,7 +367,7 @@ class _ProductsCardState extends State<_ProductsCard> {
           },
         );
       });
-      unawaited(deps.sync.syncNow());
+      unawaited(deps.sync.refreshCounts());
       await _load();
       if (!mounted) return;
       showJolajuSnack(context, 'Produto ${result.name} guardado.');
@@ -694,7 +694,7 @@ class _CategoriesCardState extends State<_CategoriesCard> {
           payload: {'category_id': id, 'name': result.$1, 'type': result.$2},
         );
       });
-      unawaited(deps.sync.syncNow());
+      unawaited(deps.sync.refreshCounts());
       widget.onDataChanged();
       await _load();
       if (!mounted) return;

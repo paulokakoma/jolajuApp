@@ -40,12 +40,12 @@ class BottleBalance {
   int get totalWithClient => fullWithClient + emptyWithClient;
 
   Map<String, Object?> toDbMap() => {
-        'client_id': clientId,
-        'client_name': clientName,
-        'full_with_client': fullWithClient,
-        'empty_with_client': emptyWithClient,
-        'last_movement_at': lastMovementAt?.toUtc().toIso8601String(),
-      };
+    'client_id': clientId,
+    'client_name': clientName,
+    'full_with_client': fullWithClient,
+    'empty_with_client': emptyWithClient,
+    'last_movement_at': lastMovementAt?.toUtc().toIso8601String(),
+  };
 
   factory BottleBalance.fromDbMap(Map<String, Object?> map) {
     return BottleBalance(
@@ -60,8 +60,7 @@ class BottleBalance {
   factory BottleBalance.fromApiJson(Map<String, dynamic> json) {
     return BottleBalance(
       clientId: (json['clientId'] ?? json['client_id'] ?? '').toString(),
-      clientName:
-          (json['clientName'] ?? json['client_name'] ?? '').toString(),
+      clientName: (json['clientName'] ?? json['client_name'] ?? '').toString(),
       fullWithClient: _asInt(
         json['fullWithClient'] ?? json['full_with_client'] ?? json['full'],
       ),
@@ -111,16 +110,16 @@ class BottleMovement {
   bool get isPositive => fullOut >= 0 || emptyIn >= 0;
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'client_id': clientId,
-        'client_name': clientName,
-        'movement_type': type.apiValue,
-        'full_out': fullOut,
-        'empty_in': emptyIn,
-        'notes': notes,
-        'occurred_at': occurredAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'client_id': clientId,
+    'client_name': clientName,
+    'movement_type': type.apiValue,
+    'full_out': fullOut,
+    'empty_in': emptyIn,
+    'notes': notes,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory BottleMovement.fromDbMap(Map<String, Object?> map) {
     return BottleMovement(
@@ -140,8 +139,7 @@ class BottleMovement {
     return BottleMovement(
       id: (json['id'] ?? '').toString(),
       clientId: (json['clientId'] ?? json['client_id'] ?? '').toString(),
-      clientName:
-          (json['clientName'] ?? json['client_name'] ?? '').toString(),
+      clientName: (json['clientName'] ?? json['client_name'] ?? '').toString(),
       type: BottleMovementType.fromApi(
         json['type']?.toString() ?? json['movementType']?.toString(),
       ),

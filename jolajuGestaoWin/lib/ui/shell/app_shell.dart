@@ -21,7 +21,7 @@ import '../screens/orders_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/reports_screen.dart';
 import '../screens/sync_screen.dart';
-import '../screens/whatsapp_screen.dart';
+import '../screens/sms_screen.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/notification_bell.dart';
 import '../widgets/sync_status_pill.dart';
@@ -39,7 +39,7 @@ enum GestaoSection {
     Icons.account_balance_wallet,
   ),
   reports('Relatórios', Icons.insert_chart_outlined, Icons.insert_chart),
-  whatsapp('WhatsApp', Icons.chat_outlined, Icons.chat),
+  sms('Mensagens SMS', Icons.sms_outlined, Icons.sms),
   sync('Sincronização', Icons.sync_outlined, Icons.sync),
   settings('Configurações', Icons.settings_outlined, Icons.settings);
 
@@ -115,10 +115,8 @@ class _AppShellState extends State<AppShell> {
     try {
       final sync = context.read<SyncController>();
       if (!await sync.testConnection() || !mounted) return;
-      if (!await auth.tryGoOnline() || !mounted) return;
-      await sync.syncNow();
-      if (!mounted) return;
-      _triggerRefresh();
+      // Só retoma a sessão no servidor; sincronizar é sempre manual.
+      await auth.tryGoOnline();
     } finally {
       _reconnecting = false;
     }
@@ -469,8 +467,7 @@ class _AppShellState extends State<AppShell> {
                             ),
                           ],
                           const Spacer(),
-                          SyncStatusPill(
-                            onOpenSync: () => _navigate(GestaoSection.sync),
+                          const SyncStatusPill(
                           ),
                           const SizedBox(width: JolajuSpacing.x3),
                           NotificationBell(
@@ -535,10 +532,7 @@ class _AppShellState extends State<AppShell> {
       GestaoSection.couriers => CouriersScreen(onDataChanged: _onDataChanged),
       GestaoSection.bottles => BottlesScreen(onDataChanged: _onDataChanged),
       GestaoSection.finance => FinanceScreen(onDataChanged: _onDataChanged),
-      GestaoSection.whatsapp => WhatsAppScreen(
-        initialQuery: _globalQuery,
-        onDataChanged: _onDataChanged,
-      ),
+      GestaoSection.sms => SmsScreen(onDataChanged: _onDataChanged),
       GestaoSection.sync => SyncScreen(onDataChanged: _onDataChanged),
       GestaoSection.settings => SettingsScreen(onDataChanged: _onDataChanged),
     };

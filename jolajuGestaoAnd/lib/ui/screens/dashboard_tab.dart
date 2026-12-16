@@ -59,7 +59,8 @@ class DashboardTab extends StatelessWidget {
     final dailyOut = List<double>.filled(days, 0);
     for (final m in results[3] as List<Json>) {
       final at = m.date('occurredAt');
-      if (at == null || at.isBefore(monthStart) || !at.isBefore(monthEnd)) continue;
+      if (at == null || at.isBefore(monthStart) || !at.isBefore(monthEnd))
+        continue;
       final amount = m.amount('amount');
       if (m.str('movementType') == 'ENTRADA') {
         dailyIn[at.day - 1] += amount;
@@ -84,26 +85,38 @@ class DashboardTab extends StatelessWidget {
       load: () => _load(api),
       builder: (context, data, reload) {
         final done = data.today
-            .where((d) => const {'CONCLUIDA', 'PARCIAL'}.contains(d.str('status')))
+            .where(
+              (d) => const {'CONCLUIDA', 'PARCIAL'}.contains(d.str('status')),
+            )
             .length;
-        final onRoute = data.today.where((d) => d.str('status') == 'EM_ROTA').length;
-        final failed = data.today.where((d) => d.str('status') == 'FALHADA').length;
+        final onRoute = data.today
+            .where((d) => d.str('status') == 'EM_ROTA')
+            .length;
+        final failed = data.today
+            .where((d) => d.str('status') == 'FALHADA')
+            .length;
         final overdue = data.occurrences
             .where((o) => (o['occurrence'] as Map?)?['status'] == 'VENCIDA')
             .toList();
         final week = DateTime.now().add(const Duration(days: 7));
         double outstanding(Json o) {
-          final occ = Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {});
+          final occ = Map<String, dynamic>.from(
+            o['occurrence'] as Map? ?? const {},
+          );
           final due = occ.amount('confirmedAmount') > 0
               ? occ.amount('confirmedAmount')
               : occ.amount('expectedAmount');
           return math.max(0, due - occ.amount('paidAmount'));
         }
 
-        final dueWeek = data.occurrences.where((o) {
-          final due = DateTime.tryParse('${(o['occurrence'] as Map?)?['dueDate']}');
-          return due != null && !due.isAfter(week);
-        }).fold<double>(0, (s, o) => s + outstanding(o));
+        final dueWeek = data.occurrences
+            .where((o) {
+              final due = DateTime.tryParse(
+                '${(o['occurrence'] as Map?)?['dueDate']}',
+              );
+              return due != null && !due.isAfter(week);
+            })
+            .fold<double>(0, (s, o) => s + outstanding(o));
 
         final expired = data.recent
             .where((d) => Labels.deadline(d)?.$1 == 'Expirada')
@@ -145,7 +158,9 @@ class DashboardTab extends StatelessWidget {
                 ),
                 _Kpi(
                   value: '$onRoute',
-                  label: failed > 0 ? 'Em rota · $failed falhada(s)' : 'Em rota agora',
+                  label: failed > 0
+                      ? 'Em rota · $failed falhada(s)'
+                      : 'Em rota agora',
                   icon: Icons.route_rounded,
                   color: const Color(0xFFF59E0B),
                   onTap: () => onNavigate(1),
@@ -154,7 +169,9 @@ class DashboardTab extends StatelessWidget {
                   value: '${overdue.length}',
                   label: 'Contas vencidas',
                   icon: Icons.warning_rounded,
-                  color: overdue.isEmpty ? const Color(0xFF64748B) : const Color(0xFFEF5B5B),
+                  color: overdue.isEmpty
+                      ? const Color(0xFF64748B)
+                      : const Color(0xFFEF5B5B),
                   onTap: () => onNavigate(3),
                 ),
                 _Kpi(
@@ -167,27 +184,44 @@ class DashboardTab extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            _MonthBand(month: data.month, dailyIn: data.dailyIn, dailyOut: data.dailyOut),
+            _MonthBand(
+              month: data.month,
+              dailyIn: data.dailyIn,
+              dailyOut: data.dailyOut,
+            ),
             const SizedBox(height: 14),
             Panel(
               title: 'Entregas de hoje',
-              action: TextButton(onPressed: () => onNavigate(1), child: const Text('Ver todas')),
+              action: TextButton(
+                onPressed: () => onNavigate(1),
+                child: const Text('Ver todas'),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: data.today.isEmpty
-                  ? const MessageView(icon: Icons.event_available, title: 'Sem entregas para hoje')
+                  ? const MessageView(
+                      icon: Icons.event_available,
+                      title: 'Sem entregas para hoje',
+                    )
                   : Column(
                       children: [
-                        for (final d in data.today.take(5)) _DeliveryLine(delivery: d),
+                        for (final d in data.today.take(5))
+                          _DeliveryLine(delivery: d),
                       ],
                     ),
             ),
             const SizedBox(height: 14),
             Panel(
               title: 'Contas a pagar',
-              action: TextButton(onPressed: () => onNavigate(3), child: const Text('Ver todas')),
+              action: TextButton(
+                onPressed: () => onNavigate(3),
+                child: const Text('Ver todas'),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: data.occurrences.isEmpty
-                  ? const MessageView(icon: Icons.check_circle_outline, title: 'Nada por pagar')
+                  ? const MessageView(
+                      icon: Icons.check_circle_outline,
+                      title: 'Nada por pagar',
+                    )
                   : Column(
                       children: [
                         for (final o in data.occurrences.take(4))
@@ -200,8 +234,12 @@ class DashboardTab extends StatelessWidget {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(Formatters.money(outstanding(o)),
-                                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                                Text(
+                                  Formatters.money(outstanding(o)),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                                 IconButton(
                                   tooltip: 'Pagar',
                                   onPressed: () => payOccurrence(context, o),
@@ -259,7 +297,10 @@ class _Kpi extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         value,
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -267,7 +308,10 @@ class _Kpi extends StatelessWidget {
                       label,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -288,7 +332,11 @@ class _Kpi extends StatelessWidget {
 
 /// Faixa azul: resultado do mês, entradas/saídas e mini-barras por dia.
 class _MonthBand extends StatelessWidget {
-  const _MonthBand({required this.month, required this.dailyIn, required this.dailyOut});
+  const _MonthBand({
+    required this.month,
+    required this.dailyIn,
+    required this.dailyOut,
+  });
 
   final Json month;
   final List<double> dailyIn;
@@ -322,7 +370,11 @@ class _MonthBand extends StatelessWidget {
           AnimatedAmount(
             value: income - expense,
             format: Formatters.signedMoney,
-            style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -335,7 +387,10 @@ class _MonthBand extends StatelessWidget {
             child: top == 0
                 ? const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('Sem movimentos este mês.', style: TextStyle(color: white70)),
+                    child: Text(
+                      'Sem movimentos este mês.',
+                      style: TextStyle(color: white70),
+                    ),
                   )
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -343,17 +398,25 @@ class _MonthBand extends StatelessWidget {
                       for (var i = 0; i < dailyIn.length; i++)
                         Expanded(
                           child: Tooltip(
-                            message: 'Dia ${i + 1}: +${Formatters.money(dailyIn[i])} / −${Formatters.money(dailyOut[i])}',
+                            message:
+                                'Dia ${i + 1}: +${Formatters.money(dailyIn[i])} / −${Formatters.money(dailyOut[i])}',
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 1),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 1,
+                              ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
                                   Container(
-                                    height: math.max(dailyIn[i] / top * 60, dailyIn[i] > 0 ? 2 : 0),
+                                    height: math.max(
+                                      dailyIn[i] / top * 60,
+                                      dailyIn[i] > 0 ? 2 : 0,
+                                    ),
                                     decoration: const BoxDecoration(
                                       color: Colors.white,
-                                      borderRadius: BorderRadius.vertical(top: Radius.circular(2)),
+                                      borderRadius: BorderRadius.vertical(
+                                        top: Radius.circular(2),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -378,10 +441,14 @@ class _DeliveryLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, tone, icon) = Labels.delivery(delivery.str('status'));
-    final when = delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
+    final when =
+        delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Text(Formatters.time(when), style: const TextStyle(fontWeight: FontWeight.w700)),
+      leading: Text(
+        Formatters.time(when),
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
       title: Text(delivery.str('code')),
       trailing: StatusPill(label, tone: tone, icon: icon),
     );
@@ -415,7 +482,10 @@ class _DeadlineAlert extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Icon(danger ? Icons.event_busy_outlined : Icons.alarm_rounded, color: fg),
+              Icon(
+                danger ? Icons.event_busy_outlined : Icons.alarm_rounded,
+                color: fg,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -423,17 +493,30 @@ class _DeadlineAlert extends StatelessWidget {
                   children: [
                     if (expired > 0)
                       Text(
-                        expired == 1 ? '1 entrega expirada' : '$expired entregas expiradas',
-                        style: TextStyle(color: fg, fontWeight: FontWeight.w800),
+                        expired == 1
+                            ? '1 entrega expirada'
+                            : '$expired entregas expiradas',
+                        style: TextStyle(
+                          color: fg,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     if (expiring > 0)
                       Text(
-                        expiring == 1 ? '1 entrega expira hoje' : '$expiring entregas expiram hoje',
-                        style: TextStyle(color: fg, fontWeight: FontWeight.w700),
+                        expiring == 1
+                            ? '1 entrega expira hoje'
+                            : '$expiring entregas expiram hoje',
+                        style: TextStyle(
+                          color: fg,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     Text(
                       'Prazo até às 23:59 do dia agendado',
-                      style: TextStyle(color: fg.withValues(alpha: 0.8), fontSize: 12),
+                      style: TextStyle(
+                        color: fg.withValues(alpha: 0.8),
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),

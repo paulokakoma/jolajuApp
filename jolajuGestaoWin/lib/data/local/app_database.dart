@@ -20,7 +20,7 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 7;
+  static const int schemaVersion = 8;
   static const String fileName = 'jolaju_gestao.db';
   static const String _usersTableSql = '''
     CREATE TABLE users (
@@ -40,6 +40,21 @@ class AppDatabase {
 
   /// Tabelas de referência preenchidas pelo pull de sincronização.
   static const List<String> _referenceTablesSql = [
+    // SMS aos clientes (MIMO): ficam aqui e seguem pela fila; o servidor
+    // envia e devolve o estado (PENDENTE, ENVIADA, FALHADA).
+    '''
+    CREATE TABLE sms_messages (
+      id TEXT PRIMARY KEY NOT NULL,
+      client_id TEXT,
+      client_name TEXT,
+      phone TEXT NOT NULL,
+      text TEXT NOT NULL,
+      status TEXT NOT NULL,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      sent_at TEXT
+    )
+    ''',
     // Planos, promoções, subscrições e garrafões: guardados como JSON (com os
     // campos da API), para a gestão trabalhar sem ligação.
     '''
@@ -298,40 +313,6 @@ class AppDatabase {
     batch.execute('CREATE INDEX idx_payables_status ON payables (status)');
 
     batch.execute('''
-      CREATE TABLE conversations (
-        id TEXT PRIMARY KEY,
-        contact_name TEXT NOT NULL,
-        phone TEXT NOT NULL,
-        status TEXT NOT NULL,
-        last_message TEXT,
-        last_message_at TEXT NOT NULL,
-        unread_count INTEGER NOT NULL DEFAULT 0,
-        assigned_to TEXT,
-        client_id TEXT,
-        updated_at TEXT NOT NULL
-      )
-    ''');
-    batch.execute(
-      'CREATE INDEX idx_conversations_last ON conversations (last_message_at)',
-    );
-
-    batch.execute('''
-      CREATE TABLE whatsapp_messages (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL,
-        direction TEXT NOT NULL,
-        body TEXT NOT NULL,
-        status TEXT NOT NULL,
-        wa_message_id TEXT,
-        sent_at TEXT NOT NULL,
-        is_internal_note INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-    batch.execute(
-      'CREATE INDEX idx_messages_conversation ON whatsapp_messages (conversation_id, sent_at)',
-    );
-
-    batch.execute('''
       CREATE TABLE outbox (
         local_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id TEXT NOT NULL UNIQUE,
@@ -397,6 +378,9 @@ class AppDatabase {
       "TEXT NOT NULL DEFAULT 'ACTIVE'",
     );
     await _addColumnIfMissing(db, 'deliveries', 'courier_id', 'TEXT');
+    // O WhatsApp foi substituído por SMS: as tabelas antigas saem.
+    await db.execute('DROP TABLE IF EXISTS whatsapp_messages');
+    await db.execute('DROP TABLE IF EXISTS conversations');
     // Tipo de cliente: SUBSCRITO ou INDEPENDENTE.
     await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
 
@@ -444,8 +428,7 @@ class AppDatabase {
       'payables',
       'finance_categories',
       'remote_payables',
-      'conversations',
-      'whatsapp_messages',
+      'sms_messages',
       'outbox',
       // Sem o cursor, o próximo pull volta a trazer tudo do servidor.
       'sync_state',

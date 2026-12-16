@@ -401,17 +401,23 @@ class _Panel extends StatelessWidget {
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 420),
-              child: ListView.separated(
-                shrinkWrap: true,
+              // Coluna com scroll (não uma lista preguiçosa): o menu precisa de
+              // medir o conteúdo para se posicionar.
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x1),
-                itemCount: notices.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, color: tokens.borderSubtle),
-                itemBuilder: (context, i) => _NoticeTile(
-                  notice: notices[i],
-                  onTap: () => onOpen(notices[i]),
-                  onRead: () => onRead(notices[i]),
-                  onSilence: () => onSilence(notices[i]),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < notices.length; i++) ...[
+                      if (i > 0) Divider(height: 1, color: tokens.borderSubtle),
+                      _NoticeTile(
+                        notice: notices[i],
+                        onTap: () => onOpen(notices[i]),
+                        onRead: () => onRead(notices[i]),
+                        onSilence: () => onSilence(notices[i]),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),

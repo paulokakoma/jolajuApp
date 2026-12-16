@@ -2,7 +2,7 @@
 #
 # Segredos (fly secrets set): JOLAJU_DB_URL, JOLAJU_DB_USERNAME,
 # JOLAJU_DB_PASSWORD, JOLAJU_JWT_SECRET, JOLAJU_ADMIN_PASSWORD,
-# JOLAJU_WHATSAPP_VERIFY_TOKEN, JOLAJU_WHATSAPP_APP_SECRET.
+# JOLAJU_MIMO_TOKEN, JOLAJU_MIMO_BASE_URL, JOLAJU_MIMO_SENDER (SMS).
 #
 # Domínio: api-dev.jolaju.shop (fly certs add api-dev.jolaju.shop e os
 # registos DNS indicados pelo comando).

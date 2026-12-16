@@ -13,7 +13,9 @@ abstract final class Motion {
 
   /// Respeita a opção do sistema "reduzir movimento".
   static Duration of(BuildContext context, Duration value) =>
-      MediaQuery.maybeDisableAnimationsOf(context) == true ? Duration.zero : value;
+      MediaQuery.maybeDisableAnimationsOf(context) == true
+      ? Duration.zero
+      : value;
 }
 
 /// Cartão de secção com título, ação opcional e conteúdo.
@@ -77,7 +79,10 @@ class StatusPill extends StatelessWidget {
     final (bg, fg) = tone.colors;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -87,7 +92,11 @@ class StatusPill extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: fg,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -103,12 +112,12 @@ enum Tone {
   neutral;
 
   (Color, Color) get colors => switch (this) {
-        Tone.success => (AppTheme.successBg, AppTheme.success),
-        Tone.warning => (AppTheme.warningBg, AppTheme.warning),
-        Tone.danger => (AppTheme.dangerBg, AppTheme.danger),
-        Tone.info => (AppTheme.infoBg, AppTheme.info),
-        Tone.neutral => (AppTheme.softBlue, AppTheme.textSecondary),
-      };
+    Tone.success => (AppTheme.successBg, AppTheme.success),
+    Tone.warning => (AppTheme.warningBg, AppTheme.warning),
+    Tone.danger => (AppTheme.dangerBg, AppTheme.danger),
+    Tone.info => (AppTheme.infoBg, AppTheme.info),
+    Tone.neutral => (AppTheme.softBlue, AppTheme.textSecondary),
+  };
 }
 
 /// Estado vazio ou de erro, com ação opcional.
@@ -176,8 +185,12 @@ class AsyncView<T> extends StatefulWidget {
   const AsyncView({super.key, required this.load, required this.builder});
 
   final Future<T> Function() load;
-  final Widget Function(BuildContext context, T data, Future<void> Function() reload)
-      builder;
+  final Widget Function(
+    BuildContext context,
+    T data,
+    Future<void> Function() reload,
+  )
+  builder;
 
   @override
   State<AsyncView<T>> createState() => _AsyncViewState<T>();
@@ -239,11 +252,13 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
           duration: Motion.of(context, Motion.base),
           switchInCurve: Motion.easeOut,
           child: KeyedSubtree(
-            key: ValueKey(snapshot.hasData
-                ? 'data'
-                : snapshot.hasError
-                    ? 'error'
-                    : 'loading'),
+            key: ValueKey(
+              snapshot.hasData
+                  ? 'data'
+                  : snapshot.hasError
+                  ? 'error'
+                  : 'loading',
+            ),
             child: child,
           ),
         );

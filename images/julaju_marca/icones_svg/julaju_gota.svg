@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#52C8FF"/><stop offset=".45" stop-color="#0C62FF"/><stop offset="1" stop-color="#0A22C9"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#2150F0"/><stop offset="1" stop-color="#0A1A7A"/></linearGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#9AA6B6"/><stop offset=".6" stop-color="#F3F6FA"/><stop offset="1" stop-color="#6B788C"/></linearGradient>
+<linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFE6FF"/></linearGradient>
+<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"/><stop offset=".55" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+</defs><path d="M64 10 C64 10 22 56 22 82 A42 42 0 0 0 106 82 C106 56 64 10 64 10Z" fill="none" stroke="#0A1A7A" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/><path d="M64 10 C64 10 22 56 22 82 A42 42 0 0 0 106 82 C106 56 64 10 64 10Z" fill="url(#body)" stroke="url(#chrome)" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M64 10 C64 10 22 56 22 82 A42 42 0 0 0 106 82 C106 56 64 10 64 10Z" fill="url(#gloss)"/><path d="M42 86 A22 22 0 0 0 58 108" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/><circle cx="45" cy="74" r="4" fill="#FFFFFF" opacity="0.9"/></svg>

@@ -53,11 +53,23 @@ class GestaoApi {
   static const plan_ = 'PLAN';
   static const promotion_ = 'PROMOTION';
   static const subscription_ = 'SUBSCRIPTION';
-  static const syncedTypes = {client_, order_, delivery_, movement_, bottle_};
+  static const sms_ = 'SMS';
+  static const syncedTypes = {
+    client_,
+    order_,
+    delivery_,
+    movement_,
+    bottle_,
+    sms_,
+  };
 
   // ----------------------------------------------------------------- Clientes
 
-  Future<List<Json>> clients({String? query, String? status}) async {
+  Future<List<Json>> clients({
+    String? query,
+    String? status,
+    int limit = 100,
+  }) async {
     final q = (query ?? '').trim().toLowerCase();
     final list =
         (await local.all(client_)).where((c) {
@@ -68,7 +80,7 @@ class GestaoApi {
                 c.str('code').toLowerCase().contains(q);
           }).toList()
           ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
-    return list.take(100).toList();
+    return list.take(limit).toList();
   }
 
   Future<Json> client(String id) async =>
@@ -266,6 +278,30 @@ class GestaoApi {
 
   Future<List<Json>> categories() => _cached('categories', remoteCategories);
 
+  /// Cria ou edita uma categoria financeira: fica no telemóvel e segue
+  /// pela fila.
+  Future<void> saveCategory(String? id, String name, String type) async {
+    final key = id ?? _uuid.v4();
+    final list = [...await categories()]
+      ..removeWhere((c) => c.str('id') == key);
+    list.add({'id': key, 'name': name, 'type': type, 'active': true});
+    await local.saveSnapshot('categories', list);
+    await _event('FINANCE_CATEGORY_SAVED', 'FINANCE_CATEGORY', key, {
+      'category_id': key,
+      'name': name,
+      'type': type,
+    });
+  }
+
+  /// Mudança da palavra-passe do gestor: é feita no servidor (precisa de
+  /// ligação).
+  Future<void> changeMyPassword(String current, String next) async {
+    await _api.post(
+      '/me/password',
+      body: {'currentPassword': current, 'newPassword': next},
+    );
+  }
+
   Future<List<Json>> remoteCategories() async =>
       _list(await _api.get('/finance/categories', query: {'active': 'true'}));
 
@@ -433,6 +469,9 @@ class GestaoApi {
     });
   }
 
+  /// Todas as subscrições guardadas (lista de clientes do operador).
+  Future<List<Json>> allSubscriptions() => local.all(subscription_);
+
   /// Subscrições do cliente guardadas no telemóvel.
   Future<List<Json>> subscriptions(String clientId) async =>
       (await local.all(subscription_))
@@ -542,6 +581,62 @@ class GestaoApi {
       if (customerType != null) 'customer_type': customerType,
     });
     return id;
+  }
+
+  // --------------------------------------------------------------------- SMS
+
+  /// Clientes com telefone: todos os não inativos, ou só os de uma quadra.
+  Future<List<Json>> smsClients({String? block}) async {
+    final list =
+        (await local.all(client_)).where((c) {
+          if (c.str('status') == 'INATIVO' || c.str('phone').isEmpty) {
+            return false;
+          }
+          return block == null || c.str('block') == block;
+        }).toList()..sort(
+          (a, b) => a
+              .str('name')
+              .toLowerCase()
+              .compareTo(b.str('name').toLowerCase()),
+        );
+    return list;
+  }
+
+  /// Um SMS por cliente: fica no telemóvel e segue pela fila; o servidor
+  /// envia pela MIMO quando se sincroniza. Devolve quantos ficaram na fila.
+  Future<int> queueSms(List<Json> clients, String text) async {
+    final body = text.trim();
+    if (body.isEmpty || clients.isEmpty) return 0;
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final c in clients) {
+      final id = _uuid.v4();
+      await local.put(sms_, id, {
+        'id': id,
+        'clientId': c.str('id'),
+        'phone': c.str('phone'),
+        'text': body,
+        'status': 'PENDENTE',
+        'createdAt': now,
+      });
+      await _event('SMS_QUEUED', 'SMS', id, {
+        'sms_id': id,
+        if (c.str('id').isNotEmpty) 'client_id': c.str('id'),
+        'phone': c.str('phone'),
+        'text': body,
+      });
+    }
+    return clients.length;
+  }
+
+  /// SMS enviados, mais recentes primeiro, com o nome do cliente.
+  Future<List<Json>> smsHistory() async {
+    final names = {
+      for (final c in await local.all(client_)) c.str('id'): c.str('name'),
+    };
+    return (await local.all(sms_))
+        .map((m) => {...m, 'clientName': names[m.str('clientId')]})
+        .toList()
+      ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
   }
 
   // ------------------------------------------------------------ Venda rápida

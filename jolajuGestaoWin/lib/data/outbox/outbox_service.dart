@@ -25,7 +25,7 @@ class OutboxEvents {
   static const String financeMovement = 'FINANCE_MOVEMENT_RECORDED';
   static const String payableCreated = 'PAYABLE_CREATED';
   static const String payablePaid = 'PAYABLE_PAID';
-  static const String whatsappQueued = 'WHATSAPP_MESSAGE_QUEUED';
+  static const String smsQueued = 'SMS_QUEUED';
 }
 
 /// Identidade usada no envelope de cada evento.
@@ -148,12 +148,10 @@ class OutboxService {
 
   Future<int> attentionCount() async {
     final result = await database.db.rawQuery(
-      'SELECT COUNT(*) AS total FROM $_table WHERE status IN (?, ?, ?)',
-      [
-        OutboxStatus.rejeitado.code,
-        OutboxStatus.conflito.code,
-        OutboxStatus.enviado.code,
-      ],
+      // Recusados são definitivos (vêem-se no ecrã de sincronização): não
+      // deixam o estado "com atenção" para sempre.
+      'SELECT COUNT(*) AS total FROM $_table WHERE status IN (?, ?)',
+      [OutboxStatus.conflito.code, OutboxStatus.enviado.code],
     );
     return (result.first['total'] as int?) ?? 0;
   }

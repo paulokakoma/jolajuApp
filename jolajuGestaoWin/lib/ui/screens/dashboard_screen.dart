@@ -46,6 +46,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   FinancePeriod _period = FinancePeriod.mes;
   DateTime? _seenSyncAt;
 
+  // Últimos dados mostrados: ao atualizar, ficam no ecrã (sem voltar ao
+  // esqueleto) até chegarem os novos.
+  DashboardData? _lastData;
+  FinancePeriodData? _lastPeriod;
+
   DashboardRepository get _repo => context.read<AppDependencies>().dashboard;
 
   @override
@@ -122,7 +127,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onAction: _reload,
           );
         }
-        final data = snapshot.data;
+        if (snapshot.data != null) _lastData = snapshot.data;
+        final data = snapshot.data ?? _lastData;
         void go(GestaoSection s) => widget.onNavigate(s);
 
         return AnimatedSwitcher(
@@ -133,7 +139,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   key: const ValueKey('content'),
                   future: _periodFuture,
                   builder: (context, period) {
-                    final p = period.data;
+                    if (period.data != null) _lastPeriod = period.data;
+                    final p = period.data ?? _lastPeriod;
                     return SingleChildScrollView(
                       padding: const EdgeInsets.all(JolajuSpacing.x6),
                       child: Column(
@@ -165,7 +172,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               leftFlex: 3,
                               rightFlex: 9,
                               left: _PeriodCards(data: p),
-                              stackedLeftHeight: 300,
+                              stackedLeftHeight: 360,
                               right: _FlowChartCard(
                                 data: p,
                                 period: _period,

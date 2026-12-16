@@ -12,7 +12,6 @@ import '../../data/models/client.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
-import '../widgets/sync_actions.dart';
 
 /// Subscrição do cliente: ao subscrever, o servidor planeia as entregas do
 /// ciclo (sem entregador; a gestão atribui) e renova-as até ser terminada.
@@ -72,7 +71,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
       await action();
       // As entregas geradas chegam à base local.
       if (!mounted) return;
-      unawaited(context.read<AppDependencies>().sync.syncNow());
+      unawaited(context.read<AppDependencies>().sync.refreshCounts());
       if (!mounted) return;
       showJolajuSnack(context, done);
       widget.onChanged();

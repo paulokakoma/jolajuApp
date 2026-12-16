@@ -40,7 +40,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
   DateTime? _expiresAt;
   bool _initialized = false;
   bool _busy = false;
-  bool _isDemo = false;
   String? _errorMessage;
   Future<bool>? _refreshInFlight;
 
@@ -48,7 +47,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
   bool get initialized => _initialized;
   bool get isLoggedIn => _user != null;
   bool get isBusy => _busy;
-  bool get isDemo => _isDemo;
   String? get errorMessage => _errorMessage;
   String? get deviceId => _deviceId;
 
@@ -101,7 +99,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
         password: password,
         deviceId: deviceId,
       );
-      _isDemo = false;
       _accessToken = data.accessToken;
       _refreshToken = data.refreshToken;
       _expiresAt = DateTime.now().add(Duration(seconds: data.expiresIn));
@@ -144,6 +141,18 @@ class SessionController extends ChangeNotifier implements TokenSource {
     UserProfile user,
   ) => _saveVerifier(username, password, user);
 
+  /// Palavra-passe mudada no servidor: atualiza a entrada sem rede e a
+  /// renovação automática da sessão.
+  Future<void> passwordChanged(String password) async {
+    final user = _user;
+    if (user == null) return;
+    await _saveVerifier(user.username, password, user);
+    await _store.write(
+      _credentialsKey,
+      jsonEncode({'username': user.username, 'password': password}),
+    );
+  }
+
   Future<bool> _loginOffline(String username, String password) async {
     final raw =
         await _store.read(_verifierFor(username)) ??
@@ -161,7 +170,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
       iterations: saved['iterations'] as int,
     );
     if (!ok) return false;
-    _isDemo = false;
     _accessToken = null;
     _refreshToken = null;
     _expiresAt = DateTime.now();
@@ -212,29 +220,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
     );
   }
 
-  /// Sessão local para explorar a app sem servidor. Nunca é apresentada como
-  /// uma sessão real: [isDemo] fica verdadeiro e a sincronização é desativada.
-  Future<void> startDemoSession() async {
-    _busy = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    _isDemo = true;
-    _accessToken = null;
-    _refreshToken = null;
-    _expiresAt = DateTime.now().add(const Duration(days: 365));
-    _user = const UserProfile(
-      id: 'demo-manager',
-      username: 'gestor',
-      fullName: 'Gestor Jolaju',
-      email: 'gestao@jolaju.ao',
-      roles: {'MANAGER'},
-    );
-    await _persist();
-    _busy = false;
-    notifyListeners();
-  }
-
   @override
   Future<bool> refresh() {
     return _refreshInFlight ??= _doRefresh().whenComplete(() {
@@ -244,7 +229,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   Future<bool> _doRefresh() async {
     final token = _refreshToken;
-    if (_isDemo) return false;
     if (token == null || token.isEmpty) return _reloginWithSavedCredentials();
     try {
       final deviceId = _deviceId ?? await _loadOrCreateDeviceId();
@@ -308,10 +292,9 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   Future<void> logout() async {
     final token = _refreshToken;
-    final demo = _isDemo;
     await _clearLocal();
     notifyListeners();
-    if (!demo && token != null && token.isNotEmpty) {
+    if (token != null && token.isNotEmpty) {
       await _authService.logout(refreshToken: token);
     }
   }
@@ -322,14 +305,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
     notifyListeners();
   }
 
-  void _applyStored(StoredSession stored) {
-    _isDemo = stored.isDemo;
-    _user = stored.user;
-    _accessToken = stored.isDemo ? null : stored.accessToken;
-    _refreshToken = stored.isDemo ? null : stored.refreshToken;
-    _expiresAt = stored.expiresAt;
-  }
-
   Future<void> _persist() async {
     final user = _user;
     if (user == null) return;
@@ -338,7 +313,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
       refreshToken: _refreshToken ?? '',
       expiresAt: _expiresAt ?? DateTime.now(),
       user: user,
-      isDemo: _isDemo,
     );
     await _store.write(SecureSessionStore.sessionKey, stored.encode());
   }
@@ -348,7 +322,6 @@ class SessionController extends ChangeNotifier implements TokenSource {
     _accessToken = null;
     _refreshToken = null;
     _expiresAt = null;
-    _isDemo = false;
     _errorMessage = null;
     await _store.delete(SecureSessionStore.sessionKey);
     await _store.delete(_credentialsKey);

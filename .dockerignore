@@ -1,0 +1,327 @@
+# flyctl launch added from .gitignore
+# Sistema operativo e editores
+**/.DS_Store
+**/Thumbs.db
+**/*.log
+**/.idea
+**/.vscode
+**/*.iml
+
+# Segredos e configuração local
+**/.env
+**/.env.*
+!**/.env.example
+
+# Java / Maven
+**/**/target
+**/.mvn/wrapper/maven-wrapper.jar
+
+# Flutter / Dart
+**/**/.dart_tool
+**/**/build
+**/**/coverage
+**/**/.flutter-plugins-dependencies
+**/**/.pub-cache
+**/**/.pub
+
+# flyctl launch added from JolajuEntregador/.gitignore
+# Miscellaneous
+JolajuEntregador/**/*.class
+JolajuEntregador/**/*.log
+JolajuEntregador/**/*.pyc
+JolajuEntregador/**/*.swp
+JolajuEntregador/**/.DS_Store
+JolajuEntregador/**/.atom
+JolajuEntregador/**/.build
+JolajuEntregador/**/.buildlog
+JolajuEntregador/**/.history
+JolajuEntregador/**/.svn
+JolajuEntregador/**/.swiftpm
+JolajuEntregador/**/migrate_working_dir
+
+# IntelliJ related
+JolajuEntregador/**/*.iml
+JolajuEntregador/**/*.ipr
+JolajuEntregador/**/*.iws
+JolajuEntregador/**/.idea
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+JolajuEntregador/**/**/doc/api
+JolajuEntregador/**/**/ios/Flutter/.last_build_id
+JolajuEntregador/**/.dart_tool
+JolajuEntregador/**/.flutter-plugins-dependencies
+JolajuEntregador/**/.pub-cache
+JolajuEntregador/**/.pub
+JolajuEntregador/build
+JolajuEntregador/coverage
+
+# Symbolication related
+JolajuEntregador/**/app.*.symbols
+
+# Obfuscation related
+JolajuEntregador/**/app.*.map.json
+
+# Android Studio will place build artifacts here
+JolajuEntregador/android/app/debug
+JolajuEntregador/android/app/profile
+JolajuEntregador/android/app/release
+
+# Widget Preview related
+JolajuEntregador/**/.widget_preview
+
+# flyctl launch added from JolajuEntregador/.widget_preview/.gitignore
+# Miscellaneous
+JolajuEntregador/.widget_preview/**/*.class
+JolajuEntregador/.widget_preview/**/*.log
+JolajuEntregador/.widget_preview/**/*.pyc
+JolajuEntregador/.widget_preview/**/*.swp
+JolajuEntregador/.widget_preview/**/.DS_Store
+JolajuEntregador/.widget_preview/**/.atom
+JolajuEntregador/.widget_preview/**/.build
+JolajuEntregador/.widget_preview/**/.buildlog
+JolajuEntregador/.widget_preview/**/.history
+JolajuEntregador/.widget_preview/**/.svn
+JolajuEntregador/.widget_preview/**/.swiftpm
+JolajuEntregador/.widget_preview/**/migrate_working_dir
+
+# IntelliJ related
+JolajuEntregador/.widget_preview/**/*.iml
+JolajuEntregador/.widget_preview/**/*.ipr
+JolajuEntregador/.widget_preview/**/*.iws
+JolajuEntregador/.widget_preview/**/.idea
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+JolajuEntregador/.widget_preview/**/**/doc/api
+JolajuEntregador/.widget_preview/**/**/ios/Flutter/.last_build_id
+JolajuEntregador/.widget_preview/**/.dart_tool
+JolajuEntregador/.widget_preview/**/.flutter-plugins-dependencies
+JolajuEntregador/.widget_preview/**/.pub-cache
+JolajuEntregador/.widget_preview/**/.pub
+JolajuEntregador/.widget_preview/build
+JolajuEntregador/.widget_preview/coverage
+
+# Symbolication related
+JolajuEntregador/.widget_preview/**/app.*.symbols
+
+# Obfuscation related
+JolajuEntregador/.widget_preview/**/app.*.map.json
+
+# Android Studio will place build artifacts here
+JolajuEntregador/.widget_preview/android/app/debug
+JolajuEntregador/.widget_preview/android/app/profile
+JolajuEntregador/.widget_preview/android/app/release
+
+# Widget Preview related
+JolajuEntregador/.widget_preview/**/.widget_preview
+
+# flyctl launch added from JolajuEntregador/android/.gitignore
+JolajuEntregador/android/**/gradle-wrapper.jar
+JolajuEntregador/android/.gradle
+JolajuEntregador/android/captures
+JolajuEntregador/android/gradlew
+JolajuEntregador/android/gradlew.bat
+JolajuEntregador/android/local.properties
+JolajuEntregador/android/**/GeneratedPluginRegistrant.java
+JolajuEntregador/android/**/.cxx
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+JolajuEntregador/android/**/key.properties
+JolajuEntregador/android/**/**/*.keystore
+JolajuEntregador/android/**/**/*.jks
+
+# flyctl launch added from jolajuBackend/.gitignore
+jolajuBackend/**/HELP.md
+jolajuBackend/**/target
+jolajuBackend/**/.mvn/wrapper/maven-wrapper.jar
+!jolajuBackend/**/**/src/main/**/target
+!jolajuBackend/**/**/src/test/**/target
+
+### STS ###
+jolajuBackend/**/.apt_generated
+jolajuBackend/**/.classpath
+jolajuBackend/**/.factorypath
+jolajuBackend/**/.project
+jolajuBackend/**/.settings
+jolajuBackend/**/.springBeans
+jolajuBackend/**/.sts4-cache
+
+### IntelliJ IDEA ###
+jolajuBackend/**/.idea
+jolajuBackend/**/*.iws
+jolajuBackend/**/*.iml
+jolajuBackend/**/*.ipr
+
+### NetBeans ###
+jolajuBackend/nbproject/private
+jolajuBackend/nbbuild
+jolajuBackend/dist
+jolajuBackend/nbdist
+jolajuBackend/.nb-gradle
+jolajuBackend/**/build
+!jolajuBackend/**/**/src/main/**/build
+!jolajuBackend/**/**/src/test/**/build
+
+### VS Code ###
+jolajuBackend/**/.vscode
+
+### Jolaju ###
+jolajuBackend/**/.env
+jolajuBackend/**/.env.*
+!jolajuBackend/**/.env.example
+
+# flyctl launch added from jolajuGestaoAnd/.gitignore
+# Miscellaneous
+jolajuGestaoAnd/**/*.class
+jolajuGestaoAnd/**/*.log
+jolajuGestaoAnd/**/*.pyc
+jolajuGestaoAnd/**/*.swp
+jolajuGestaoAnd/**/.DS_Store
+jolajuGestaoAnd/**/.atom
+jolajuGestaoAnd/**/.build
+jolajuGestaoAnd/**/.buildlog
+jolajuGestaoAnd/**/.history
+jolajuGestaoAnd/**/.svn
+jolajuGestaoAnd/**/.swiftpm
+jolajuGestaoAnd/**/migrate_working_dir
+
+# IntelliJ related
+jolajuGestaoAnd/**/*.iml
+jolajuGestaoAnd/**/*.ipr
+jolajuGestaoAnd/**/*.iws
+jolajuGestaoAnd/**/.idea
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+jolajuGestaoAnd/**/**/doc/api
+jolajuGestaoAnd/**/**/ios/Flutter/.last_build_id
+jolajuGestaoAnd/**/.dart_tool
+jolajuGestaoAnd/**/.flutter-plugins-dependencies
+jolajuGestaoAnd/**/.pub-cache
+jolajuGestaoAnd/**/.pub
+jolajuGestaoAnd/build
+jolajuGestaoAnd/coverage
+
+# Symbolication related
+jolajuGestaoAnd/**/app.*.symbols
+
+# Obfuscation related
+jolajuGestaoAnd/**/app.*.map.json
+
+# Android Studio will place build artifacts here
+jolajuGestaoAnd/android/app/debug
+jolajuGestaoAnd/android/app/profile
+jolajuGestaoAnd/android/app/release
+
+# Widget Preview related
+jolajuGestaoAnd/**/.widget_preview
+
+# flyctl launch added from jolajuGestaoAnd/android/.gitignore
+jolajuGestaoAnd/android/**/gradle-wrapper.jar
+jolajuGestaoAnd/android/.gradle
+jolajuGestaoAnd/android/captures
+jolajuGestaoAnd/android/gradlew
+jolajuGestaoAnd/android/gradlew.bat
+jolajuGestaoAnd/android/local.properties
+jolajuGestaoAnd/android/**/GeneratedPluginRegistrant.java
+jolajuGestaoAnd/android/**/.cxx
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+jolajuGestaoAnd/android/**/key.properties
+jolajuGestaoAnd/android/**/**/*.keystore
+jolajuGestaoAnd/android/**/**/*.jks
+
+# flyctl launch added from jolajuGestaoWin/.gitignore
+# Miscellaneous
+jolajuGestaoWin/**/*.class
+jolajuGestaoWin/**/*.log
+jolajuGestaoWin/**/*.pyc
+jolajuGestaoWin/**/*.swp
+jolajuGestaoWin/**/.DS_Store
+jolajuGestaoWin/**/.atom
+jolajuGestaoWin/**/.build
+jolajuGestaoWin/**/.buildlog
+jolajuGestaoWin/**/.history
+jolajuGestaoWin/**/.svn
+jolajuGestaoWin/**/.swiftpm
+jolajuGestaoWin/**/migrate_working_dir
+
+# IntelliJ related
+jolajuGestaoWin/**/*.iml
+jolajuGestaoWin/**/*.ipr
+jolajuGestaoWin/**/*.iws
+jolajuGestaoWin/**/.idea
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+jolajuGestaoWin/**/**/doc/api
+jolajuGestaoWin/**/**/ios/Flutter/.last_build_id
+jolajuGestaoWin/**/.dart_tool
+jolajuGestaoWin/**/.flutter-plugins-dependencies
+jolajuGestaoWin/**/.pub-cache
+jolajuGestaoWin/**/.pub
+jolajuGestaoWin/build
+jolajuGestaoWin/coverage
+
+# Symbolication related
+jolajuGestaoWin/**/app.*.symbols
+
+# Obfuscation related
+jolajuGestaoWin/**/app.*.map.json
+
+# Android Studio will place build artifacts here
+jolajuGestaoWin/android/app/debug
+jolajuGestaoWin/android/app/profile
+jolajuGestaoWin/android/app/release
+
+# Widget Preview related
+jolajuGestaoWin/**/.widget_preview
+
+# flyctl launch added from jolajuGestaoWin/macos/.gitignore
+# Flutter-related
+jolajuGestaoWin/macos/**/**/Flutter/ephemeral
+jolajuGestaoWin/macos/**/**/Pods
+
+# Xcode-related
+jolajuGestaoWin/macos/**/**/dgph
+jolajuGestaoWin/macos/**/**/xcuserdata
+
+# flyctl launch added from jolajuGestaoWin/windows/.gitignore
+jolajuGestaoWin/windows/**/flutter/ephemeral
+
+# Visual Studio user-specific files.
+jolajuGestaoWin/windows/**/*.suo
+jolajuGestaoWin/windows/**/*.user
+jolajuGestaoWin/windows/**/*.userosscache
+jolajuGestaoWin/windows/**/*.sln.docstates
+
+# Visual Studio build-related files.
+jolajuGestaoWin/windows/**/x64
+jolajuGestaoWin/windows/**/x86
+
+# Visual Studio cache files
+# files ending in .cache can be ignored
+jolajuGestaoWin/windows/**/*.[Cc]ache
+# but keep track of directories ending in .cache
+!jolajuGestaoWin/windows/**/*.[Cc]ache
+fly.toml
+.git

@@ -1,4 +1,3 @@
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../local/app_database.dart';

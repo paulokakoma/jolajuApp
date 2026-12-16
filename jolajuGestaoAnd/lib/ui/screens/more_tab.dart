@@ -13,6 +13,9 @@ import '../labels.dart';
 import '../widgets/common.dart';
 import 'couriers_page.dart';
 import 'plans_page.dart';
+import 'reports_page.dart';
+import 'settings_page.dart';
+import 'sms_page.dart';
 
 class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
@@ -77,6 +80,18 @@ class MoreTab extends StatelessWidget {
                     open('Entregadores e operadores', const CouriersPage()),
               ),
               ListTile(
+                leading: const Icon(Icons.insights_outlined),
+                title: const Text('Relatórios'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open('Relatórios', const ReportsPage()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.sms_outlined),
+                title: const Text('Mensagens SMS'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open('Mensagens SMS', const SmsPage()),
+              ),
+              ListTile(
                 leading: const Icon(Icons.sell_outlined),
                 title: const Text('Preços da venda rápida'),
                 trailing: const Icon(Icons.chevron_right),
@@ -88,6 +103,13 @@ class MoreTab extends StatelessWidget {
                 title: const Text('Planos e promoções'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => open('Planos e promoções', const PlansPage()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.category_outlined),
+                title: const Text('Categorias financeiras'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    open('Categorias financeiras', const CategoriesPage()),
               ),
               ListTile(
                 leading: const Icon(Icons.water_drop_outlined),
@@ -114,6 +136,16 @@ class MoreTab extends StatelessWidget {
                 onTap: () => sync.sync(),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Panel(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.lock_reset_outlined),
+            title: const Text('Mudar palavra-passe'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => changeManagerPassword(context),
           ),
         ),
         const SizedBox(height: 12),

@@ -29,8 +29,9 @@ class OutboxRepository {
     );
     final counts = <OutboxStatus, int>{};
     for (final row in rows) {
-      counts[OutboxStatus.fromDb(row['status']?.toString())] =
-          _asInt(row['total']);
+      counts[OutboxStatus.fromDb(row['status']?.toString())] = _asInt(
+        row['total'],
+      );
     }
     return counts;
   }
@@ -94,7 +95,8 @@ class OutboxRepository {
             {
               'status': OutboxStatus.pending.dbValue,
               'updated_at': now,
-              'last_error': missingResultError ??
+              'last_error':
+                  missingResultError ??
                   'O servidor não devolveu resultado para este evento.',
             },
             where: 'event_id = ?',
@@ -118,21 +120,16 @@ class OutboxRepository {
           whereArgs: [entry.eventId],
         );
       }
-
     });
   }
 
   Future<void> markAllFailed(String message) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    await _db.update(
-      'outbox',
-      {
-        'status': OutboxStatus.pending.dbValue,
-        'last_error': message,
-        'updated_at': now,
-      },
-      where: "status = 'ENVIADO'",
-    );
+    await _db.update('outbox', {
+      'status': OutboxStatus.pending.dbValue,
+      'last_error': message,
+      'updated_at': now,
+    }, where: "status = 'ENVIADO'");
   }
 
   static int _asInt(Object? value) {

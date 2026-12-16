@@ -97,8 +97,8 @@ class _CouriersScreenState extends State<CouriersScreen> {
       );
     });
     await deps.users.upsertManaged([courier]);
-    // O servidor recebe em segundo plano.
-    unawaited(deps.sync.syncNow());
+    // Fica na fila: o servidor recebe quando se carregar em Sincronizar.
+    unawaited(deps.sync.refreshCounts());
   }
 
   ManagedUser _with(ManagedUser c, {String? fullName, bool? active}) =>

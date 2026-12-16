@@ -32,9 +32,9 @@ class ApiClient {
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
     final normalizedPath = path.startsWith('/') ? path : '/$path';
-    return Uri.parse('$normalizedBase$normalizedPath').replace(
-      queryParameters: query == null || query.isEmpty ? null : query,
-    );
+    return Uri.parse(
+      '$normalizedBase$normalizedPath',
+    ).replace(queryParameters: query == null || query.isEmpty ? null : query);
   }
 
   Map<String, String> _headers({bool json = true}) {
@@ -47,10 +47,7 @@ class ApiClient {
     };
   }
 
-  Future<Object?> get(
-    String path, {
-    Map<String, String>? query,
-  }) {
+  Future<Object?> get(String path, {Map<String, String>? query}) {
     return _send(() => _http.get(_uri(path, query), headers: _headers()));
   }
 

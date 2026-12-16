@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#52C8FF"/><stop offset=".45" stop-color="#0C62FF"/><stop offset="1" stop-color="#0A22C9"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#2150F0"/><stop offset="1" stop-color="#0A1A7A"/></linearGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#9AA6B6"/><stop offset=".6" stop-color="#F3F6FA"/><stop offset="1" stop-color="#6B788C"/></linearGradient>
+<linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFE6FF"/></linearGradient>
+<linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"/><stop offset=".55" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+</defs><rect x="32" y="50" width="64" height="70" rx="9" fill="none" stroke="#0A1A7A" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/><rect x="32" y="50" width="64" height="70" rx="9" fill="url(#body)" stroke="url(#chrome)" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/><rect x="32" y="50" width="64" height="70" rx="9" fill="url(#gloss)"/><path d="M44 50 L48 24 Q64 12 80 24 L84 50 Z" fill="url(#light)" stroke="url(#chrome)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 40 Q64 32 81 40 L82.5 50 H45.5 Z" fill="#52C8FF" opacity="0.55"/><rect x="56" y="7" width="16" height="9" rx="3" fill="url(#chrome)" stroke="#0A1A7A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="44" y="58" width="40" height="7" rx="3.5" fill="#BFE6FF" stroke="url(#chrome)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="50" y="98" width="28" height="9" rx="4" fill="#0A1A7A"/><path d="M57 72 H71 V80 Q71 84 67 84 H61 Q57 84 57 80 Z" fill="none" stroke="#0A1A7A" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="M57 72 H71 V80 Q71 84 67 84 H61 Q57 84 57 80 Z" fill="url(#light)" stroke="url(#chrome)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><g transform="translate(64 91) scale(0.36)"><path d="M0 -22 C0 -22 -16 -2 -16 8 A16 16 0 0 0 16 8 C16 -2 0 -22 0 -22Z" fill="#52C8FF"/></g></svg>

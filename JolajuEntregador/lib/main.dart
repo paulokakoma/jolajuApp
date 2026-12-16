@@ -19,17 +19,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final localStorage = await LocalStorageService.create();
-  // API real por omissão. Emulador Android: 10.0.2.2 aponta para o computador.
-  // Telemóvel físico: --dart-define=JOLAJU_API_URL=http://<ip-do-pc>:8080
-  // Dados fictícios (sem servidor): --dart-define=JOLAJU_USE_MOCK=true
-  const useMock = bool.fromEnvironment('JOLAJU_USE_MOCK');
+  // Servidor na Fly.io (api-dev.jolaju.shop), o mesmo das apps de gestão.
+  // Outro servidor: --dart-define=JOLAJU_API_URL=https://…
   const apiUrl = String.fromEnvironment(
     'JOLAJU_API_URL',
-    defaultValue: 'http://10.0.2.2:8080',
+    defaultValue: 'https://api-dev.jolaju.shop',
   );
-  final RemoteApiService remoteApi = useMock
-      ? MockRemoteApiService()
-      : HttpRemoteApiService(baseUrl: apiUrl, storage: localStorage);
+  final RemoteApiService remoteApi = HttpRemoteApiService(
+    baseUrl: apiUrl,
+    storage: localStorage,
+  );
   final biometricService = DeviceBiometricService();
   final connectivityService = DeviceConnectivityService();
   final deliveryRepository = DeliveryRepository(

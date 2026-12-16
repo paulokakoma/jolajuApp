@@ -4,8 +4,6 @@ import 'package:sqflite/sqflite.dart';
 
 import 'app_database.dart';
 
-
-
 /// Dados do servidor guardados no telemóvel. Os ecrãs leem sempre daqui;
 /// a sincronização mantém-nos atualizados.
 class LocalStore {
@@ -36,17 +34,18 @@ class LocalStore {
   }
 
   /// Grava a entidade (substitui a anterior).
-  Future<void> put(String type, String id, Map<String, dynamic> json, {DatabaseExecutor? txn}) async {
-    await (txn ?? await _db).insert(
-      'entities',
-      {
-        'type': type,
-        'id': id,
-        'json': jsonEncode(json),
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+  Future<void> put(
+    String type,
+    String id,
+    Map<String, dynamic> json, {
+    DatabaseExecutor? txn,
+  }) async {
+    await (txn ?? await _db).insert('entities', {
+      'type': type,
+      'id': id,
+      'json': jsonEncode(json),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Junta [patch] à entidade guardada (alteração feita no telemóvel).
@@ -66,15 +65,11 @@ class LocalStore {
   }
 
   Future<void> saveSnapshot(String key, Object? value) async {
-    await (await _db).insert(
-      'snapshots',
-      {
-        'key': key,
-        'json': jsonEncode(value),
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await (await _db).insert('snapshots', {
+      'key': key,
+      'json': jsonEncode(value),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<String?> meta(String key) async {
@@ -88,15 +83,11 @@ class LocalStore {
   }
 
   Future<void> setMeta(String key, String value) async {
-    await (await _db).insert(
-      'app_meta',
-      {
-        'key': key,
-        'value': value,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await (await _db).insert('app_meta', {
+      'key': key,
+      'value': value,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<T> transaction<T>(Future<T> Function(Transaction txn) action) async =>

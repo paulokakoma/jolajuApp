@@ -41,10 +41,9 @@ class OutboxSync extends ChangeNotifier {
   /// Muda sempre que o servidor aceita alterações: os ecrãs recarregam.
   int revision = 0;
 
+  /// Sem sincronização automática: só quando a pessoa carrega no botão.
   void start() {
     refreshCounts();
-    unawaited(sync());
-    _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => sync());
   }
 
   static const _cursorKey = 'sync.cursor';
@@ -65,15 +64,23 @@ class OutboxSync extends ChangeNotifier {
           final type = c['entity_type']?.toString() ?? '';
           final id = c['entity_id']?.toString() ?? '';
           final data = c['data'];
-          if (!GestaoApi.syncedTypes.contains(type) || id.isEmpty || data is! Map) {
+          if (!GestaoApi.syncedTypes.contains(type) ||
+              id.isEmpty ||
+              data is! Map) {
             continue;
           }
-          await api.local.put(type, id, Map<String, dynamic>.from(data), txn: txn);
+          await api.local.put(
+            type,
+            id,
+            Map<String, dynamic>.from(data),
+            txn: txn,
+          );
           applied++;
         }
       });
       final next = response['cursor']?.toString();
-      if (next != null && next.isNotEmpty) await api.local.setMeta(_cursorKey, next);
+      if (next != null && next.isNotEmpty)
+        await api.local.setMeta(_cursorKey, next);
       if (response['has_more'] != true || next == null || next == cursor) break;
       cursor = next;
     }
@@ -134,15 +141,15 @@ class OutboxSync extends ChangeNotifier {
       'created_at': now.toIso8601String(),
       'updated_at': now.toIso8601String(),
     });
-    // Offline-first: fica gravado aqui; o servidor recebe em segundo plano.
-    unawaited(sync());
+    // Offline-first: fica gravado aqui; o servidor recebe quando se
+    // carregar em Sincronizar.
     await refreshCounts();
     return null;
   }
 
   /// Envia a fila pendente. Seguro de chamar várias vezes.
   Future<void> sync() async {
-    if (syncing || !session.isLoggedIn || session.isDemo) return;
+    if (syncing || !session.isLoggedIn) return;
     // Sem sessão no servidor (entrou offline): tenta abri-la; se não der,
     // fica para a próxima, sem tocar no trabalho local.
     if ((session.accessToken ?? '').isEmpty && !await session.refresh()) {
@@ -157,10 +164,9 @@ class OutboxSync extends ChangeNotifier {
       if (entries.isNotEmpty) {
         await repo.markSent(entries);
         try {
-          final results = await api.push(
-            session.deviceId ?? 'android-gestao',
-            [for (final e in entries) Map<String, Object?>.from(e.envelope)],
-          );
+          final results = await api.push(session.deviceId ?? 'android-gestao', [
+            for (final e in entries) Map<String, Object?>.from(e.envelope),
+          ]);
           await repo.applyResults(
             results.map(OutboxPushResult.fromJson).toList(),
             sentEntries: entries,

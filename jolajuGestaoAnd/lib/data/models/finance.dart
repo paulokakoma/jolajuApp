@@ -34,7 +34,8 @@ enum PaymentMethod {
     final normalized = value?.toUpperCase().trim();
     return PaymentMethod.values.firstWhere(
       (method) =>
-          method.apiValue == normalized || method.name.toUpperCase() == normalized,
+          method.apiValue == normalized ||
+          method.name.toUpperCase() == normalized,
       orElse: () => PaymentMethod.dinheiro,
     );
   }
@@ -56,7 +57,8 @@ enum PayableStatus {
     final normalized = value?.toUpperCase().trim();
     return PayableStatus.values.firstWhere(
       (status) =>
-          status.apiValue == normalized || status.name.toUpperCase() == normalized,
+          status.apiValue == normalized ||
+          status.name.toUpperCase() == normalized,
       orElse: () => PayableStatus.pendente,
     );
   }
@@ -97,20 +99,20 @@ class FinanceMovement {
       type == FinanceMovementType.entrada ? amount : -amount;
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'movement_type': type.apiValue,
-        'amount': amount,
-        'category': category,
-        'description': description,
-        'payment_method': paymentMethod.apiValue,
-        'reference': reference,
-        'client_id': clientId,
-        'order_id': orderId,
-        'payable_id': payableId,
-        'occurred_at': occurredAt.toUtc().toIso8601String(),
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'movement_type': type.apiValue,
+    'amount': amount,
+    'category': category,
+    'description': description,
+    'payment_method': paymentMethod.apiValue,
+    'reference': reference,
+    'client_id': clientId,
+    'order_id': orderId,
+    'payable_id': payableId,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory FinanceMovement.fromDbMap(Map<String, Object?> map) {
     return FinanceMovement(
@@ -119,8 +121,7 @@ class FinanceMovement {
       amount: _asDouble(map['amount']),
       category: (map['category'] ?? '').toString(),
       description: (map['description'] ?? '').toString(),
-      paymentMethod:
-          PaymentMethod.fromApi(map['payment_method']?.toString()),
+      paymentMethod: PaymentMethod.fromApi(map['payment_method']?.toString()),
       reference: _nullable(map['reference']),
       clientId: _nullable(map['client_id']),
       orderId: _nullable(map['order_id']),
@@ -218,28 +219,28 @@ class Payable {
   }
 
   String get recurrenceLabel => switch (recurrence.toUpperCase()) {
-        'MENSAL' => 'Mensal',
-        'TRIMESTRAL' => 'Trimestral',
-        'SEMESTRAL' => 'Semestral',
-        'ANUAL' => 'Anual',
-        'NENHUMA' => 'Pontual',
-        _ => recurrence,
-      };
+    'MENSAL' => 'Mensal',
+    'TRIMESTRAL' => 'Trimestral',
+    'SEMESTRAL' => 'Semestral',
+    'ANUAL' => 'Anual',
+    'NENHUMA' => 'Pontual',
+    _ => recurrence,
+  };
 
   Map<String, Object?> toDbMap() => {
-        'id': id,
-        'name': name,
-        'payee': payee,
-        'category': category,
-        'amount': amount,
-        'due_date': dueDate.toUtc().toIso8601String(),
-        'alert_date': alertDate.toUtc().toIso8601String(),
-        'status': status.apiValue,
-        'recurrence': recurrence,
-        'notes': notes,
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'sync_state': syncState.dbValue,
-      };
+    'id': id,
+    'name': name,
+    'payee': payee,
+    'category': category,
+    'amount': amount,
+    'due_date': dueDate.toUtc().toIso8601String(),
+    'alert_date': alertDate.toUtc().toIso8601String(),
+    'status': status.apiValue,
+    'recurrence': recurrence,
+    'notes': notes,
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'sync_state': syncState.dbValue,
+  };
 
   factory Payable.fromDbMap(Map<String, Object?> map) {
     return Payable(
@@ -271,10 +272,10 @@ class Payable {
       dueDate: due,
       alertDate:
           _asDate(json['alertDate'] ?? json['alert_date']) ??
-              due.subtract(const Duration(days: 3)),
+          due.subtract(const Duration(days: 3)),
       status: PayableStatus.fromApi(json['status']?.toString()),
-      recurrence:
-          (json['recurrence'] ?? json['payableType'] ?? 'NENHUMA').toString(),
+      recurrence: (json['recurrence'] ?? json['payableType'] ?? 'NENHUMA')
+          .toString(),
       notes: _nullable(json['notes']),
       updatedAt:
           _asDate(json['updatedAt'] ?? json['updated_at']) ?? DateTime.now(),

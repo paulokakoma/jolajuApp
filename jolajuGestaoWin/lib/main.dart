@@ -48,6 +48,10 @@ class JolajuGestaoWinApp extends StatelessWidget {
       child: Consumer2<ThemeModeController, AuthController>(
         builder: (context, themeMode, auth, _) {
           return MaterialApp(
+            // Toda a app em português (calendários, meses, botões do sistema).
+            locale: const Locale('pt', 'PT'),
+            supportedLocales: const [Locale('pt', 'PT'), Locale('pt')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             // Nunca encolher abaixo do tamanho mínimo: se a janela ficar
             // menor (ex.: escala do Windows), o conteúdo passa a ter scroll.
             builder: (context, child) => _MinimumSize(child: child!),
