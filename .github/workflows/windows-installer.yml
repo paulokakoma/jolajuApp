@@ -1,0 +1,112 @@
+# Instalador da Gestão Windows: a cada etiqueta gestao-win-vX.Y.Z compila a
+# app num Windows, gera o instalador (Inno Setup) e publica-o como Release.
+# A app instalada vê essa Release e oferece a atualização.
+#
+#   git tag gestao-win-v1.0.1 -m "Novidades desta versão"
+#   git push origin gestao-win-v1.0.1
+name: Instalador Windows
+
+on:
+  push:
+    tags:
+      - "gestao-win-v*"
+
+# Assinatura com o certificado autoassinado da Jolaju (segredos do GitHub):
+#   WINDOWS_SIGN_PFX       o .pfx em base64
+#   WINDOWS_SIGN_PASSWORD  a senha do .pfx
+# Cada PC confia no certificado uma vez (windows/installer/confiar-certificado.cmd).
+
+permissions:
+  contents: write
+
+env:
+  PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+  TIMESTAMP_URL: http://timestamp.digicert.com
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: jolajuGestaoWin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão a partir da etiqueta
+        id: version
+        run: |
+          $v = "${{ github.ref_name }}".Replace("gestao-win-v", "")
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Etiqueta inválida: ${{ github.ref_name }} (use gestao-win-vX.Y.Z)" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Preparar a assinatura
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX }}
+        run: |
+          if (-not $env:PFX_BASE64 -or -not $env:PFX_PASSWORD) {
+            throw "Faltam os segredos WINDOWS_SIGN_PFX e WINDOWS_SIGN_PASSWORD."
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "jolaju.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $tool) { throw "signtool.exe não encontrado." }
+          "SIGNTOOL=$($tool.FullName)" >> $env:GITHUB_ENV
+          "PFX=$pfx" >> $env:GITHUB_ENV
+
+      - name: Compilar a app
+        run: |
+          flutter pub get
+          flutter build windows --release `
+            --build-name=${{ steps.version.outputs.version }} `
+            --build-number=${{ github.run_number }} `
+            --dart-define=JOLAJU_APP_VERSION=${{ steps.version.outputs.version }}
+
+      - name: Assinar a app
+        run: |
+          & $env:SIGNTOOL sign /f $env:PFX /p $env:PFX_PASSWORD /fd SHA256 `
+            /tr $env:TIMESTAMP_URL /td SHA256 `
+            build\windows\x64\runner\Release\jolaju_gestao_win.exe
+          if ($LASTEXITCODE -ne 0) { throw "Falhou a assinatura da app." }
+
+      - name: Instalar o Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Gerar o instalador
+        run: |
+          # $q e $f são do Inno (aspas e ficheiro a assinar).
+          $sign = "jolaju=`$q$env:SIGNTOOL`$q sign /f `$q$env:PFX`$q /p $env:PFX_PASSWORD /fd SHA256 /tr $env:TIMESTAMP_URL /td SHA256 `$f"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+            "/S$sign" /DSign `
+            /DAppVersion=${{ steps.version.outputs.version }} `
+            windows\installer\jolaju_gestao.iss
+          if ($LASTEXITCODE -ne 0) { throw "Falhou o Inno Setup." }
+
+      - name: Confirmar a assinatura
+        run: |
+          $exe = "build\installer\JolajuGestao-Setup-${{ steps.version.outputs.version }}.exe"
+          $thumb = (Get-AuthenticodeSignature -LiteralPath $exe).SignerCertificate.Thumbprint
+          if ($thumb -ne "BE5C569101D628468491AF4ADE975E0BD3DB8254") { throw "Instalador sem a assinatura da Jolaju ($thumb)." }
+          Remove-Item $env:PFX
+
+      - name: Notas da versão (mensagem da etiqueta)
+        run: |
+          git fetch --force origin "refs/tags/${{ github.ref_name }}:refs/tags/${{ github.ref_name }}"
+          git tag -l --format='%(contents)' "${{ github.ref_name }}" | Out-File -Encoding utf8 build\notes.md
+
+      - name: Publicar a Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Jolaju Gestão Windows ${{ steps.version.outputs.version }}
+          body_path: jolajuGestaoWin/build/notes.md
+          files: |
+            jolajuGestaoWin/build/installer/JolajuGestao-Setup-${{ steps.version.outputs.version }}.exe
+            jolajuGestaoWin/windows/installer/jolaju-assinatura.cer
+            jolajuGestaoWin/windows/installer/confiar-certificado.cmd

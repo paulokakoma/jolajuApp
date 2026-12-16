@@ -11,7 +11,12 @@ class AppConfig {
   AppConfig._();
 
   static const String appName = 'Jolaju App';
-  static const String appVersion = '1.0.0';
+  /// Versão instalada: o instalador é compilado com
+  /// `--dart-define=JOLAJU_APP_VERSION=X.Y.Z` (ver o workflow do instalador).
+  static const String appVersion = String.fromEnvironment(
+    'JOLAJU_APP_VERSION',
+    defaultValue: '1.0.0',
+  );
   static const String companyName = 'Jolaju';
 
   /// Se o URL da API foi indicado no arranque (--dart-define=JOLAJU_API_URL).

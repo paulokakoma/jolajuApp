@@ -18,6 +18,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/sync_status_pill.dart';
+import '../widgets/update_button.dart';
 
 /// Secções do operador (vendas rápidas e cadastro porta-a-porta).
 enum OperatorSection {
@@ -185,6 +186,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
                         ),
                       ),
                       // Sincronizar é sempre manual: um clique aqui.
+                      const UpdateButton(),
                       const SyncStatusPill(),
                     ],
                   ),

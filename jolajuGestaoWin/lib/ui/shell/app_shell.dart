@@ -25,6 +25,7 @@ import '../screens/sms_screen.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/notification_bell.dart';
 import '../widgets/sync_status_pill.dart';
+import '../widgets/update_button.dart';
 
 enum GestaoSection {
   dashboard('Painel', Icons.space_dashboard_outlined, Icons.space_dashboard),
@@ -467,8 +468,8 @@ class _AppShellState extends State<AppShell> {
                             ),
                           ],
                           const Spacer(),
-                          const SyncStatusPill(
-                          ),
+                          const UpdateButton(),
+                          const SyncStatusPill(),
                           const SizedBox(width: JolajuSpacing.x3),
                           NotificationBell(
                             refreshKey: _refreshRevision,
