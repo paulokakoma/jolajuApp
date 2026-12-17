@@ -98,6 +98,7 @@ class SessionController extends ChangeNotifier implements TokenSource {
         password: password,
         deviceId: deviceId,
       );
+      if (!data.user.canUseGestao) throw _courierRefused;
       _accessToken = data.accessToken;
       _refreshToken = data.refreshToken;
       _expiresAt = DateTime.now().add(Duration(seconds: data.expiresIn));
@@ -127,6 +128,14 @@ class SessionController extends ChangeNotifier implements TokenSource {
 
   /// A única mensagem de erro do login.
   static const String wrongCredentials = 'Utilizador ou senha incorretos.';
+
+  /// Conta de entregador: sem acesso à gestão, recusada como uma conta que
+  /// não existe (nada indica que a conta é válida).
+  static const ApiException _courierRefused = ApiException(
+    message: wrongCredentials,
+    statusCode: 401,
+    code: 'BAD_CREDENTIALS',
+  );
 
   /// Um verificador por conta: o gestor e os operadores entram offline.
   static String _verifierFor(String username) =>
@@ -197,12 +206,14 @@ class SessionController extends ChangeNotifier implements TokenSource {
       iterations: saved['iterations'] as int,
     );
     if (!ok) return false;
+    final profile = UserProfile.fromJson(
+      Map<String, dynamic>.from(saved['user'] as Map),
+    );
+    if (!profile.canUseGestao) throw _courierRefused;
     _accessToken = null;
     _refreshToken = null;
     _expiresAt = DateTime.now();
-    _user = UserProfile.fromJson(
-      Map<String, dynamic>.from(saved['user'] as Map),
-    );
+    _user = profile;
     await _persist();
     await _store.write(
       _credentialsKey,

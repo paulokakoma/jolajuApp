@@ -138,26 +138,9 @@ class _LoginScreenState extends State<LoginScreen> {
         username: _user.text.trim(),
         password: _password.text,
       );
-      if (!mounted) return;
-      final roles = session.user?.roles ?? const <String>{};
-      if (!roles.any(
-        (r) => const {
-          'ADMIN',
-          'MANAGER',
-          'FINANCE',
-          'WAREHOUSE',
-          'OPERATOR',
-        }.contains(r),
-      )) {
-        await session.logout();
-        setState(
-          () => _error =
-              'Esta conta é de entregador. Use a app Jolaju Entregador.',
-        );
-        return;
-      }
     } on ApiException {
       // Com ou sem internet, a única mensagem de erro do login.
+      if (!mounted) return;
       setState(() => _error = SessionController.wrongCredentials);
     }
   }

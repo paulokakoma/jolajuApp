@@ -89,6 +89,11 @@ class AuthController extends ChangeNotifier {
         username: username.trim(),
         password: password,
       );
+      if (_isCourierOnly(session.user.roles)) {
+        api.clearSession();
+        _error = wrongCredentials;
+        return false;
+      }
       await userRepository.cacheAuthenticatedUser(
         session.user,
         password: password,
@@ -160,6 +165,14 @@ class AuthController extends ChangeNotifier {
     return ok ? null : (_error ?? 'Não foi possível entrar.');
   }
 
+  /// Conta de entregador: sem acesso à gestão, recusada como credenciais
+  /// erradas.
+  static bool _isCourierOnly(Set<String> roles) =>
+      roles.contains('COURIER') &&
+      !roles.any(
+        const {'ADMIN', 'MANAGER', 'FINANCE', 'WAREHOUSE', 'OPERATOR'}.contains,
+      );
+
   /// Sem rede, tempo esgotado ou o servidor a responder com erro (5xx, ou
   /// 404/502 de um proxy à frente da API).
   static bool _serverUnavailable(ApiException e) =>
@@ -175,6 +188,10 @@ class AuthController extends ChangeNotifier {
       password: password,
     );
     if (offlineUser == null) {
+      _error = wrongCredentials;
+      return false;
+    }
+    if (_isCourierOnly(offlineUser.roles)) {
       _error = wrongCredentials;
       return false;
     }

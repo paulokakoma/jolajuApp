@@ -51,6 +51,9 @@ class UserProfile {
   /// Operador: usa só o ecrã próprio (não a gestão completa).
   bool get isOperator => primaryRole == 'OPERATOR';
 
+  /// O entregador usa só a app Jolaju Entregador, nunca a gestão.
+  bool get canUseGestao => primaryRole != 'COURIER';
+
   String get primaryRole {
     if (roles.contains('ADMIN')) return 'ADMIN';
     if (roles.contains('MANAGER')) return 'MANAGER';
