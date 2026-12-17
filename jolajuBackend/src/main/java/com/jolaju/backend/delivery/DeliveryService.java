@@ -16,6 +16,7 @@ import com.jolaju.backend.bottle.HolderType;
 import com.jolaju.backend.bottle.dto.BottleMoveRequest;
 import com.jolaju.backend.bottle.BottleService;
 import com.jolaju.backend.client.Client;
+import com.jolaju.backend.client.ClientRepository;
 import com.jolaju.backend.common.api.ApiException;
 import com.jolaju.backend.common.api.PageResponse;
 import com.jolaju.backend.delivery.dto.AssignCourierRequest;
@@ -71,13 +72,17 @@ public class DeliveryService {
 
 	private final DeliveryContext deliveryContext;
 
+	private final ClientRepository clientRepository;
+
 	public DeliveryService(DeliveryRepository deliveryRepository, DeliveryItemRepository itemRepository,
 			DeliveryOccurrenceRepository occurrenceRepository, OrderRepository orderRepository,
 			OrderItemRepository orderItemRepository, CodeSequenceService codeSequenceService,
 			EventRecorder eventRecorder, BottleService bottleService,
 			FinanceCategoryRepository financeCategoryRepository, FinanceMovementRepository financeMovementRepository,
-			UserRepository userRepository, SyncChangeRecorder changeRecorder, DeliveryContext deliveryContext) {
+			UserRepository userRepository, SyncChangeRecorder changeRecorder, DeliveryContext deliveryContext,
+			ClientRepository clientRepository) {
 		this.deliveryContext = deliveryContext;
+		this.clientRepository = clientRepository;
 		this.deliveryRepository = deliveryRepository;
 		this.itemRepository = itemRepository;
 		this.occurrenceRepository = occurrenceRepository;
