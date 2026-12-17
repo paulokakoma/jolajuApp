@@ -375,6 +375,40 @@ class GestaoApi {
           (a, b) => b.str('lastReturnedAt').compareTo(a.str('lastReturnedAt')),
         );
 
+  /// Entrada de garrafões novos no armazém, sempre cheios. O servidor gera
+  /// os códigos GAR- (precisa de ligação). Devolve os códigos criados.
+  Future<List<String>> bottleStockEntry(int quantity) async {
+    final created = _list(
+      await _api.post(
+        '/bottles/stock-entry',
+        body: {
+          'bottleTypeId': await _bottleTypeId(),
+          'quantity': quantity,
+          'physicalState': 'CHEIO',
+          'reason': 'Entrada de garrafões novos',
+        },
+      ),
+    );
+    for (final b in created) {
+      await local.put(bottle_, b.str('id'), b);
+    }
+    return [for (final b in created) b.str('code')];
+  }
+
+  /// Tipo de garrafão ativo; sem nenhum, cria o "Garrafão 20 L".
+  Future<String> _bottleTypeId() async {
+    for (final t in _list(await _api.get('/bottles/types'))) {
+      if (t['active'] != false) return t.str('id');
+    }
+    final created = _map(
+      await _api.post(
+        '/bottles/types',
+        body: {'name': 'Garrafão 20 L', 'capacityLiters': 20},
+      ),
+    );
+    return created.str('id');
+  }
+
   /// Garrafões de um detentor (ex.: em nome de um cliente).
   Future<List<Json>> bottlesOf(
     String holderType, {

@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/app_dependencies.dart';
+import '../../core/api/api_error.dart';
+import '../../core/auth/auth_controller.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
@@ -86,6 +88,102 @@ class _BottlesScreenState extends State<BottlesScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// Entrada de garrafões novos no armazém (cheios): o gestor indica a
+  /// quantidade e o servidor gera os códigos GAR-, mostrados no fim para
+  /// colar as etiquetas.
+  Future<void> _openStockEntryDialog() async {
+    final deps = context.read<AppDependencies>();
+    final auth = context.read<AuthController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final qty = TextEditingController(text: '1');
+    final quantity = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Dar entrada de garrafões'),
+        content: SizedBox(
+          width: JolajuSizes.dialogSm,
+          child: TextField(
+            controller: qty,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Quantidade',
+              helperText: 'Entram cheios no armazém.',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final n = int.tryParse(qty.text.trim()) ?? 0;
+              if (n >= 1 && n <= 500) Navigator.of(dialogContext).pop(n);
+            },
+            child: const Text('Dar entrada'),
+          ),
+        ],
+      ),
+    );
+    qty.dispose();
+    if (quantity == null || !mounted) return;
+    void fail(String message) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: JolajuColors.danger,
+        ),
+      );
+    final List<String> codes;
+    try {
+      if (!await auth.tryGoOnline() || !deps.api.hasSession) {
+        fail('Sem ligação à internet');
+        return;
+      }
+      codes = await deps.api.bottleStockEntry(quantity);
+    } on ApiException catch (e) {
+      fail(e.isNetworkError ? 'Sem ligação à internet' : e.message);
+      return;
+    }
+    await deps.sync.syncNow();
+    widget.onDataChanged();
+    await _load();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('${codes.length} garrafão(ões) no armazém'),
+        content: SizedBox(
+          width: JolajuSizes.dialogSm,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Text('Cole uma etiqueta com o código em cada garrafão:'),
+              const SizedBox(height: JolajuSpacing.x3),
+              for (final c in codes)
+                SelectableText(
+                  c,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openAddHolderDialog() async {
@@ -447,6 +545,12 @@ class _BottlesScreenState extends State<BottlesScreen> {
                   onPressed: _openAddHolderDialog,
                   icon: const Icon(Icons.warehouse_outlined, size: 18),
                   label: const Text('Registar detentor'),
+                ),
+                const SizedBox(width: JolajuSpacing.x3),
+                FilledButton.icon(
+                  onPressed: _openStockEntryDialog,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Dar entrada de garrafões'),
                 ),
                 const SizedBox(width: JolajuSpacing.x3),
                 FilledButton.icon(

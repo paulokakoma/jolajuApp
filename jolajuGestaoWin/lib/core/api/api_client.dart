@@ -677,6 +677,49 @@ class ApiClient {
     ];
   }
 
+  /// Entrada de garrafões novos no armazém, sempre cheios. O servidor gera
+  /// os códigos GAR-. Devolve os códigos criados.
+  Future<List<String>> bottleStockEntry(int quantity) async {
+    final typeId = await _bottleTypeId();
+    final response = await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/bottles/stock-entry',
+        data: {
+          'bottleTypeId': typeId,
+          'quantity': quantity,
+          'physicalState': 'CHEIO',
+          'reason': 'Entrada de garrafões novos',
+        },
+      ),
+    );
+    final data = response.data;
+    return [
+      if (data is List)
+        for (final item in data)
+          if (item is Map && item['code'] != null) item['code'].toString(),
+    ];
+  }
+
+  /// Tipo de garrafão ativo; sem nenhum, cria o "Garrafão 20 L".
+  Future<String> _bottleTypeId() async {
+    final response = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/bottles/types'),
+    );
+    final data = response.data;
+    if (data is List) {
+      for (final t in data) {
+        if (t is Map && t['active'] != false) return t['id'].toString();
+      }
+    }
+    final created = await _request(
+      () => _dio.post(
+        '${AppConfig.apiPrefix}/bottles/types',
+        data: {'name': 'Garrafão 20 L', 'capacityLiters': 20},
+      ),
+    );
+    return _asMap(created.data)['id'].toString();
+  }
+
   // -------------------------------------------------------------- Relatórios
 
   /// Relatório tabular (`GET /reports/{kind}`): title, subtitle, columns, rows, totals.

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_services.dart';
+import '../../core/api/api_error.dart';
 import '../../core/auth/session_controller.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
@@ -274,10 +275,20 @@ class _BottlesView extends StatelessWidget {
           'ENTREGADOR': 'Com entregadores',
           'CLIENTE': 'Em clientes',
         };
+        final addButton = Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FilledButton.icon(
+            onPressed: () => _stockEntry(context, reload),
+            icon: const Icon(Icons.add),
+            label: const Text('Dar entrada de garrafões'),
+          ),
+        );
         if (totals.isEmpty) {
           return ListView(
-            children: const [
-              MessageView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              addButton,
+              const MessageView(
                 icon: Icons.water_drop_outlined,
                 title: 'Sem garrafões registados',
               ),
@@ -287,6 +298,7 @@ class _BottlesView extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            addButton,
             for (final h in holders.entries)
               if (totals[h.key] != null)
                 Padding(
@@ -365,6 +377,95 @@ class _BottlesView extends StatelessWidget {
       },
     );
   }
+}
+
+/// Entrada de garrafões novos no armazém (cheios): o gestor indica a
+/// quantidade e o servidor gera os códigos GAR-, que se mostram para colar
+/// as etiquetas.
+Future<void> _stockEntry(
+  BuildContext context,
+  Future<void> Function() reload,
+) async {
+  final api = context.read<AppServices>().api;
+  final qty = TextEditingController(text: '1');
+  final quantity = await showDialog<int>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Dar entrada de garrafões'),
+      content: TextField(
+        controller: qty,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(
+          labelText: 'Quantidade',
+          helperText: 'Entram cheios no armazém.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final n = int.tryParse(qty.text.trim()) ?? 0;
+            if (n >= 1 && n <= 500) Navigator.of(dialogContext).pop(n);
+          },
+          child: const Text('Dar entrada'),
+        ),
+      ],
+    ),
+  );
+  qty.dispose();
+  if (quantity == null || !context.mounted) return;
+  final List<String> codes;
+  try {
+    codes = await api.bottleStockEntry(quantity);
+  } on ApiException catch (e) {
+    if (context.mounted) {
+      notify(
+        context,
+        e.isNetworkError ? 'Sem ligação à internet' : e.message,
+        error: true,
+      );
+    }
+    return;
+  }
+  await reload();
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('${codes.length} garrafão(ões) no armazém'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Text(
+              'Cole uma etiqueta com o código em cada garrafão:',
+              style: TextStyle(color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            for (final c in codes)
+              SelectableText(
+                c,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Fechar'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// A gestão edita os preços da venda rápida (5 L, 6 L, 10 L e 20 L).
