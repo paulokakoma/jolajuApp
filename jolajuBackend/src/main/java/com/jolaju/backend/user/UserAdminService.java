@@ -15,6 +15,7 @@ import com.jolaju.backend.sync.SyncChangeRecorder;
 import com.jolaju.backend.user.dto.CreateUserRequest;
 import com.jolaju.backend.user.dto.UpdateUserRequest;
 import com.jolaju.backend.user.dto.UserView;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,14 +34,24 @@ public class UserAdminService {
 	private final PasswordEncoder passwordEncoder;
 	private final EventRecorder eventRecorder;
 	private final SyncChangeRecorder changeRecorder;
+	private final JdbcTemplate jdbc;
+
+	/** Colunas que guardam quem fez o registo; ao apagar a conta ficam sem autor. */
+	private static final List<String> AUTHOR_COLUMNS = List.of(
+			"clients.registered_by", "bottle_counts.created_by", "bottle_counts.closed_by",
+			"bottle_occurrences.reported_by", "bottle_occurrences.resolved_by", "orders.created_by",
+			"deliveries.courier_id", "delivery_occurrences.reported_by",
+			"finance_movements.responsible_id", "payables.responsible_id");
 
 	public UserAdminService(UserRepository userRepository, RoleRepository roleRepository,
-			PasswordEncoder passwordEncoder, EventRecorder eventRecorder, SyncChangeRecorder changeRecorder) {
+			PasswordEncoder passwordEncoder, EventRecorder eventRecorder, SyncChangeRecorder changeRecorder,
+			JdbcTemplate jdbc) {
 		this.userRepository = userRepository;
 		this.roleRepository = roleRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.eventRecorder = eventRecorder;
 		this.changeRecorder = changeRecorder;
+		this.jdbc = jdbc;
 	}
 
 	@Transactional(readOnly = true)
@@ -119,6 +130,28 @@ public class UserAdminService {
 		user.changePassword(passwordEncoder.encode(password));
 		userRepository.save(user);
 		eventRecorder.record("USER_PASSWORD_RESET", "USER", id, actor, deviceId, Map.of("userId", id));
+	}
+
+	/**
+	 * Apaga de vez uma conta de entregador ou operador. Os registos que ela
+	 * fez (clientes, encomendas, movimentos…) mantêm-se, mas ficam sem autor.
+	 * As apps recebem a conta como desativada antes de ela desaparecer.
+	 */
+	@Transactional
+	public void delete(UUID id, AuthenticatedUser actor, String deviceId) {
+		User user = findCourier(id);
+		if (actor != null && actor.id().equals(id)) {
+			throw ApiException.badRequest("CANNOT_DELETE_SELF", "Não pode apagar a sua própria conta.");
+		}
+		user.changeStatus(UserStatus.DISABLED);
+		userRepository.save(user);
+		publish("USER_DELETED", "UPDATED", user, actor, deviceId, Map.of("username", user.getUsername()));
+		for (String column : AUTHOR_COLUMNS) {
+			String[] parts = column.split("\\.");
+			jdbc.update("update " + parts[0] + " set " + parts[1] + " = null where " + parts[1] + " = ?", id);
+		}
+		userRepository.delete(user);
+		userRepository.flush();
 	}
 
 	private void publish(String eventType, String operation, User user, AuthenticatedUser actor,

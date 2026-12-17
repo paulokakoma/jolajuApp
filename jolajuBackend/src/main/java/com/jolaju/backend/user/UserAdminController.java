@@ -16,6 +16,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -71,6 +72,16 @@ public class UserAdminController {
 			@AuthenticationPrincipal AuthenticatedUser actor,
 			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
 		service.resetPassword(id, request.password(), actor, deviceId);
+		return ResponseEntity.noContent().build();
+	}
+
+	@DeleteMapping("/{id}")
+	@PreAuthorize("hasRole('ADMIN')")
+	@Operation(summary = "Apagar de vez uma conta de entregador ou operador")
+	public ResponseEntity<Void> delete(@PathVariable UUID id,
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+		service.delete(id, actor, deviceId);
 		return ResponseEntity.noContent().build();
 	}
 }
