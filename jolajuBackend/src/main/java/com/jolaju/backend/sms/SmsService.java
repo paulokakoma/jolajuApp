@@ -58,11 +58,15 @@ public class SmsService {
 		return sms;
 	}
 
+	/** Desligado com JOLAJU_SMS_ENABLED=false: os SMS ficam pendentes, sem contactar a MIMO. */
+	@org.springframework.beans.factory.annotation.Value("${jolaju.sms.enabled:true}")
+	private boolean enabled = true;
+
 	/** Envia os SMS pendentes (a cada 30 s). Sem token configurado, não faz nada. */
 	@Scheduled(fixedDelayString = "${jolaju.sms.send-interval-ms:30000}", initialDelay = 20000)
 	@Transactional
 	public void sendPending() {
-		if (!mimo.configured()) {
+		if (!enabled || !mimo.configured()) {
 			return;
 		}
 		for (SmsMessage sms : repository.findTop50ByStatusOrderByCreatedAtAsc(SmsMessage.PENDENTE)) {
