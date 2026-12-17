@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_dependencies.dart';
+import '../../core/state/local_data_revision.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/delivery.dart';
@@ -45,6 +46,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late Future<FinancePeriodData> _periodFuture;
   FinancePeriod _period = FinancePeriod.mes;
   DateTime? _seenSyncAt;
+  int _seenLocalRevision = 0;
 
   // Últimos dados mostrados: ao atualizar, ficam no ecrã (sem voltar ao
   // esqueleto) até chegarem os novos.
@@ -57,6 +59,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _seenSyncAt = context.read<SyncController>().lastSyncedAt;
+    _seenLocalRevision = context.read<LocalDataRevision>().value;
     _future = _repo.load();
     _periodFuture = _repo.financePeriod(_period);
   }
@@ -109,8 +112,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final syncedAt = context.select<SyncController, DateTime?>(
       (s) => s.lastSyncedAt,
     );
-    if (syncedAt != _seenSyncAt) {
+    final localRevision = context.watch<LocalDataRevision>().value;
+    if (syncedAt != _seenSyncAt || localRevision != _seenLocalRevision) {
       _seenSyncAt = syncedAt;
+      _seenLocalRevision = localRevision;
+      // Tanto uma alteração local como uma vindas do servidor recarregam o
+      // painel a partir da base local — não é preciso sincronizar à mão.
       _future = _repo.load();
       _periodFuture = _repo.financePeriod(_period);
     }

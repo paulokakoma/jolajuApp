@@ -367,7 +367,7 @@ class _BottlesView extends StatelessWidget {
   }
 }
 
-/// A gestão edita os preços da venda rápida (5 L, 6 L, 20 L).
+/// A gestão edita os preços da venda rápida (5 L, 6 L, 10 L e 20 L).
 class _QuickPricesView extends StatefulWidget {
   const _QuickPricesView();
 

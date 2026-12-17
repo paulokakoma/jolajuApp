@@ -904,8 +904,10 @@ class ApiClient {
         ),
         status: error.response?.statusCode ?? 0,
       ),
-      // TODO: Handle this case.
-      DioExceptionType.transformTimeout => throw UnimplementedError(),
+      DioExceptionType.transformTimeout => ApiException.network(
+        'A API Jolaju demorou demasiado a processar a resposta. '
+        'Verifique a ligação e tente novamente.',
+      ),
     };
   }
 

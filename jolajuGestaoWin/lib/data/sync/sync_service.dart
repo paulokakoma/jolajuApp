@@ -79,6 +79,8 @@ class SyncService {
     var unavailable = false;
     final notes = <String>[];
 
+    // Um envio interrompido não pode ficar preso para sempre: volta à fila.
+    await outbox.requeueStaleSent();
     final pending = await outbox.pending();
     if (pending.isNotEmpty) {
       await outbox.markSent(pending);
@@ -144,6 +146,13 @@ class SyncService {
         } else {
           notes.add(exception.message);
         }
+      } catch (exception) {
+        // Qualquer falha inesperada repõe o lote: nunca se perde uma alteração
+        // local por causa de uma exceção de rede/serialização.
+        for (final entry in pending) {
+          await outbox.recordFailure(entry, 'Falha ao enviar: $exception');
+        }
+        notes.add('Não foi possível enviar as alterações: $exception');
       }
     }
 
@@ -258,7 +267,12 @@ class SyncController extends ChangeNotifier {
       const Duration(seconds: 45),
       (_) => refreshCounts(),
     );
-    // Sem sincronização automática: só quando a pessoa carrega no botão.
+    // É este timer que faz as ações dos entregadores aparecerem na gestão
+    // sem ninguém carregar no botão. O botão continua a servir para forçar.
+    _autoSync ??= Timer.periodic(autoSyncInterval, (_) {
+      if (syncing || isPaused() || !service.api.hasSession) return;
+      unawaited(syncNow());
+    });
   }
 
   @override

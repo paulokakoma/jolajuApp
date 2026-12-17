@@ -193,20 +193,19 @@ class Payable {
       (estimatedAmount - paidAmount).clamp(0.0, double.infinity).toDouble();
 
   bool get isOverdue {
-    if (status == PayableStatus.paga || status == PayableStatus.cancelada) {
-      return false;
-    }
-    return DateTime.now().toUtc().isAfter(dueDate.toUtc());
+    return statusAt(DateTime.now()) == PayableStatus.vencida;
   }
 
   /// Estado calculado a partir das datas, sem alterar o registo.
-  PayableStatus get effectiveStatus {
+  PayableStatus get effectiveStatus => statusAt(DateTime.now());
+
+  PayableStatus statusAt(DateTime now) {
     if (status == PayableStatus.paga || status == PayableStatus.cancelada) {
       return status;
     }
-    final now = DateTime.now().toUtc();
-    if (now.isAfter(dueDate.toUtc())) return PayableStatus.vencida;
-    if (!now.isBefore(alertDate.toUtc())) return PayableStatus.aVencer;
+    final instant = now.toUtc();
+    if (instant.isAfter(dueDate.toUtc())) return PayableStatus.vencida;
+    if (!instant.isBefore(alertDate.toUtc())) return PayableStatus.aVencer;
     return PayableStatus.pendente;
   }
 

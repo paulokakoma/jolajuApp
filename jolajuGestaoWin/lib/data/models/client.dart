@@ -99,6 +99,7 @@ class Client {
     this.consentVersion,
     this.registeredBy,
     this.campaignId,
+    this.customerType,
     this.inactiveAt,
   });
 
@@ -117,6 +118,7 @@ class Client {
   final ClientSource source;
   final String? campaignId;
   final String? registeredBy;
+  final String? customerType;
   final bool consentOperational;
   final bool consentMarketing;
   final String? consentVersion;
@@ -161,6 +163,7 @@ class Client {
       status: ClientStatus.fromCode(json['status']?.toString()),
       source: ClientSource.fromCode(json['source']?.toString()),
       campaignId: json['campaignId']?.toString(),
+      customerType: json['customerType']?.toString(),
       registeredBy: json['registeredBy']?.toString(),
       consentOperational: json['consentOperational'] == true,
       consentMarketing: json['consentMarketing'] == true,
@@ -188,6 +191,7 @@ class Client {
       status: ClientStatus.fromCode(map['status'] as String?),
       source: ClientSource.fromCode(map['source'] as String?),
       campaignId: map['campaign_id'] as String?,
+      customerType: map['customer_type'] as String?,
       registeredBy: map['registered_by'] as String?,
       consentOperational: (map['consent_operational'] as int? ?? 0) == 1,
       consentMarketing: (map['consent_marketing'] as int? ?? 0) == 1,
@@ -214,6 +218,7 @@ class Client {
     'status': status.code,
     'source': source.code,
     'campaign_id': campaignId,
+    'customer_type': customerType,
     'registered_by': registeredBy,
     'consent_operational': consentOperational ? 1 : 0,
     'consent_marketing': consentMarketing ? 1 : 0,

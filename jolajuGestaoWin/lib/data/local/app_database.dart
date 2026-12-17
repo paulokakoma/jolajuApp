@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -20,7 +21,8 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 10;
+  static const String _threeDayPlanId = '00000000-0000-4000-9000-000000000002';
   static const String fileName = 'jolaju_gestao.db';
   static const String _usersTableSql = '''
     CREATE TABLE users (
@@ -110,18 +112,40 @@ class AppDatabase {
   /// Índices nas datas usadas pelo painel, listas e relatórios.
   static Future<void> _ensureIndexes(Database db) async {
     const indexes = [
-      'CREATE INDEX IF NOT EXISTS idx_deliveries_scheduled '
-          'ON deliveries (scheduled_at)',
-      'CREATE INDEX IF NOT EXISTS idx_deliveries_courier '
-          'ON deliveries (courier_id)',
-      'CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at)',
-      'CREATE INDEX IF NOT EXISTS idx_clients_created ON clients (created_at)',
-      'CREATE INDEX IF NOT EXISTS idx_clients_updated ON clients (updated_at)',
-      'CREATE INDEX IF NOT EXISTS idx_finance_client '
-          'ON finance_movements (client_id)',
+      (
+        'deliveries',
+        'CREATE INDEX IF NOT EXISTS idx_deliveries_scheduled '
+            'ON deliveries (scheduled_at)',
+      ),
+      (
+        'deliveries',
+        'CREATE INDEX IF NOT EXISTS idx_deliveries_courier '
+            'ON deliveries (courier_id)',
+      ),
+      (
+        'orders',
+        'CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at)',
+      ),
+      (
+        'clients',
+        'CREATE INDEX IF NOT EXISTS idx_clients_created ON clients (created_at)',
+      ),
+      (
+        'clients',
+        'CREATE INDEX IF NOT EXISTS idx_clients_updated ON clients (updated_at)',
+      ),
+      (
+        'finance_movements',
+        'CREATE INDEX IF NOT EXISTS idx_finance_client '
+            'ON finance_movements (client_id)',
+      ),
     ];
-    for (final sql in indexes) {
-      await db.execute(sql);
+    final tables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    );
+    final existingTables = tables.map((row) => row['name'] as String).toSet();
+    for (final (table, sql) in indexes) {
+      if (existingTables.contains(table)) await db.execute(sql);
     }
   }
 
@@ -381,7 +405,7 @@ class AppDatabase {
     // O WhatsApp foi substituído por SMS: as tabelas antigas saem.
     await db.execute('DROP TABLE IF EXISTS whatsapp_messages');
     await db.execute('DROP TABLE IF EXISTS conversations');
-    // Tipo de cliente: SUBSCRITO ou INDEPENDENTE.
+    // Tipo de cliente: SUBSCRITO ou ANONIMO.
     await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
 
     if (await _addColumnIfMissing(db, 'payables', 'payable_id', 'TEXT')) {
@@ -394,6 +418,40 @@ class AppDatabase {
         sql.replaceFirst('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
       );
     }
+    if (oldVersion < 9) await _migrateThreeDayPlanPrice(db);
+    if (oldVersion < 10) {
+      final clientColumns = await db.rawQuery('PRAGMA table_info(clients)');
+      if (clientColumns.isNotEmpty) {
+        await db.execute(
+          "UPDATE clients SET customer_type = 'ANONIMO' "
+          "WHERE UPPER(customer_type) = 'INDEPENDENTE'",
+        );
+      }
+    }
+  }
+
+  static Future<void> _migrateThreeDayPlanPrice(DatabaseExecutor db) async {
+    final rows = await db.query(
+      'entities',
+      columns: ['json'],
+      where: 'type = ? AND id = ?',
+      whereArgs: ['PLAN', _threeDayPlanId],
+    );
+    if (rows.isEmpty) return;
+    final plan = Map<String, dynamic>.from(
+      jsonDecode(rows.first['json'] as String) as Map,
+    );
+    if ((plan['price'] as num?)?.toDouble() != 10000) return;
+    plan['price'] = 9000;
+    await db.update(
+      'entities',
+      {
+        'json': jsonEncode(plan),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'type = ? AND id = ?',
+      whereArgs: ['PLAN', _threeDayPlanId],
+    );
   }
 
   /// Acrescenta a coluna se a tabela existir e ainda não a tiver.

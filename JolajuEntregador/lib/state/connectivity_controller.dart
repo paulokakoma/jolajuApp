@@ -35,6 +35,11 @@ class ConnectivityController extends ChangeNotifier {
       final online = await _service.checkIsOnline();
       _isOnline = online;
       return online;
+    } catch (_) {
+      // Uma falha ao verificar a rede não pode impedir a sincronização:
+      // trata-se como "sem ligação" e a app continua a trabalhar localmente.
+      _isOnline = false;
+      return false;
     } finally {
       _isChecking = false;
       notifyListeners();

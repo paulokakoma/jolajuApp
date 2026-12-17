@@ -81,6 +81,24 @@ jolaju:
     username: ${JOLAJU_ADMIN_USERNAME:admin}
     password: ${JOLAJU_ADMIN_PASSWORD:admin123}
     full-name: ${JOLAJU_ADMIN_NAME:Administrador}
+  # Entregador padrão: criado só no primeiro arranque; a gestão pode depois
+  # alterar o nome de acesso e a palavra-passe sem serem repostos aqui.
+  bootstrap-courier:
+    username: ${JOLAJU_COURIER_USERNAME:entregador}
+    password: ${JOLAJU_COURIER_PASSWORD:entregador123}
+    full-name: ${JOLAJU_COURIER_NAME:Entregador Jolaju}
+  # Operador de cadastro porta-a-porta: criado só no primeiro arranque; a
+  # gestão pode depois mudar nome e palavra-passe sem serem repostos aqui.
+  bootstrap-operator:
+    username: ${JOLAJU_OPERATOR_USERNAME:lando}
+    password: ${JOLAJU_OPERATOR_PASSWORD:lando123}
+    full-name: ${JOLAJU_OPERATOR_NAME:Lando Pedro}
+  # Atribuição diária: às 07:00 (Africa/Luanda) as entregas por atribuir e já
+  # devidas vão para o primeiro entregador ativo. Override opcional por nome.
+  assignment:
+    cron: ${JOLAJU_ASSIGNMENT_CRON:0 0 7 * * *}
+    zone: ${JOLAJU_ASSIGNMENT_ZONE:Africa/Luanda}
+    default-courier-username: ${JOLAJU_ASSIGNMENT_COURIER:}
   cors:
     allowed-origin-patterns: ${JOLAJU_CORS_ORIGINS:*}
 

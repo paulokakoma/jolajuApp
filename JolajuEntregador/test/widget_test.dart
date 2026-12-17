@@ -36,6 +36,15 @@ class FakeBiometricService implements BiometricService {
   }
 }
 
+class FailingPushRemoteApi extends MockRemoteApiService {
+  FailingPushRemoteApi() : super(simulatedDelay: Duration.zero);
+
+  @override
+  Future<Set<String>> pushDeliveryUpdates(List<Delivery> updates) async {
+    throw Exception('Sem rede ao enviar alterações');
+  }
+}
+
 class FakeConnectivityService implements ConnectivityService {
   FakeConnectivityService({bool initialOnline = true})
     : _online = initialOnline;
@@ -252,6 +261,73 @@ void main() {
           expect(syncResponse.deliveries.every((d) => d.isSynced), isTrue);
         },
       );
+
+      test('cliente anônimo exige um vazio por cada cheio entregue', () async {
+        final localStorage = await _createTestStorage();
+        final repository = DeliveryRepository(
+          localStorage: localStorage,
+          remoteApi: MockRemoteApiService(simulatedDelay: Duration.zero),
+        );
+        final deliveries = await repository.loadDeliveries(driverId: 'drv-01');
+        final delivery = deliveries.firstWhere((item) => item.id == 'ent-103');
+        await localStorage.updateDelivery(
+          'drv-01',
+          delivery.copyWith(
+            customerType: 'ANONIMO',
+            qtdGarrafoes: 2,
+            galaoesRegistados: const ['GL-1520', 'GL-1521'],
+          ),
+        );
+
+        await expectLater(
+          repository.markAsDelivered(
+            driverId: 'drv-01',
+            deliveryId: 'ent-103',
+            galaoesVaziosRecolhidos: const ['GL-1520'],
+          ),
+          throwsArgumentError,
+        );
+
+        final completed = await repository.markAsDelivered(
+          driverId: 'drv-01',
+          deliveryId: 'ent-103',
+          galaoesVaziosRecolhidos: const ['GL-1520', 'GL-1521'],
+        );
+        expect(
+          completed.firstWhere((item) => item.id == 'ent-103').status,
+          DeliveryStatus.entregue,
+        );
+      });
+
+      test('falha ao enviar não impede receber alterações da gestão', () async {
+        final localStorage = await _createTestStorage();
+        final repository = DeliveryRepository(
+          localStorage: localStorage,
+          remoteApi: FailingPushRemoteApi(),
+        );
+
+        await repository.loadDeliveries(driverId: 'drv-01');
+        await repository.markAsDelivered(
+          driverId: 'drv-01',
+          deliveryId: 'ent-103',
+          galaoesVaziosRecolhidos: const [],
+        );
+
+        final syncResponse = await repository.syncWithServer(
+          driverId: 'drv-01',
+        );
+
+        // O que não foi enviado fica pendente no telemóvel...
+        expect(syncResponse.result.pushedCount, 0);
+        final local = syncResponse.deliveries.firstWhere(
+          (d) => d.id == 'ent-103',
+        );
+        expect(local.status, DeliveryStatus.entregue);
+        expect(local.isSynced, isFalse);
+
+        // ...mas as novidades da gestão continuam a chegar.
+        expect(syncResponse.deliveries.any((d) => d.id == 'ent-106'), isTrue);
+      });
 
       test(
         'exige motivo obrigatório ao registar entrega não realizada',

@@ -84,7 +84,7 @@ class OfflineCatalog {
       'refillsPerCycle': 10,
       'intervalDays': 3,
       'bottlesPerRefill': 1,
-      'price': 10000,
+      'price': 9000,
       'active': true,
     },
   ];
@@ -151,7 +151,10 @@ class OfflineCatalog {
     });
   }
 
-  Future<void> savePlan({String? id, required Map<String, dynamic> body}) async {
+  Future<void> savePlan({
+    String? id,
+    required Map<String, dynamic> body,
+  }) async {
     id ??= _uuid.v4();
     await _write(
       plan,
@@ -205,7 +208,9 @@ class OfflineCatalog {
       (x) => x['id'] == planId,
       orElse: () => const <String, dynamic>{},
     );
-    final promo = promotionId == null ? null : await _get(promotion, promotionId);
+    final promo = promotionId == null
+        ? null
+        : await _get(promotion, promotionId);
     num n(Object? v) => v is num ? v : num.tryParse('$v') ?? 0;
     final refills = n(p['refillsPerCycle']).toInt();
     final interval = n(p['intervalDays']).toInt().clamp(1, 365);

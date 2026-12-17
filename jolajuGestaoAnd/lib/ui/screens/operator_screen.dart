@@ -9,8 +9,8 @@ import '../../core/auth/session_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/phone_normalizer.dart';
+import '../../data/models/finance.dart';
 import '../../data/remote/gestao_api.dart';
-import '../../data/sync/outbox_sync.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
@@ -56,7 +56,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_section.label),
-        actions: const [_SyncButton()],
+        actions: const [SyncButton()],
       ),
       drawer: NavigationDrawer(
         selectedIndex: _section.index,
@@ -112,7 +112,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
   }
 }
 
-/// Venda rápida: três cartões (5 L, 6 L, 20 L); um toque pede confirmação.
+/// Venda rápida: cartões para 5 L, 6 L, 10 L e 20 L; um toque pede confirmação.
 /// As vendas ficam no telemóvel e o total de hoje acumula.
 class _QuickSaleView extends StatefulWidget {
   const _QuickSaleView();
@@ -147,9 +147,15 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
   Future<void> _sell(String id, String label, double fallback) async {
     final price = _prices[id] ?? fallback;
     final api = _api;
-    final quantity = await _confirmSale(context, label, price);
-    if (quantity == null || quantity < 1 || !mounted) return;
-    await api.recordQuickSale(label, price, quantity);
+    final confirmation = await _confirmSale(context, label, price);
+    if (confirmation == null || !mounted) return;
+    final (quantity, paymentMethod) = confirmation;
+    await api.recordQuickSale(
+      label,
+      price,
+      quantity,
+      paymentMethod: paymentMethod.apiValue,
+    );
     await _load();
     if (mounted) {
       notify(
@@ -166,46 +172,26 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
+        // 2 × 2: um cartão por tamanho, cada um com a sua cor.
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.05,
           children: [
-            for (final (id, label, fallback) in GestaoApi.quickProducts) ...[
-              if (id != GestaoApi.quickProducts.first.$1)
-                const SizedBox(width: 12),
-              Expanded(
-                child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _sell(id, label, fallback),
-                    child: SizedBox(
-                      height: 150,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.water_drop_outlined,
-                            color: scheme.primary,
-                            size: 30,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(Formatters.money(_prices[id] ?? fallback)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+            for (final (i, (id, label, fallback))
+                in GestaoApi.quickProducts.indexed)
+              _SizeCard(
+                label: label,
+                price: _prices[id] ?? fallback,
+                color: _SizeCard.colors[i % _SizeCard.colors.length],
+                onTap: () => _sell(id, label, fallback),
               ),
-            ],
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 40),
         const Text('Total de hoje'),
         Text(
           Formatters.money(total),
@@ -223,16 +209,135 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
   }
 }
 
+/// Escolha grande do método de pagamento (Cash ou TPA).
+class _PayOption extends StatelessWidget {
+  const _PayOption({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    final fg = selected ? Colors.white : color;
+    return Expanded(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 64,
+        decoration: BoxDecoration(
+          color: selected ? color : color.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? color : color.withValues(alpha: 0.35),
+            width: 1.5,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: fg, size: 26),
+                const SizedBox(width: 10),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (selected) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.check_circle_rounded, color: fg, size: 20),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Cartão de um tamanho na venda rápida, com cor própria.
+class _SizeCard extends StatelessWidget {
+  const _SizeCard({
+    required this.label,
+    required this.price,
+    required this.color,
+    required this.onTap,
+  });
+
+  /// 5 L azul, 6 L verde-água, 10 L laranja, 20 L roxo.
+  static const colors = [
+    Color(0xFF1565C0),
+    Color(0xFF00897B),
+    Color(0xFFEF6C00),
+    Color(0xFF6A1B9A),
+  ];
+
+  final String label;
+  final double price;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color.withValues(alpha: 0.10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: color.withValues(alpha: 0.45), width: 1.5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.water_drop_rounded, color: color, size: 34),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              Formatters.money(price),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Confirmação da venda: grande, animada, verde para confirmar e vermelho
 /// para cancelar, com a quantidade de bidões (1 por omissão). Devolve a
 /// quantidade confirmada, ou `null`. Tocar fora cancela.
-Future<int?> _confirmSale(
+Future<(int, PaymentMethod)?> _confirmSale(
   BuildContext context,
   String label,
   double price,
 ) async {
   final reduceMotion = MediaQuery.of(context).disableAnimations;
-  return showGeneralDialog<int>(
+  return showGeneralDialog<(int, PaymentMethod)>(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Cancelar',
@@ -268,6 +373,7 @@ class _SaleConfirmDialog extends StatefulWidget {
 
 class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
   int _quantity = 1;
+  PaymentMethod _paymentMethod = PaymentMethod.dinheiro;
 
   String get label => widget.label;
   double get price => widget.price;
@@ -276,7 +382,12 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
 
-    Widget button(String text, IconData icon, Color bg, int? value) => Expanded(
+    Widget button(
+      String text,
+      IconData icon,
+      Color bg,
+      (int, PaymentMethod)? value,
+    ) => Expanded(
       child: SizedBox(
         height: 58,
         child: FilledButton.icon(
@@ -353,6 +464,33 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Método de pagamento'),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _PayOption(
+                        icon: Icons.payments_rounded,
+                        label: 'Cash',
+                        selected: _paymentMethod == PaymentMethod.dinheiro,
+                        onTap: () => setState(
+                          () => _paymentMethod = PaymentMethod.dinheiro,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      _PayOption(
+                        icon: Icons.credit_card_rounded,
+                        label: 'TPA',
+                        selected: _paymentMethod == PaymentMethod.multicaxa,
+                        onTap: () => setState(
+                          () => _paymentMethod = PaymentMethod.multicaxa,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
                   // Quantos bidões vai abastecer (1 por omissão).
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -426,7 +564,7 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
                         'Confirmar',
                         Icons.check_rounded,
                         AppTheme.success,
-                        _quantity,
+                        (_quantity, _paymentMethod),
                       ),
                     ],
                   ),
@@ -583,7 +721,7 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
 }
 
 /// Novo cliente (porta-a-porta): nome, telefone, endereço da Caála e tipo
-/// (subscrito com plano, ou independente com kit). Enquanto escreve, procura
+/// (subscrito com plano, ou anônimo sem contrato). Enquanto escreve, procura
 /// no telemóvel clientes com o mesmo nome ou telefone. Depois de gravar,
 /// mantém a quadra para a casa seguinte.
 class _NewClientView extends StatefulWidget {
@@ -594,8 +732,6 @@ class _NewClientView extends StatefulWidget {
 }
 
 class _NewClientViewState extends State<_NewClientView> {
-  static const kitPrice = 10000.0;
-
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _block = TextEditingController();
@@ -806,7 +942,7 @@ class _NewClientViewState extends State<_NewClientView> {
         reference: _building
             ? 'Quadra $block, Prédio $house, Ap. $apt'
             : 'Quadra $block, Casa $house',
-        customerType: _subscribed ? 'SUBSCRITO' : 'INDEPENDENTE',
+        customerType: _subscribed ? 'SUBSCRITO' : 'ANONIMO',
       );
       if (_subscribed) {
         await api.subscribe(
@@ -815,16 +951,13 @@ class _NewClientViewState extends State<_NewClientView> {
           startsOn: DateTime.now(),
         );
       }
-      final amount = _subscribed ? _planPrice : kitPrice;
-      if (amount > 0) {
+      if (_subscribed && _planPrice > 0) {
         await api.recordPayment(
           clientId: id,
-          amount: amount,
+          amount: _planPrice,
           method: 'DINHEIRO',
-          category: _subscribed ? 'Subscrição' : 'Kit galão + dispensador',
-          description: _subscribed
-              ? 'Subscrição · $name'
-              : 'Kit galão + dispensador · $name',
+          category: 'Subscrição',
+          description: 'Subscrição · $name',
         );
       }
       if (!mounted) return;
@@ -891,7 +1024,7 @@ class _NewClientViewState extends State<_NewClientView> {
       ),
     );
 
-    final total = _subscribed ? _planPrice : kitPrice;
+    final total = _subscribed ? _planPrice : 0;
 
     return Column(
       children: [
@@ -1025,7 +1158,7 @@ class _NewClientViewState extends State<_NewClientView> {
                 onChanged: (v) => setState(() => _subscribed = v),
                 options: const [
                   (true, Icons.event_repeat, 'Subscrito'),
-                  (false, Icons.water_drop_outlined, 'Independente'),
+                  (false, Icons.water_drop_outlined, 'Anônimo'),
                 ],
               ),
               const SizedBox(height: 12),
@@ -1048,7 +1181,7 @@ class _NewClientViewState extends State<_NewClientView> {
                 )
               else
                 Text(
-                  'Compra galão + dispensador (${Formatters.money(kitPrice)}). Depois abastece quando ligar.',
+                  'Sem contrato ou mensalidade. Pague apenas as entregas que solicitar.',
                   style: const TextStyle(color: AppTheme.textSecondary),
                 ),
               if (_error != null)
@@ -1071,8 +1204,8 @@ class _NewClientViewState extends State<_NewClientView> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Total',
+                        Text(
+                          _subscribed ? 'Total' : 'Sem pagamento agora',
                           style: TextStyle(
                             color: AppTheme.textSecondary,
                             fontSize: 12,
@@ -1082,7 +1215,7 @@ class _NewClientViewState extends State<_NewClientView> {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            Formatters.money(total),
+                            _subscribed ? Formatters.money(total) : '—',
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w800,
@@ -1213,7 +1346,7 @@ class _ClientsViewState extends State<_ClientsView> {
   static const _pageSize = 7;
   final _search = TextEditingController();
   Timer? _debounce;
-  String? _type; // null = todos; 'SUBSCRITO' / 'INDEPENDENTE'
+  String? _type; // null = todos; 'SUBSCRITO' / 'ANONIMO'
   int _page = 0;
   List<(Json, bool, Json?)>? _rows;
 
@@ -1296,7 +1429,10 @@ class _ClientsViewState extends State<_ClientsView> {
         ?.where(
           (r) => switch (_type) {
             'SUBSCRITO' => r.$2,
-            'INDEPENDENTE' => !r.$2,
+            'ANONIMO' => const {
+              'ANONIMO',
+              'INDEPENDENTE',
+            }.contains(r.$1.str('customerType')),
             _ => true,
           },
         )
@@ -1327,7 +1463,7 @@ class _ClientsViewState extends State<_ClientsView> {
           options: const [
             (null, Icons.groups_outlined, 'Todos'),
             ('SUBSCRITO', Icons.event_repeat, 'Subscritos'),
-            ('INDEPENDENTE', Icons.water_drop_outlined, 'Indep.'),
+            ('ANONIMO', Icons.water_drop_outlined, 'Anônimos'),
           ],
         ),
         const SizedBox(height: 12),
@@ -1446,7 +1582,7 @@ class _ClientSheet extends StatelessWidget {
                     ),
                   ),
                   StatusPill(
-                    subscribed ? 'Subscrito' : 'Independente',
+                    subscribed ? 'Subscrito' : 'Anônimo',
                     tone: subscribed ? Tone.info : Tone.neutral,
                   ),
                 ],
@@ -1701,42 +1837,3 @@ class _TodaySalesViewState extends State<_TodaySalesView> {
   }
 }
 
-/// Sincronizar é sempre manual: só quando se carrega aqui.
-class _SyncButton extends StatelessWidget {
-  const _SyncButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final sync = context.watch<OutboxSync>();
-    return IconButton(
-      tooltip: sync.pending > 0
-          ? '${sync.pending} por enviar — sincronizar'
-          : 'Sincronizar',
-      onPressed: sync.syncing
-          ? null
-          : () async {
-              await sync.sync();
-              if (!context.mounted) return;
-              notify(
-                context,
-                sync.lastError ??
-                    (sync.pending == 0
-                        ? 'Tudo sincronizado.'
-                        : '${sync.pending} ainda por enviar.'),
-                error: sync.lastError != null,
-              );
-            },
-      icon: Badge(
-        isLabelVisible: sync.pending > 0,
-        label: Text('${sync.pending}'),
-        child: sync.syncing
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.sync_rounded),
-      ),
-    );
-  }
-}

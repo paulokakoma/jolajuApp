@@ -10,7 +10,8 @@ import 'package:flutter/foundation.dart';
 class AppConfig {
   AppConfig._();
 
-  static const String appName = 'Jolaju App';
+  static const String appName = 'Jolaju Gestão';
+
   /// Versão instalada: o instalador é compilado com
   /// `--dart-define=JOLAJU_APP_VERSION=X.Y.Z` (ver o workflow do instalador).
   static const String appVersion = String.fromEnvironment(

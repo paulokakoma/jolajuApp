@@ -70,6 +70,12 @@ class DeliveryRepository {
           'Só é possível recolher galões registados para este cliente.',
         );
       }
+      if (item.isAnonymousClient &&
+          collectedCodes.length != item.qtdGarrafoes) {
+        throw ArgumentError(
+          'Recolha um galão vazio por cada galão cheio entregue.',
+        );
+      }
       updatedItem = item.copyWith(
         status: DeliveryStatus.entregue,
         galaoAtual: galaoAtual ?? item.galaoAtual,
@@ -196,16 +202,24 @@ class DeliveryRepository {
     final localList = await _localStorage.getDeliveries(driverId);
     final pendingUpdates = localList.where((d) => !d.isSynced).toList();
 
+    var pushedCount = 0;
     if (pendingUpdates.isNotEmpty) {
-      // Só as alterações aceites pelo servidor deixam de estar pendentes.
-      final pushed = await _remoteApi.pushDeliveryUpdates(pendingUpdates);
-      for (final item in pendingUpdates) {
-        if (pushed.contains(item.id)) {
-          await _localStorage.updateDelivery(
-            driverId,
-            item.copyWith(isSynced: true),
-          );
+      // Envio é "best effort": se falhar, as alterações ficam pendentes no
+      // telemóvel e seguem na próxima. Ainda assim recebemos o que a gestão
+      // mudou — é isso que mantém a app utilizável offline.
+      try {
+        final pushed = await _remoteApi.pushDeliveryUpdates(pendingUpdates);
+        pushedCount = pushed.length;
+        for (final item in pendingUpdates) {
+          if (pushed.contains(item.id)) {
+            await _localStorage.updateDelivery(
+              driverId,
+              item.copyWith(isSynced: true),
+            );
+          }
         }
+      } catch (_) {
+        // Mantém isSynced: false para repetir no próximo ciclo.
       }
     }
 
@@ -256,7 +270,7 @@ class DeliveryRepository {
     return (
       deliveries: merged,
       result: SyncResult(
-        pushedCount: pendingUpdates.length,
+        pushedCount: pushedCount,
         totalDeliveries: merged.length,
         newDeliveriesCount: newCount,
         syncedAt: now,

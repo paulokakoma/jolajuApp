@@ -85,18 +85,6 @@ class AuthController extends ChangeNotifier {
     _notice = null;
     notifyListeners();
     try {
-      // Offline-first: a base local deste computador decide primeiro. Se a
-      // conta e a palavra-passe estão cá, entra já; o servidor (Fly.io) é
-      // contactado depois, em segundo plano.
-      final local = await userRepository.authenticateOffline(
-        username: username,
-        password: password,
-      );
-      if (local != null) {
-        await _startLocalSession(local, username, password);
-        Future.microtask(tryGoOnline);
-        return true;
-      }
       final session = await api.login(
         username: username.trim(),
         password: password,
@@ -111,18 +99,28 @@ class AuthController extends ChangeNotifier {
       _syncActor(session);
       return true;
     } on ApiException catch (exception) {
-      // Sem rede ou servidor indisponível: entra com a base local.
-      // Conta criada aqui e ainda na fila: o servidor ainda não a conhece.
-      if (_serverUnavailable(exception) ||
-          await userRepository.hasPendingAccountChange(username)) {
-        return _loginOffline(username: username, password: password);
-      }
+      final loggedInOffline = await _loginOffline(
+        username: username,
+        password: password,
+        notice: _serverUnavailable(exception)
+            ? 'Sem ligação ao servidor. O trabalho continua neste computador '
+                  'e será sincronizado quando a ligação voltar.'
+            : 'O servidor recusou a sessão. O trabalho continua neste '
+                  'computador e será sincronizado quando a conta for aceite.',
+      );
+      if (loggedInOffline) return true;
       _error = wrongCredentials;
       return false;
     } catch (_) {
-      // Qualquer outra falha a falar com o servidor: tenta a base local.
+      // Uma falha inesperada na API não deve bloquear o trabalho local.
       api.clearSession();
-      return _loginOffline(username: username, password: password);
+      return _loginOffline(
+        username: username,
+        password: password,
+        notice:
+            'Não foi possível contactar o servidor. O trabalho continua '
+            'neste computador.',
+      );
     } finally {
       _busy = false;
       notifyListeners();
@@ -170,6 +168,7 @@ class AuthController extends ChangeNotifier {
   Future<bool> _loginOffline({
     required String username,
     required String password,
+    String? notice,
   }) async {
     final offlineUser = await userRepository.authenticateOffline(
       username: username,
@@ -180,6 +179,7 @@ class AuthController extends ChangeNotifier {
       return false;
     }
     await _startLocalSession(offlineUser, username, password);
+    _notice = notice;
     return true;
   }
 
@@ -228,17 +228,18 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return true;
     } on ApiException catch (e) {
-      if (!_serverUnavailable(e) &&
-          !await userRepository.hasPendingAccountChange(credentials.username)) {
-        // O servidor já não aceita esta senha (mudou noutro aparelho, ou a
-        // conta foi desativada): a senha antiga deixa de entrar aqui.
-        _credentials = null;
-        await store.clearCredentials();
-        await userRepository.clearOfflineCredentials(current.user.id);
-        await forceLogout(
-          'A palavra-passe desta conta mudou. Entre com a palavra-passe nova.',
-        );
+      if (_serverUnavailable(e) ||
+          await userRepository.hasPendingAccountChange(credentials.username)) {
+        return false;
       }
+      // Offline-first: uma recusa em segundo plano (sync, timer, troca de
+      // nome) nunca apaga a sessão local nem as credenciais offline. O gestor
+      // continua a trabalhar e a fila segue quando as credenciais forem
+      // atualizadas num login explícito. Só avisa, sem ecrã de login forçado.
+      _notice =
+          'Não foi possível entrar no servidor com as credenciais guardadas. '
+          'O trabalho continua neste computador e segue depois.';
+      notifyListeners();
       return false;
     } catch (_) {
       return false;

@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_dependencies.dart';
+import '../../core/auth/auth_controller.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/client.dart';
+import '../../data/models/finance.dart';
 import '../../data/models/order.dart';
 import '../../data/models/managed_user.dart';
 import '../widgets/courier_picker.dart';
@@ -452,6 +454,7 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
   final _notesController = TextEditingController();
   DateTime _scheduledAt = DateTime.now().add(const Duration(hours: 2));
   ManagedUser? _courier;
+  PaymentMethod _paymentMethod = PaymentMethod.dinheiro;
   bool _saving = false;
   String? _error;
 
@@ -462,6 +465,9 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
       (c) => c.isActive,
       orElse: () => widget.clients.first,
     );
+    if (_isAnonymous(_selectedClient)) {
+      _bottlesEmptyController.text = _bottlesFullController.text;
+    }
     // Preço do garrafão definido em Configurações › Produtos e preços.
     context.read<AppDependencies>().settings.bottlePrice().then((price) {
       if (!mounted) return;
@@ -489,6 +495,11 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
     return qty * price;
   }
 
+  bool get _anonymousClient => _isAnonymous(_selectedClient);
+
+  static bool _isAnonymous(Client client) =>
+      const {'ANONIMO', 'INDEPENDENTE'}.contains(client.customerType);
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -510,6 +521,12 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_anonymousClient && _computedTotal <= 0) {
+      setState(() {
+        _error = 'Indique um total maior do que zero para cobrar no pedido.';
+      });
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -517,12 +534,15 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
     try {
       final full = int.tryParse(_bottlesFullController.text.trim()) ?? 0;
       final empty = int.tryParse(_bottlesEmptyController.text.trim()) ?? 0;
+      final auth = context.read<AuthController>();
       final created = await context.read<AppDependencies>().orders.createLocal(
         client: _selectedClient,
         bottlesFull: full,
-        bottlesEmpty: empty,
+        bottlesEmpty: _anonymousClient ? full : empty,
         totalAmount: _computedTotal,
         description: _descriptionController.text,
+        paymentMethod: _anonymousClient ? _paymentMethod : null,
+        responsible: auth.displayName,
         notes: _notesController.text,
         scheduledAt: _scheduledAt,
         courierId: _courier?.id,
@@ -584,7 +604,15 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
                       ),
                   ],
                   onChanged: (value) {
-                    if (value != null) setState(() => _selectedClient = value);
+                    if (value != null) {
+                      setState(() {
+                        _selectedClient = value;
+                        if (_anonymousClient) {
+                          _bottlesEmptyController.text =
+                              _bottlesFullController.text;
+                        }
+                      });
+                    }
                   },
                 ),
                 const SizedBox(height: JolajuSpacing.x3),
@@ -605,7 +633,11 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
                       child: TextFormField(
                         controller: _bottlesFullController,
                         keyboardType: TextInputType.number,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (value) => setState(() {
+                          if (_anonymousClient) {
+                            _bottlesEmptyController.text = value;
+                          }
+                        }),
                         decoration: const InputDecoration(
                           labelText: 'Garrafões cheios *',
                         ),
@@ -621,8 +653,11 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
                       child: TextFormField(
                         controller: _bottlesEmptyController,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Vazios a recolher',
+                        readOnly: _anonymousClient,
+                        decoration: InputDecoration(
+                          labelText: _anonymousClient
+                              ? 'Vazios (1 por cheio)'
+                              : 'Vazios a recolher',
                         ),
                       ),
                     ),
@@ -639,6 +674,34 @@ class _CreateOrderDialogState extends State<_CreateOrderDialog> {
                     ),
                   ],
                 ),
+                if (_anonymousClient) ...[
+                  const SizedBox(height: JolajuSpacing.x3),
+                  DropdownButtonFormField<PaymentMethod>(
+                    initialValue: _paymentMethod,
+                    decoration: const InputDecoration(
+                      labelText: 'Pagamento no pedido *',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: PaymentMethod.dinheiro,
+                        child: Text('Cash'),
+                      ),
+                      DropdownMenuItem(
+                        value: PaymentMethod.multicaixa,
+                        child: Text('TPA'),
+                      ),
+                      DropdownMenuItem(
+                        value: PaymentMethod.transferencia,
+                        child: Text('Transferência'),
+                      ),
+                    ],
+                    onChanged: (method) {
+                      if (method != null) {
+                        setState(() => _paymentMethod = method);
+                      }
+                    },
+                  ),
+                ],
                 const SizedBox(height: JolajuSpacing.x3),
                 Row(
                   children: [

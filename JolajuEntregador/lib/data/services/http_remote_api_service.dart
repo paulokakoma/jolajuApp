@@ -26,8 +26,8 @@ class HttpRemoteApiService implements RemoteApiService {
          BaseOptions(
            baseUrl: '${_normalize(baseUrl)}/api/v1',
            // Um servidor a acordar pode levar ~1 minuto.
-           connectTimeout: const Duration(seconds: 30),
-           receiveTimeout: const Duration(seconds: 90),
+           connectTimeout: const Duration(seconds: 10),
+           receiveTimeout: const Duration(seconds: 20),
            contentType: 'application/json',
          ),
        ) {
@@ -301,6 +301,7 @@ class HttpRemoteApiService implements RemoteApiService {
           ?.toLocal(),
       descricao: items.join(', '),
       valorTotal: (order['totalAmount'] as num?)?.toDouble() ?? 0,
+      customerType: client['customerType']?.toString(),
       isSynced: true,
     );
   }
@@ -415,8 +416,7 @@ class HttpRemoteApiService implements RemoteApiService {
       if (deliveredIds.isNotEmpty) 'deliveredBottleIds': deliveredIds,
       if (collected.isNotEmpty) 'collectedEmptyBottleIds': collected,
       if (notes.isNotEmpty) 'notes': notes,
-      // As entregas já estão pagas por subscrição: o entregador não recebe
-      // dinheiro.
+      // Encomendas sem contrato são pagas ao registar; o entregador não cobra.
     });
   }
 

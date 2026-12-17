@@ -19,6 +19,8 @@
 // abaixo por esse pacote; as APIs usadas são as mesmas.
 // -----------------------------------------------------------------------------
 
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 /// Cores primitivas e de marca da Jolaju.

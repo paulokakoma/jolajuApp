@@ -18,8 +18,24 @@ class AppConfig {
 
   // Generoso: um servidor a acordar (plano gratuito) pode levar ~1 minuto.
   // Tudo grava primeiro no telemóvel, por isso ninguém fica à espera disto.
-  static const Duration requestTimeout = Duration(seconds: 90);
+  static const Duration requestTimeout = Duration(seconds: 20);
   static const Duration refreshTimeout = Duration(seconds: 90);
 
   static const int syncBatchSize = 50;
+
+  /// Conta de operador pronta no telemóvel para o cadastro porta-a-porta.
+  /// Os valores padrão são os mesmos do bootstrap do servidor; podem ser
+  /// alterados com --dart-define sem tocar no código.
+  static const String operatorUsername = String.fromEnvironment(
+    'JOLAJU_OPERATOR_USERNAME',
+    defaultValue: 'lando',
+  );
+  static const String operatorPassword = String.fromEnvironment(
+    'JOLAJU_OPERATOR_PASSWORD',
+    defaultValue: 'lando123',
+  );
+  static const String operatorFullName = String.fromEnvironment(
+    'JOLAJU_OPERATOR_NAME',
+    defaultValue: 'Lando Pedro',
+  );
 }

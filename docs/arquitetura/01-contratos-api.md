@@ -54,7 +54,7 @@ Códigos base: `VALIDATION_ERROR`, `INVALID_BODY`, `INVALID_PHONE`, `INVALID_CRE
 - Estados cliente: `PROSPECTO`, `INTERESSADO`, `ATIVO`, `INATIVO`.
 - Origem cliente: `PORTA_A_PORTA`, `WHATSAPP`, `GESTAO`, `IMPORTACAO`, `API`.
 - Estado encomenda: `PENDENTE`, `AGENDADA`, `EM_ENTREGA`, `CONCLUIDA`, `PARCIAL`, `CANCELADA`, `REMARCADA`.
-- Estado entrega: `PENDENTE`, `ATRIBUIDA`, `EM_CURSO`, `CONCLUIDA`, `PARCIAL`, `FALHADA`, `CANCELADA`, `REMARCADA`.
+- Estado entrega: `PENDENTE`, `EM_ROTA`, `CONCLUIDA`, `PARCIAL`, `FALHADA`, `CANCELADA`, `REMARCADA`. A atribuição a um entregador não muda o estado.
 - Estado físico garrafão: `CHEIO`, `VAZIO`, `DANIFICADO`, `EXTRAVIADO`.
 - Detentor garrafão: `ARMAZEM`, `ENTREGADOR`, `CLIENTE`, `NENHUM`.
 - Movimento financeiro: `ENTRADA`, `SAIDA`.
@@ -243,6 +243,14 @@ Códigos base: `VALIDATION_ERROR`, `INVALID_BODY`, `INVALID_PHONE`, `INVALID_CRE
 ### POST `/deliveries/{id}/assign` (ADMIN, MANAGER)
 - Body: `{ "courierId": "uuid", "version": 0 }`
 - 200: `DeliveryResponse`.
+- Atribuição automática: um job diário (`jolaju.assignment.cron`, por omissão
+  `0 0 7 * * *`, `jolaju.assignment.zone` por omissão `Africa/Luanda`) atribui as
+  entregas `PENDENTE`/`REMARCADA` sem entregador e já devidas ao primeiro
+  entregador ativo. Nunca sobrescreve uma atribuição manual. O destinatário pode
+  ser fixado com `jolaju.assignment.default-courier-username`. Tanto a atribuição
+  manual como a automática gravam `DELIVERY_ASSIGNED` e publicam uma alteração
+  `DELIVERY`/`UPDATED` no change feed — é isso que faz a atribuição chegar às
+  apps sem intervenção.
 
 ### POST `/deliveries/{id}/start` (COURIER dono, ADMIN, MANAGER)
 - Body: `{ "occurredAt": "...", "version": 0 }`

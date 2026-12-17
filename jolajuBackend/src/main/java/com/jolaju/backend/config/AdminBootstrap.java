@@ -45,6 +45,8 @@ public class AdminBootstrap implements ApplicationRunner {
 		ensureRoles();
 		ensureSequences();
 		ensureAdmin();
+		ensureDefaultCourier();
+		ensureDefaultOperator();
 	}
 
 	private void ensureSequences() {
@@ -98,6 +100,66 @@ public class AdminBootstrap implements ApplicationRunner {
 				log.warn("O administrador está com a palavra-passe inicial. Altere JOLAJU_ADMIN_PASSWORD.");
 			}
 		});
+	}
+
+	/**
+	 * Cria o entregador que recebe as entregas por atribuir. Só cria quando
+	 * não existe nenhum entregador: a gestão pode mudar o nome e a palavra-passe
+	 * desta conta e o arranque não deve repor os valores iniciais.
+	 */
+	private void ensureDefaultCourier() {
+		if (!userRepository.findByRole(RoleCode.COURIER).isEmpty()) {
+			return;
+		}
+		JolajuProperties.BootstrapCourier bootstrap = properties.getBootstrapCourier();
+		String username = bootstrap.getUsername().trim().toLowerCase();
+		if (userRepository.findByUsernameIgnoreCase(username).isPresent()) {
+			log.warn("O nome '{}' já está em uso; não foi criado o entregador padrão.", username);
+			return;
+		}
+		Role courierRole = roleRepository.findByCode(RoleCode.COURIER)
+				.orElseThrow(() -> new IllegalStateException("Perfil COURIER não encontrado."));
+		User courier = User.create(
+				username,
+				null,
+				passwordEncoder.encode(bootstrap.getPassword()),
+				bootstrap.getFullName(),
+				Set.of(courierRole));
+		userRepository.save(courier);
+		log.info("Utilizador entregador padrão '{}' criado.", username);
+		if ("entregador123".equals(bootstrap.getPassword())) {
+			log.warn("O entregador está com a palavra-passe inicial. Altere-a na gestão ou JOLAJU_COURIER_PASSWORD.");
+		}
+	}
+
+	/**
+	 * Cria o operador que faz o cadastro porta-a-porta. Só cria quando não
+	 * existe nenhum operador: a gestão pode mudar o nome e a palavra-passe
+	 * desta conta e o arranque não deve repor os valores iniciais.
+	 */
+	private void ensureDefaultOperator() {
+		if (!userRepository.findByRole(RoleCode.OPERATOR).isEmpty()) {
+			return;
+		}
+		JolajuProperties.BootstrapOperator bootstrap = properties.getBootstrapOperator();
+		String username = bootstrap.getUsername().trim().toLowerCase();
+		if (userRepository.findByUsernameIgnoreCase(username).isPresent()) {
+			log.warn("O nome '{}' já está em uso; não foi criado o operador padrão.", username);
+			return;
+		}
+		Role operatorRole = roleRepository.findByCode(RoleCode.OPERATOR)
+				.orElseThrow(() -> new IllegalStateException("Perfil OPERATOR não encontrado."));
+		User operator = User.create(
+				username,
+				null,
+				passwordEncoder.encode(bootstrap.getPassword()),
+				bootstrap.getFullName(),
+				Set.of(operatorRole));
+		userRepository.save(operator);
+		log.info("Utilizador operador padrão '{}' criado.", username);
+		if ("lando123".equals(bootstrap.getPassword())) {
+			log.warn("O operador está com a palavra-passe inicial. Altere-a na gestão ou JOLAJU_OPERATOR_PASSWORD.");
+		}
 	}
 
 }

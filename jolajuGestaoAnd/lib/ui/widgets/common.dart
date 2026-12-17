@@ -297,13 +297,20 @@ class _Skeleton extends StatelessWidget {
 }
 
 /// Mostra o resultado de uma ação numa snackbar.
-void notify(BuildContext context, String message, {bool error = false}) {
+void notify(
+  BuildContext context,
+  String message, {
+  bool error = false,
+  bool success = false,
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: error ? AppTheme.danger : null,
+        backgroundColor: error
+            ? AppTheme.danger
+            : (success ? AppTheme.success : null),
       ),
     );
 }
@@ -328,6 +335,57 @@ class AnimatedAmount extends StatelessWidget {
       duration: Motion.of(context, const Duration(milliseconds: 600)),
       curve: Motion.easeOut,
       builder: (context, v, _) => Text(format(v), style: style),
+    );
+  }
+}
+
+/// Botão de sincronizar (nuvem), igual em todos os ecrãs. Responde sempre:
+/// verde quando tudo foi enviado, vermelho com o motivo quando falha.
+class SyncButton extends StatelessWidget {
+  const SyncButton({super.key, this.includeProblems = false});
+
+  /// Conta também os envios recusados no número da nuvem.
+  final bool includeProblems;
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = context.watch<OutboxSync>();
+    final waiting = sync.pending + (includeProblems ? sync.problems : 0);
+    return IconButton(
+      tooltip: waiting > 0 ? '$waiting por enviar' : 'Sincronizado',
+      onPressed: sync.syncing
+          ? null
+          : () async {
+              await sync.sync();
+              if (!context.mounted) return;
+              final error = sync.lastError;
+              notify(
+                context,
+                error ??
+                    (sync.pending == 0
+                        ? 'Sistema sincronizado'
+                        : '${sync.pending} por enviar'),
+                error: error != null,
+                success: error == null && sync.pending == 0,
+              );
+            },
+      icon: sync.syncing
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2.2),
+            )
+          : Badge(
+              isLabelVisible: waiting > 0,
+              label: Text('$waiting'),
+              backgroundColor: AppTheme.warning,
+              child: Icon(
+                waiting > 0
+                    ? Icons.cloud_upload_outlined
+                    : Icons.cloud_done_outlined,
+                color: waiting > 0 ? AppTheme.warning : null,
+              ),
+            ),
     );
   }
 }

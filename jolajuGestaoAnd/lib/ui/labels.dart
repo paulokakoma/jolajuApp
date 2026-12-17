@@ -71,6 +71,7 @@ abstract final class Labels {
   static const paymentMethods = {
     'DINHEIRO': 'Dinheiro',
     'MULTICAIXA': 'Multicaixa',
+    'MULTICAXA': 'Multicaixa',
     'TRANSFERENCIA': 'Transferência',
     'OUTRO': 'Outro',
   };

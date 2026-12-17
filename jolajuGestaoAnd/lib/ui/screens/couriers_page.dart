@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -22,11 +24,14 @@ class _CouriersPageState extends State<CouriersPage> {
   int _revision = 0;
 
   Future<void> _run(Future<void> Function() action, String done) async {
-    final services = context.read<AppServices>();
     try {
       await action();
-      services.outbox.revision++;
-      if (mounted) notify(context, done);
+      if (mounted) {
+        notify(context, done);
+        // Contas: com internet seguem já para o servidor, para entrar logo
+        // noutro aparelho; sem rede ficam na fila para a próxima vez.
+        unawaited(context.read<AppServices>().outbox.sync());
+      }
     } catch (error) {
       if (mounted) notify(context, errorText(error), error: true);
     }

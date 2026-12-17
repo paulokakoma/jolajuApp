@@ -71,7 +71,6 @@ Future<void> sendSmsToClient(BuildContext context, Json client) async {
   if (message == null || !context.mounted) return;
   final services = context.read<AppServices>();
   await services.api.queueSms([client], message);
-  services.outbox.revision++;
   if (context.mounted) notify(context, 'SMS na fila. Segue ao sincronizar.');
 }
 
@@ -184,8 +183,7 @@ class _SmsPageState extends State<SmsPage> {
     }
     setState(() => _sending = true);
     final count = await api.queueSms(recipients, text);
-    services.outbox.revision++;
-    if (!mounted) return;
+      if (!mounted) return;
     setState(() {
       _sending = false;
       _text.clear();

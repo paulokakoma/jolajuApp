@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../widgets/sync_actions.dart';
 import '../../app/app_dependencies.dart';
 import '../../core/auth/auth_controller.dart';
+import '../../core/state/local_data_revision.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/repositories/dashboard_repository.dart';
@@ -144,6 +145,9 @@ class _AppShellState extends State<AppShell> {
   /// Um ecrã alterou dados: atualiza o sino e as contagens. O próprio ecrã
   /// já recarrega, por isso não é recriado (evita usar um ecrã destruído).
   void _onDataChanged() {
+    // Avisa todas as abas (incluindo as que não estão visíveis) de que os
+    // dados locais mudaram. Não precisa de servidor nem de sincronização.
+    context.read<LocalDataRevision>().changed();
     setState(() => _refreshRevision++);
   }
 

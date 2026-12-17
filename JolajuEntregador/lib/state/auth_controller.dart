@@ -166,8 +166,9 @@ class AuthController extends ChangeNotifier {
     } on OfflineAuthException {
       return false;
     } on AuthException {
-      // A senha mudou no servidor: deixa de tentar sozinho.
-      _offlineCredentials = null;
+      // A senha pode ter mudado no servidor, mas as credenciais locais não
+      // são apagadas: o entregador continua a registar entregas offline e a
+      // tentar na próxima sincronização. Só um login explícito as substitui.
       return false;
     }
   }

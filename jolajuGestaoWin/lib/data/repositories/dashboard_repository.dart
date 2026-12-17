@@ -212,7 +212,7 @@ class DashboardRepository {
     final orders = (await ordersFuture).first;
 
     final payables = await payablesFuture;
-    int rank(Payable p) => switch (p.effectiveStatus) {
+    int rank(Payable p) => switch (p.statusAt(clock)) {
       PayableStatus.vencida => 0,
       PayableStatus.aVencer => 1,
       _ => 2,
@@ -232,7 +232,7 @@ class DashboardRepository {
     }
 
     final overdue = payables.where(
-      (p) => p.effectiveStatus == PayableStatus.vencida,
+      (p) => p.statusAt(clock) == PayableStatus.vencida,
     );
 
     return DashboardData(
@@ -271,7 +271,7 @@ class DashboardRepository {
       overduePayables: overdue.length,
       overdueTotal: overdue.fold(0.0, (sum, p) => sum + p.outstanding),
       alertPayables: payables
-          .where((p) => p.effectiveStatus == PayableStatus.aVencer)
+          .where((p) => p.statusAt(clock) == PayableStatus.aVencer)
           .length,
       dueNext7Days: dueWithin(7),
       dueNext30Days: dueWithin(30),

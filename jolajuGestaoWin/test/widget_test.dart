@@ -7,12 +7,14 @@ import 'package:jolaju_gestao_win/app/app_dependencies.dart';
 import 'package:jolaju_gestao_win/core/auth/session_store.dart';
 import 'package:jolaju_gestao_win/data/local/app_database.dart';
 import 'package:jolaju_gestao_win/data/models/auth_session.dart';
+import 'package:jolaju_gestao_win/data/repositories/user_repository.dart';
 import 'package:jolaju_gestao_win/main.dart';
 
 class _InMemorySessionStore extends SessionStore {
   _InMemorySessionStore({this.initial});
 
   AuthSession? initial;
+  ({String username, String password})? credentials;
 
   @override
   Future<AuthSession?> read() async => initial;
@@ -29,6 +31,20 @@ class _InMemorySessionStore extends SessionStore {
 
   @override
   Future<String> ensureDeviceId() async => 'test-windows-device';
+
+  @override
+  Future<({String username, String password})?> readCredentials() async =>
+      credentials;
+
+  @override
+  Future<void> writeCredentials(String username, String password) async {
+    credentials = (username: username, password: password);
+  }
+
+  @override
+  Future<void> clearCredentials() async {
+    credentials = null;
+  }
 }
 
 AuthSession _fakeSession() {
@@ -41,6 +57,22 @@ AuthSession _fakeSession() {
       username: 'gestor',
       fullName: 'Maria Gestora',
       roles: {'MANAGER'},
+    ),
+  );
+}
+
+Future<void> _cacheOfflineManager(
+  AppDependencies dependencies,
+  WidgetTester tester,
+) async {
+  final users = UserRepository(
+    database: dependencies.database,
+    passwordHasher: OfflinePasswordHasher(iterations: 1000),
+  );
+  await tester.runAsync(
+    () => users.cacheAuthenticatedUser(
+      _fakeSession().user,
+      password: 'correct horse',
     ),
   );
 }
@@ -65,6 +97,7 @@ void main() {
       sessionStoreOverride: _InMemorySessionStore(),
       startSyncTimer: false,
     );
+    await _cacheOfflineManager(deps, tester);
     addTearDown(() async {
       deps.dispose();
       await db.close();
@@ -126,9 +159,10 @@ void main() {
     final db = await AppDatabase.openInMemory();
     final deps = await AppDependencies.create(
       databaseOverride: db,
-      sessionStoreOverride: _InMemorySessionStore(initial: _fakeSession()),
+      sessionStoreOverride: _InMemorySessionStore(),
       startSyncTimer: false,
     );
+    await _cacheOfflineManager(deps, tester);
     final cachedUsers = await db.db.query('users');
     expect(cachedUsers, hasLength(1));
     expect(cachedUsers.single['username'], 'gestor');
@@ -139,14 +173,14 @@ void main() {
       await db.close();
     });
 
-    await tester.pumpWidget(JolajuGestaoWinApp(dependencies: deps));
+    await tester.pumpWidget(
+      JolajuGestaoWinApp(dependencies: deps, requireLogin: false),
+    );
     await tester.pumpAndSettle();
 
     // Painel principal carregado
-    expect(find.text('Painel de gestão'), findsOneWidget);
     expect(find.text('Entregas de hoje'), findsAtLeastNWidgets(1));
     expect(find.text('Visão geral'), findsOneWidget);
-    expect(find.text('Maria Gestora'), findsOneWidget);
 
     // Navegar para Clientes
     await tester.tap(find.text('Clientes').first);
@@ -166,9 +200,12 @@ void main() {
       '923456789',
     );
     await tester.enterText(
-
-      find.widgetWithText(TextFormField, 'Zona / Bloco *'),
-      'Kilamba Bloco C',
+      find.widgetWithText(TextFormField, 'Quadra nº *'),
+      '5',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Casa nº *'),
+      '12',
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Referência de localização *'),
@@ -186,20 +223,22 @@ void main() {
     for (final label in [
       'Encomendas',
       'Entregas',
+      'Equipa',
       'Garrafões',
       'Financeiro',
-      'WhatsApp',
-      'Sincronização',
+      'Relatórios',
+      'Mensagens SMS',
       'Configurações',
+      'Sincronização',
     ]) {
       await tester.tap(find.text(label).first);
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('Ligação ao servidor'), findsOneWidget);
+    expect(find.text('Estado do servidor'), findsOneWidget);
   });
 
-  testWidgets('Identifica uma sessão autenticada offline', (
+  testWidgets('Exige novo login ao iniciar com uma sessão offline guardada', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -217,6 +256,7 @@ void main() {
       sessionStoreOverride: _InMemorySessionStore(initial: offlineSession),
       startSyncTimer: false,
     );
+    await _cacheOfflineManager(deps, tester);
     addTearDown(() async {
       deps.dispose();
       await db.close();
@@ -225,6 +265,7 @@ void main() {
     await tester.pumpWidget(JolajuGestaoWinApp(dependencies: deps));
     await tester.pumpAndSettle();
 
-    expect(find.text('Sessão offline'), findsOneWidget);
+    expect(find.text('Iniciar sessão'), findsOneWidget);
+    expect(find.text('Sessão offline'), findsNothing);
   });
 }

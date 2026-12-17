@@ -21,7 +21,7 @@ enum FinanceMovementType {
 
 enum PaymentMethod {
   dinheiro('DINHEIRO', 'Dinheiro'),
-  multicaxa('MULTICAXA', 'Multicaxa'),
+  multicaxa('MULTICAIXA', 'Multicaixa'),
   transferencia('TRANSFERENCIA', 'Transferência'),
   outro('OUTRO', 'Outro');
 

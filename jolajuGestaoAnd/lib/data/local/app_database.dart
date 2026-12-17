@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -9,7 +11,8 @@ class AppDatabase {
       _path = path;
 
   static const String databaseName = 'jolaju_gestao.db';
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 5;
+  static const String _threeDayPlanId = '00000000-0000-4000-9000-000000000002';
 
   final DatabaseFactory? _factory;
   final String? _path;
@@ -41,6 +44,8 @@ class AppDatabase {
             await db.execute('DROP TABLE IF EXISTS whatsapp_messages');
             await db.execute('DROP TABLE IF EXISTS whatsapp_conversations');
           }
+          if (from < 4) await _migrateThreeDayPlanPrice(db);
+          if (from < 5) await _migrateIndependentClients(db);
         },
       ),
     );
@@ -51,6 +56,55 @@ class AppDatabase {
   Future<void> close() async {
     await _database?.close();
     _database = null;
+  }
+
+  static Future<void> _migrateThreeDayPlanPrice(DatabaseExecutor db) async {
+    final rows = await db.query(
+      'entities',
+      columns: ['json'],
+      where: 'type = ? AND id = ?',
+      whereArgs: ['PLAN', _threeDayPlanId],
+    );
+    if (rows.isEmpty) return;
+    final plan = Map<String, dynamic>.from(
+      jsonDecode(rows.first['json'] as String) as Map,
+    );
+    if ((plan['price'] as num?)?.toDouble() != 10000) return;
+    plan['price'] = 9000;
+    await db.update(
+      'entities',
+      {
+        'json': jsonEncode(plan),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'type = ? AND id = ?',
+      whereArgs: ['PLAN', _threeDayPlanId],
+    );
+  }
+
+  static Future<void> _migrateIndependentClients(DatabaseExecutor db) async {
+    final rows = await db.query(
+      'entities',
+      columns: ['id', 'json'],
+      where: 'type = ?',
+      whereArgs: ['CLIENT'],
+    );
+    for (final row in rows) {
+      final client = Map<String, dynamic>.from(
+        jsonDecode(row['json'] as String) as Map,
+      );
+      if (client['customerType'] != 'INDEPENDENTE') continue;
+      client['customerType'] = 'ANONIMO';
+      await db.update(
+        'entities',
+        {
+          'json': jsonEncode(client),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        where: 'type = ? AND id = ?',
+        whereArgs: ['CLIENT', row['id']],
+      );
+    }
   }
 
   /// Cópia local dos dados do servidor: cada entidade guarda o JSON tal

@@ -80,12 +80,44 @@ Começar por [`docs/especificacao/README.md`](docs/especificacao/README.md). As 
 
 ## Circuito Gestão ⇄ Entregador
 
-1. A gestão cria a conta do entregador (Windows › Utilizadores, perfil **Entregador**).
-2. A gestão atribui a entrega (na encomenda, ou em Entregas › Atribuir/Trocar).
-3. O Entregador recebe-a na sincronização seguinte (automática, de minuto a minuto).
-4. O Entregador conclui (com o valor recebido), falha ou remarca; a gestão vê o estado,
-   a encomenda concluída e a entrada no financeiro na sincronização seguinte.
-5. Remarcações, trocas e cancelamentos feitos na gestão chegam ao Entregador da mesma forma.
+**As apps trabalham offline.** A ligação ao servidor serve apenas para comunicar
+com o entregador: enviar o que foi feito localmente e receber o que mudou. Se a
+sincronização falhar, continua a dar para registrar clientes, encomendas,
+entregas e movimentos financeiros — tudo fica na fila local e segue quando
+houver ligação.
+
+1. No primeiro arranque é criada a conta de entregador `entregador` / `entregador123`.
+   A gestão pode alterar o nome e a palavra-passe (Windows/Android › Utilizadores,
+   perfil **Entregador**); a atribuição automática escolhe sempre o primeiro
+   entregador ativo, por isso continua a funcionar após essa alteração.
+2. Todos os dias às 07:00 (Africa/Luanda) o servidor atribui ao entregador padrão
+   as entregas por atribuir já devidas (incluindo as de dias anteriores). As
+   entregas futuras são atribuídas no respetivo dia. Nunca sobrescreve uma
+   atribuição feita manualmente. Configuração: `JOLAJU_ASSIGNMENT_CRON`,
+   `JOLAJU_ASSIGNMENT_ZONE`, `JOLAJU_ASSIGNMENT_COURIER` (override opcional).
+3. A gestão também pode atribuir/trocar manualmente (Encomenda, ou Entregas ›
+   Atribuir/Trocar). O Entregador recebe a alteração na sincronização seguinte.
+4. O Entregador conclui (com o valor recebido), falha ou remarca; a gestão vê o
+   estado, a encomenda concluída e a entrada no financeiro na sincronização
+   seguinte (automática, de minuto a minuto, nas duas apps de gestão).
+5. Remarcações, trocas e cancelamentos feitos na gestão chegam ao Entregador da
+   mesma forma: o app dele também sincroniza ao abrir e de minuto a minuto.
+
+Quando a sincronização falha:
+
+- a sessão local e as credenciais **nunca** são apagadas por uma falha em
+  segundo plano — não há ecrã de login forçado nem perda de trabalho;
+- o envio das alterações é best-effort: o que não chegou fica na fila e é
+  reenviado no ciclo seguinte (o backend deduplica por `event_id`);
+- no Entregador, uma falha ao enviar não impede a receção das alterações da
+  gestão, e o app continua a registar entregas localmente;
+- eventos presos como "enviados" após uma interrupção voltam à fila
+  automaticamente (stale > 5 minutos na gestão Windows).
+
+As abas recarregam a partir da base local mal uma alteração é guardada —
+não é preciso sincronizar para ver o que foi feito noutra aba do mesmo
+aparelho. A sincronização só entra quando os dados têm de viajar para outro
+aparelho (gestão ⇄ entregador).
 
 Arranque das apps contra a API local:
 

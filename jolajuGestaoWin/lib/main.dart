@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'app/app_dependencies.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/config/app_config.dart';
+import 'core/state/local_data_revision.dart';
 import 'core/theme/jolaju_theme.dart';
 import 'data/local/app_database.dart';
 import 'data/sync/sync_service.dart';
@@ -43,6 +44,9 @@ class JolajuGestaoWinApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<SidebarController>.value(
           value: dependencies.sidebar,
+        ),
+        ChangeNotifierProvider<LocalDataRevision>.value(
+          value: dependencies.localDataRevision,
         ),
       ],
       child: Consumer2<ThemeModeController, AuthController>(

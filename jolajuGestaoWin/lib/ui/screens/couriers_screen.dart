@@ -97,8 +97,10 @@ class _CouriersScreenState extends State<CouriersScreen> {
       );
     });
     await deps.users.upsertManaged([courier]);
-    // Fica na fila: o servidor recebe quando se carregar em Sincronizar.
-    unawaited(deps.sync.refreshCounts());
+    // Contas: com internet seguem já para o servidor, para o entregador ou
+    // operador conseguirem entrar logo noutro aparelho. Sem rede ficam na
+    // fila e seguem na próxima sincronização.
+    unawaited(deps.sync.syncNow());
   }
 
   ManagedUser _with(ManagedUser c, {String? fullName, bool? active}) =>

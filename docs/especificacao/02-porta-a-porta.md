@@ -285,5 +285,5 @@ Quando várias pessoas partilham o mesmo telefone:
 | P4 | Cliente inativo mantém histórico e garrafões? | Sim; o histórico nunca é apagado. |
 | P5 | Eliminação de cliente? | Apenas lógica, com auditoria; nunca física. |
 | P6 | Tabela de preços por cliente ou global? | Global com exceções por cliente, validada pelo gestor. |
-| P7 | Subscrições geram encomendas automaticamente? | Não por omissão; geração explícita ou agendada. |
+| P7 | Subscrições geram encomendas automaticamente? | Sim: cada ciclo gera entregas sem entregador na data correspondente; o job diário atribui as já devidas ao entregador padrão. |
 | P8 | Telefone partilhado é permitido por omissão? | Não; exige agregado familiar com justificação. |

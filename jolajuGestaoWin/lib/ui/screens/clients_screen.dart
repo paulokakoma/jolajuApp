@@ -506,6 +506,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                     Expanded(
                       child: DropdownButtonFormField<ResidenceType>(
                         initialValue: _residenceType,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Tipo de morada',
                         ),
@@ -527,6 +528,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                     Expanded(
                       child: DropdownButtonFormField<ClientStatus>(
                         initialValue: _status,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Estado inicial',
                         ),

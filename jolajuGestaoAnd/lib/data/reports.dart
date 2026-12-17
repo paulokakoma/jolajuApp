@@ -421,7 +421,7 @@ class ReportsBuilder {
     }
     String type(Json c) => switch (c.str('customerType')) {
       'SUBSCRITO' => 'Subscrito',
-      'INDEPENDENTE' => 'Independente',
+      'ANONIMO' || 'INDEPENDENTE' => 'Anônimo',
       _ => '—',
     };
     return LocalReport(

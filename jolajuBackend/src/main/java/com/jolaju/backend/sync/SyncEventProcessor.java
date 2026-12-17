@@ -276,8 +276,11 @@ public class SyncEventProcessor {
 				clientSource(payload.get("source")), uuid(payload.get("campaign_id")),
 				actorId, true, bool(payload.get("consent_marketing")), text(payload.get("consent_version")), now);
 		String customerType = text(payload.get("customer_type"));
-		if ("SUBSCRITO".equalsIgnoreCase(customerType) || "INDEPENDENTE".equalsIgnoreCase(customerType)) {
-			client.setCustomerType(customerType.toUpperCase());
+		if ("SUBSCRITO".equalsIgnoreCase(customerType)) {
+			client.setCustomerType("SUBSCRITO");
+		} else if ("ANONIMO".equalsIgnoreCase(customerType)
+				|| "INDEPENDENTE".equalsIgnoreCase(customerType)) {
+			client.setCustomerType("ANONIMO");
 		}
 		clientRepository.save(client);
 		recordEvent("CLIENT_CREATED", "CLIENT", id, actor, deviceId, payload);
@@ -324,7 +327,32 @@ public class SyncEventProcessor {
 				.orElseThrow(() -> ApiException.notFound("CLIENT_NOT_FOUND",
 						"A encomenda referencia um cliente que ainda não existe no servidor."));
 		int quantity = Math.max(1, integer(payload.get("bottles_full"), 1));
+		int emptyBottles = integer(payload.get("bottles_empty"), 0);
 		BigDecimal total = decimal(payload.get("total_amount"), BigDecimal.ZERO);
+		boolean paymentRequired = bool(payload.get("payment_required"));
+		Map<String, Object> payment = map(payload.get("payment"));
+		if (paymentRequired && !"ANONIMO".equals(client.getCustomerType())) {
+			throw ApiException.badRequest("INVALID_ANONYMOUS_ORDER",
+					"Pagamento no pedido só é válido para clientes anônimos.");
+		}
+		if (paymentRequired && emptyBottles != quantity) {
+			throw ApiException.badRequest("EMPTY_BOTTLE_COUNT_MISMATCH",
+					"O cliente anônimo devolve um galão vazio por cada cheio.");
+		}
+		if (paymentRequired) {
+			BigDecimal paymentAmount = decimal(payment.get("amount"), null);
+			if (paymentAmount == null || paymentAmount.compareTo(BigDecimal.ZERO) <= 0
+					|| paymentAmount.compareTo(total) != 0
+					|| !StringUtils.hasText(text(payment.get("payment_method")))
+					|| !StringUtils.hasText(text(payment.get("movement_id")))) {
+				throw ApiException.badRequest("INVALID_ORDER_PAYMENT",
+						"Indique o pagamento total e o método escolhido no pedido.");
+			}
+			if (paymentMethod(payment.get("payment_method")) == PaymentMethod.OUTRO) {
+				throw ApiException.badRequest("INVALID_ORDER_PAYMENT_METHOD",
+						"Use Cash, TPA ou transferência para pagar a encomenda.");
+			}
+		}
 		String description = textOr(payload.get("description"), "Encomenda offline");
 		BigDecimal unitPrice = total.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
 		String address = textOr(payload.get("address_snapshot"),
@@ -353,6 +381,24 @@ public class SyncEventProcessor {
 			recordChange("DELIVERY", deliveryId, "CREATED",
 					deliveryContext.enrich(DeliveryResponse.from(delivery, List.of(DeliveryItemResponse.from(item)), List.of())),
 					actor, deviceId);
+		}
+		if (paymentRequired) {
+			UUID movementId = uuid(payment.get("movement_id"));
+			Instant paidAt = instant(payment.get("occurred_at"), now);
+			FinanceCategory paymentCategory = category(
+					textOr(payment.get("category"), "Venda de água"),
+					MovementType.ENTRADA, now, actor, deviceId);
+			FinanceMovement movement = new FinanceMovement(movementId, MovementType.ENTRADA,
+					decimal(payment.get("amount"), total), paidAt, paymentCategory.getId(),
+					textOr(payment.get("description"), "Pagamento da encomenda " + order.getCode()),
+					paymentMethod(payment.get("payment_method")), null, actorId, clientId, orderId,
+					deliveryId, null, null, deviceId, true, now);
+			financeMovementRepository.save(movement);
+			recordEvent("FINANCE_MOVEMENT_CREATED", "FINANCIAL_MOVEMENT", movementId, actor, deviceId,
+					Map.of("movement_id", movementId, "movement_type", "ENTRADA",
+							"amount", movement.getAmount(), "order_id", orderId));
+			recordChange("FINANCIAL_MOVEMENT", movementId, "CREATED",
+					FinanceMovementResponse.from(movement), actor, deviceId);
 		}
 	}
 
@@ -1022,6 +1068,9 @@ public class SyncEventProcessor {
 		String code = text(value);
 		if (!StringUtils.hasText(code)) {
 			return PaymentMethod.DINHEIRO;
+		}
+		if ("MULTICAXA".equalsIgnoreCase(code.trim())) {
+			return PaymentMethod.MULTICAIXA;
 		}
 		try {
 			return PaymentMethod.valueOf(code.trim().toUpperCase());

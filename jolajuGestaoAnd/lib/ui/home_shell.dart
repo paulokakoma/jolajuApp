@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
-import '../data/sync/outbox_sync.dart';
 import 'screens/clients_tab.dart';
 import 'screens/dashboard_tab.dart';
 import 'screens/deliveries_tab.dart';
@@ -32,7 +30,6 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final sync = context.watch<OutboxSync>();
     final tabs = [
       DashboardTab(onNavigate: _go),
       const DeliveriesTab(),
@@ -45,36 +42,7 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: Text(_titles[_index]),
         actions: [
-          IconButton(
-            tooltip: sync.pending > 0
-                ? '${sync.pending} alteração(ões) por enviar — sincronizar'
-                : 'Sincronizar',
-            onPressed: sync.syncing
-                ? null
-                : () async {
-                    await sync.sync();
-                    if (!context.mounted) return;
-                    notify(
-                      context,
-                      sync.lastError ??
-                          (sync.pending == 0
-                              ? 'Tudo sincronizado.'
-                              : '${sync.pending} alteração(ões) ainda por enviar.'),
-                      error: sync.lastError != null,
-                    );
-                  },
-            icon: Badge(
-              isLabelVisible: sync.pending + sync.problems > 0,
-              label: Text('${sync.pending + sync.problems}'),
-              child: sync.syncing
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded),
-            ),
-          ),
+          const SyncButton(includeProblems: true),
         ],
       ),
       body: AnimatedSwitcher(

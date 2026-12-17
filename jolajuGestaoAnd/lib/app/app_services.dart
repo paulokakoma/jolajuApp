@@ -1,6 +1,7 @@
 import '../core/api/api_client.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/session_controller.dart';
+import '../core/auth/user_profile.dart';
 import '../core/config/app_config.dart';
 import '../data/local/app_database.dart';
 import '../data/local/local_store.dart';
@@ -48,12 +49,48 @@ class AppServices {
       );
       return rows.isNotEmpty;
     };
+    await ensureDefaultOperator(session: session, api: api);
     outbox.start();
     return AppServices(
       session: session,
       api: api,
       outbox: outbox,
       database: database,
+    );
+  }
+
+  /// Deixa uma conta de operador pronta a entrar neste telemóvel, mesmo sem
+  /// internet. Não mexe em contas já existentes: se a gestão criou outro
+  /// operador ou mudou a senha, esse continua a valer.
+  static Future<void> ensureDefaultOperator({
+    required SessionController session,
+    required GestaoApi api,
+  }) async {
+    if (await session.hasOperatorAccount()) return;
+    final username = AppConfig.operatorUsername;
+    if (await session.hasVerifierFor(username)) return;
+    final local = await api.localCouriers();
+    if (local.any(
+      (u) =>
+          u.str('username').toLowerCase() == username.toLowerCase() ||
+          (u['roles'] as List? ?? const []).contains('OPERATOR'),
+    )) {
+      // Já há operador aqui: não criamos outro nem repomos a palavra-passe.
+      return;
+    }
+    final id = await api.createLocalOperator(
+      username: username,
+      fullName: AppConfig.operatorFullName,
+    );
+    await session.rememberAccount(
+      username,
+      AppConfig.operatorPassword,
+      UserProfile(
+        id: id,
+        username: username,
+        fullName: AppConfig.operatorFullName,
+        roles: const {'OPERATOR'},
+      ),
     );
   }
 }

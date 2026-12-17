@@ -53,11 +53,9 @@ class _ClientPageState extends State<ClientPage> {
 
   Future<void> _run(Future<void> Function() action, String done) async {
     setState(() => _busy = true);
-    final services = context.read<AppServices>();
     try {
       await action();
-      // Traz já o que o servidor gerou (ex.: as entregas do ciclo).
-      services.outbox.revision++;
+      // A outbox avisa todas as abas logo após a escrita local.
       if (mounted) notify(context, done);
     } catch (error) {
       if (mounted) notify(context, errorText(error), error: true);
@@ -382,10 +380,6 @@ Future<bool> proposeFirstBottle(BuildContext context, Json client) async {
     );
     if (client.str('status') != 'ATIVO') {
       await api.changeClientStatus(id, 'ATIVO');
-    }
-    if (context.mounted) {
-      final outbox = context.read<AppServices>().outbox;
-      outbox.revision++;
     }
     if (context.mounted) {
       notify(context, '${next.str('code')} atribuído a ${client.str('name')}.');

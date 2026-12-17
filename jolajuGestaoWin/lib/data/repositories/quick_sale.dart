@@ -14,6 +14,7 @@ class QuickProduct {
   static const all = [
     QuickProduct('00000000-0000-4000-8000-000000000005', '5 L', 150),
     QuickProduct('00000000-0000-4000-8000-000000000006', '6 L', 200),
+    QuickProduct('00000000-0000-4000-8000-000000000010', '10 L', 450),
     QuickProduct('00000000-0000-4000-8000-000000000020', '20 L', 900),
   ];
 
@@ -56,13 +57,14 @@ class QuickSales {
     QuickProduct product,
     double price,
     int quantity,
-    String seller,
-  ) => finance.addMovement(
+    String seller, {
+    PaymentMethod paymentMethod = PaymentMethod.dinheiro,
+  }) => finance.addMovement(
     type: MovementType.entrada,
     amount: price * quantity,
     category: category,
     description: describe(product.label, quantity),
-    paymentMethod: PaymentMethod.dinheiro,
+    paymentMethod: paymentMethod,
     responsible: seller,
   );
 

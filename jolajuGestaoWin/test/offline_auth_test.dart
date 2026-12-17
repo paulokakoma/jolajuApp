@@ -10,7 +10,9 @@ import 'package:jolaju_gestao_win/core/auth/auth_controller.dart';
 import 'package:jolaju_gestao_win/core/auth/session_store.dart';
 import 'package:jolaju_gestao_win/data/local/app_database.dart';
 import 'package:jolaju_gestao_win/data/models/auth_session.dart';
+import 'package:jolaju_gestao_win/data/models/client.dart';
 import 'package:jolaju_gestao_win/data/outbox/outbox_service.dart';
+import 'package:jolaju_gestao_win/data/repositories/client_repository.dart';
 import 'package:jolaju_gestao_win/data/repositories/user_repository.dart';
 
 class _MemorySessionStore extends SessionStore {
@@ -103,7 +105,7 @@ void main() {
       );
       expect(auth.session?.offline, isTrue);
       expect(api.accessToken, isEmpty);
-      expect(auth.notice, isNull);
+      expect(auth.notice, contains('Sem ligação ao servidor'));
 
       final restoredApi = ApiClient(
         baseUrl: 'http://127.0.0.1:1',
@@ -116,7 +118,7 @@ void main() {
       );
       addTearDown(restoredAuth.dispose);
       await restoredAuth.initialize();
-      expect(restoredAuth.session?.offline, isTrue);
+      expect(restoredAuth.session, isNull);
       expect(restoredApi.accessToken, isEmpty);
 
       await restoredAuth.logout();
@@ -135,7 +137,7 @@ void main() {
     },
   );
 
-  test('HTTP authentication rejection never falls back to SQLite', () async {
+  test('server rejection still allows local client registration', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final serverSubscription = server.listen((request) async {
       request.response
@@ -154,11 +156,13 @@ void main() {
     final users = _userRepository(database);
     await users.cacheAuthenticatedUser(_user, password: 'correct horse');
     final store = _MemorySessionStore();
+    final outbox = OutboxService(database: database, actor: OutboxActor());
     final api = ApiClient(
       baseUrl: 'http://${server.address.address}:${server.port}',
       deviceId: 'offline-auth-test-device',
     );
     final auth = _authController(api: api, store: store, users: users);
+    final clients = ClientRepository(database: database, outbox: outbox);
     addTearDown(() async {
       auth.dispose();
       await database.close();
@@ -169,10 +173,23 @@ void main() {
     await auth.initialize();
     expect(
       await auth.login(username: 'admin', password: 'correct horse'),
-      isFalse,
+      isTrue,
     );
-    expect(auth.session, isNull);
-    expect(auth.error, AuthController.wrongCredentials);
+    expect(auth.session?.offline, isTrue);
+    expect(auth.notice, contains('O servidor recusou'));
+
+    final client = await clients.createLocal(
+      name: 'Cliente Local',
+      phoneRaw: '923456789',
+      block: '5',
+      residenceType: ResidenceType.casa,
+      building: '12',
+      locationReference: 'Portão azul',
+      consentOperational: true,
+    );
+
+    expect(await clients.findById(client.id), isNotNull);
+    expect(await outbox.pendingCount(), 1);
   });
 
   test('upgrades a version 2 user table without losing profiles', () async {

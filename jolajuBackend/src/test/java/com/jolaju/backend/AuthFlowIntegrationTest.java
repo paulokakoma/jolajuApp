@@ -78,6 +78,17 @@ class AuthFlowIntegrationTest {
 	}
 
 	@Test
+	void defaultOperatorCanLoginForDoorToDoorRegistration() throws Exception {
+		mockMvc.perform(post("/api/v1/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"username", "lando",
+								"password", "lando123"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.user.roles", org.hamcrest.Matchers.hasItem("OPERATOR")));
+	}
+
+	@Test
 	void rejectsUnauthenticatedRequests() throws Exception {
 		mockMvc.perform(get("/api/v1/clients"))
 				.andExpect(status().isUnauthorized());

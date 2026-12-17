@@ -78,7 +78,6 @@ class _CategoriesPageState extends State<CategoriesPage> {
     if (ok != true || text.isEmpty || !mounted) return;
     try {
       await services.api.saveCategory(category?.str('id'), text, kind);
-      services.outbox.revision++;
       await _load();
       if (mounted) notify(context, 'Categoria $text guardada.');
     } on ApiException catch (e) {

@@ -15,6 +15,7 @@ import com.jolaju.backend.bottle.BottleState;
 import com.jolaju.backend.bottle.HolderType;
 import com.jolaju.backend.bottle.dto.BottleMoveRequest;
 import com.jolaju.backend.bottle.BottleService;
+import com.jolaju.backend.client.Client;
 import com.jolaju.backend.common.api.ApiException;
 import com.jolaju.backend.common.api.PageResponse;
 import com.jolaju.backend.delivery.dto.AssignCourierRequest;
@@ -230,6 +231,7 @@ public class DeliveryService {
 		Instant now = Instant.now();
 		List<DeliveryItem> items = itemRepository.findByDelivery_Id(delivery.getId());
 		applyDeliveredQuantities(items, request == null ? null : request.items());
+		Client client = clientRepository.findById(order.getClientId()).orElseThrow();
 		boolean partial = false;
 		for (DeliveryItem item : items) {
 			itemRepository.save(item);
@@ -238,6 +240,15 @@ public class DeliveryService {
 			}
 			if (item.getQuantityDelivered() > item.getQuantityOrdered()) {
 				throw ApiException.badRequest("INVALID_DELIVERED_QUANTITY", "Quantidade entregue excede a encomendada.");
+			}
+		}
+		if ("ANONIMO".equals(client.getCustomerType())) {
+			int deliveredCount = items.stream().mapToInt(DeliveryItem::getQuantityDelivered).sum();
+			int collectedCount = request == null || request.collectedEmptyBottleIds() == null
+					? 0 : request.collectedEmptyBottleIds().size();
+			if (collectedCount != deliveredCount) {
+				throw ApiException.badRequest("EMPTY_BOTTLE_COUNT_MISMATCH",
+						"O cliente anônimo devolve um galão vazio por cada cheio entregue.");
 			}
 		}
 		UUID correlationId = UUID.randomUUID();

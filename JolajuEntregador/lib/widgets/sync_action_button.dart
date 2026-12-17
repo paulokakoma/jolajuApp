@@ -9,13 +9,18 @@ import '../state/delivery_controller.dart';
 /// Sincroniza sem mostrar mensagens (depois de registar uma entrega). O
 /// estado fica visível só na nuvem do canto superior direito.
 Future<void> syncSilently(BuildContext context) async {
-  final connectivity = context.read<ConnectivityController>();
-  final auth = context.read<AuthController>();
-  final deliveryController = context.read<DeliveryController>();
-  final driverId = auth.currentDriver?.id;
-  if (driverId == null || !await connectivity.refresh()) return;
-  if (!await auth.ensureServerSession()) return;
-  await deliveryController.sync(driverId: driverId);
+  try {
+    final connectivity = context.read<ConnectivityController>();
+    final auth = context.read<AuthController>();
+    final deliveryController = context.read<DeliveryController>();
+    final driverId = auth.currentDriver?.id;
+    if (driverId == null || !await connectivity.refresh()) return;
+    if (!await auth.ensureServerSession()) return;
+    await deliveryController.sync(driverId: driverId);
+  } catch (_) {
+    // Sync em segundo plano nunca interrompe o trabalho local: as alterações
+    // ficam no telemóvel e são repetidas no próximo ciclo.
+  }
 }
 
 Future<void> performSyncWithFeedback(BuildContext context) async {
@@ -27,14 +32,27 @@ Future<void> performSyncWithFeedback(BuildContext context) async {
   final isOnline = await connectivity.refresh();
   if (!context.mounted) return;
 
-  // Sem rede não se mostra nenhum aviso: a nuvem continua a indicar que há
-  // alterações por enviar.
-  if (!isOnline) return;
+  // Quem carrega no botão recebe sempre uma resposta: sem rede, diz-se que
+  // não há ligação e que nada se perde.
+  if (!isOnline) {
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Sem ligação à internet'),
+        backgroundColor: AppTheme.errorRed,
+      ),
+    );
+    return;
+  }
 
   final driverId = auth.currentDriver?.id;
   if (driverId == null) return;
   // Quem entrou sem internet abre agora a sessão no servidor.
-  if (!await auth.ensureServerSession()) {
+  final hasSession = await auth.ensureServerSession().timeout(
+    const Duration(seconds: 15),
+    onTimeout: () => false,
+  );
+  if (!hasSession) {
     if (!context.mounted) return;
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(

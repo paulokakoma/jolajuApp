@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -18,7 +19,8 @@ import '../remote/gestao_api.dart';
 /// - depois recebe de `/sync/pull` as alterações do servidor e guarda-as
 ///   na base local, de onde os ecrãs leem.
 /// Corre ao arrancar e de minuto a minuto. O servidor aplica cada evento uma
-/// só vez (idempotência por `event_id`).
+/// só vez (idempotência por `event_id`). O timer é o que traz para o ecrã as
+/// ações feitas pelo entregador sem exigir que alguém carregue no botão.
 class OutboxSync extends ChangeNotifier {
   OutboxSync({
     required this.database,
@@ -37,16 +39,31 @@ class OutboxSync extends ChangeNotifier {
   DateTime? lastSyncAt;
   String? lastError;
   Timer? _timer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
 
   /// Muda sempre que o servidor aceita alterações: os ecrãs recarregam.
   int revision = 0;
 
-  /// Sem sincronização automática: só quando a pessoa carrega no botão.
-  /// A única exceção é a primeira vez num aparelho novo: ao entrar, recebe
-  /// os dados do servidor (senão a app abria vazia).
+  static const autoSyncInterval = Duration(minutes: 1);
+
+  /// Sincroniza de minuto a minuto logo que haja sessão. Além disso, na
+  /// primeira vez num aparelho novo, recebe os dados ao entrar (senão a app
+  /// abria vazia). O botão manual continua disponível para forçar.
   void start() {
     refreshCounts();
     session.addListener(_firstSyncOnLogin);
+    _timer ??= Timer.periodic(autoSyncInterval, (_) => unawaited(sync()));
+    // Voltou a internet: envia a fila já, sem esperar pelo minuto seguinte.
+    // O trabalho local nunca depende disto — o timer continua como fallback.
+    try {
+      _connectivity ??= Connectivity().onConnectivityChanged.listen((result) {
+        if (result.any((r) => r != ConnectivityResult.none)) {
+          unawaited(sync());
+        }
+      });
+    } catch (_) {
+      // Sem canal de conectividade (tests/desktop), segue só o timer.
+    }
   }
 
   bool _firstSyncTried = false;
@@ -102,6 +119,7 @@ class OutboxSync extends ChangeNotifier {
   void dispose() {
     session.removeListener(_firstSyncOnLogin);
     _timer?.cancel();
+    unawaited(_connectivity?.cancel());
     super.dispose();
   }
 
@@ -153,9 +171,12 @@ class OutboxSync extends ChangeNotifier {
       'created_at': now.toIso8601String(),
       'updated_at': now.toIso8601String(),
     });
-    // Offline-first: fica gravado aqui; o servidor recebe quando se
-    // carregar em Sincronizar.
+    // Offline-first: fica gravado aqui; o servidor recebe quando houver
+    // ligação. A revisão local avisa todas as abas imediatamente, sem
+    // depender da sincronização com o servidor.
     await refreshCounts();
+    revision++;
+    notifyListeners();
     return null;
   }
 
@@ -165,8 +186,7 @@ class OutboxSync extends ChangeNotifier {
     // Sem sessão no servidor (entrou offline): tenta abri-la; se não der,
     // fica para a próxima, sem tocar no trabalho local.
     if ((session.accessToken ?? '').isEmpty && !await session.refresh()) {
-      lastError =
-          'Sem ligação ao servidor. Verifique a internet e tente outra vez.';
+      lastError = 'Sem ligação à internet';
       notifyListeners();
       return;
     }
@@ -190,7 +210,7 @@ class OutboxSync extends ChangeNotifier {
         } on ApiException catch (error) {
           await repo.markAllFailed(error.message);
           lastError = error.isNetworkError
-              ? 'Sem ligação: as alterações ficam guardadas e seguem depois.'
+              ? 'Sem ligação à internet'
               : error.message;
         }
       }
@@ -202,7 +222,7 @@ class OutboxSync extends ChangeNotifier {
         lastSyncAt = DateTime.now();
       } on ApiException catch (error) {
         lastError ??= error.isNetworkError
-            ? 'Sem ligação ao servidor: não foi possível receber os dados.'
+            ? 'Sem ligação à internet'
             : error.message;
       }
       await refreshCounts();

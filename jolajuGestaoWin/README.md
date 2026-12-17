@@ -3,9 +3,12 @@
 Aplicação de gestão em Flutter para Windows, com dados operacionais locais em
 SQLite e autenticação centralizada na API Jolaju.
 
-O login está desativado por padrão temporariamente; a aplicação abre diretamente
-no modo local. Para voltar a exigir autenticação, executar com
-`--dart-define=JOLAJU_REQUIRE_LOGIN=true`.
+O login é obrigatório por padrão. Para desenvolvimento local sem autenticação,
+executar com `--dart-define=JOLAJU_REQUIRE_LOGIN=false`. Quando o servidor está
+indisponível ou recusa a sessão, contas autenticadas anteriormente neste
+computador podem entrar em modo local se a palavra-passe corresponder ao
+verificador guardado. Os registos ficam na base local e na fila de sincronização;
+não são enviados até a conta voltar a ser aceite pelo servidor.
 
 ## Utilizadores
 
@@ -30,3 +33,19 @@ ficheiro `.env` do backend.
 flutter pub get
 flutter run -d windows
 ```
+
+## Gerar o instalador Windows
+
+O executável Windows tem de ser compilado num runner Windows. Para publicar uma
+versão assinada, configure os segredos `WINDOWS_SIGN_PFX` e
+`WINDOWS_SIGN_PASSWORD` no GitHub e envie uma etiqueta de versão:
+
+```bash
+git tag gestao-win-v1.0.1 -m "Novidades da versão"
+git push origin gestao-win-v1.0.1
+```
+
+O workflow **Instalador Windows** compila a aplicação, cria o instalador e
+publica-o numa Release. No primeiro uso, os computadores devem confiar no
+certificado incluído na Release (`confiar-certificado.cmd`); as atualizações
+subsequentes são disponibilizadas pela própria aplicação.

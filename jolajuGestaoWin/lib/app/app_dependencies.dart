@@ -5,6 +5,7 @@ import '../core/api/api_error.dart';
 import '../core/auth/auth_controller.dart';
 import '../core/auth/session_store.dart';
 import '../core/config/app_config.dart';
+import '../core/state/local_data_revision.dart';
 import '../data/local/app_database.dart';
 import '../data/outbox/outbox_service.dart';
 import '../data/repositories/offline_catalog.dart';
@@ -102,6 +103,7 @@ class AppDependencies {
     required this.sync,
     required this.themeMode,
     required this.sidebar,
+    required this.localDataRevision,
   });
 
   final AppDatabase database;
@@ -130,6 +132,9 @@ class AppDependencies {
   final ThemeModeController themeMode;
   final SidebarController sidebar;
 
+  /// Muda a cada escrita local; as abas recarregam sem depender do servidor.
+  final LocalDataRevision localDataRevision;
+
   static Future<AppDependencies> create({
     AppDatabase? databaseOverride,
     SessionStore? sessionStoreOverride,
@@ -142,7 +147,12 @@ class AppDependencies {
     final savedSidebar = await settings.get(SidebarController.settingsKey);
 
     final outboxActor = OutboxActor();
-    final outbox = OutboxService(database: database, actor: outboxActor);
+    final localDataRevision = LocalDataRevision();
+    final outbox = OutboxService(
+      database: database,
+      actor: outboxActor,
+      localRevision: localDataRevision,
+    );
     final api = ApiClient(
       // --dart-define=JOLAJU_API_URL manda (ex.: outro servidor); sem ele,
       // vale o endereço guardado neste computador.
@@ -186,6 +196,10 @@ class AppDependencies {
       // Depois de cada sincronização, atualiza a cópia local do catálogo.
       ..afterSync = () async {
         await catalog.refreshFromServer(api);
+        // As alterações vindas do servidor já foram aplicadas à base local;
+        // avisa as abas como se fosse uma escrita local, para não dependerem
+        // de ninguém carregar em "sincronizar" à mão.
+        localDataRevision.changed();
         // Preços dos produtos (inclui a venda rápida), se nada estiver por
         // enviar daqui.
         if (!api.hasSession || await outbox.pendingCount() > 0) return;
@@ -234,6 +248,7 @@ class AppDependencies {
         settings: settings,
         initialCollapsed: savedSidebar == 'true',
       ),
+      localDataRevision: localDataRevision,
     );
   }
 
@@ -242,5 +257,6 @@ class AppDependencies {
     auth.dispose();
     themeMode.dispose();
     sidebar.dispose();
+    localDataRevision.dispose();
   }
 }

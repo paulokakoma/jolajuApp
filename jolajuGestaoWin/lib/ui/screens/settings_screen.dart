@@ -299,7 +299,7 @@ class _ProductsCardState extends State<_ProductsCard> {
     unawaited(_refreshProducts(deps));
   }
 
-  /// Junta os produtos da venda rápida (5 L, 6 L, 20 L) que ainda não
+  /// Junta os produtos da venda rápida que ainda não
   /// existam, com os preços iniciais, para a gestão os poder editar.
   static List<Map<String, dynamic>> _withQuick(
     List<Map<String, dynamic>> products,

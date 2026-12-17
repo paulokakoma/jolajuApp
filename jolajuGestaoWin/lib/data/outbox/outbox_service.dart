@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/state/local_data_revision.dart';
 import '../local/app_database.dart';
 import '../models/outbox_entry.dart';
 
@@ -50,11 +51,15 @@ class OutboxActor {
 /// O evento é escrito na mesma transação SQLite da alteração de negócio. A UI
 /// distingue "guardado localmente" de "aceite pelo servidor".
 class OutboxService {
-  OutboxService({required this.database, OutboxActor? actor})
-    : actor = actor ?? OutboxActor();
+  OutboxService({
+    required this.database,
+    OutboxActor? actor,
+    this.localRevision,
+  }) : actor = actor ?? OutboxActor();
 
   final AppDatabase database;
   final OutboxActor actor;
+  final LocalDataRevision? localRevision;
   final Uuid _uuid = const Uuid();
 
   static const String _table = 'outbox';
@@ -101,6 +106,10 @@ class OutboxService {
       'created_at': now.toIso8601String(),
       'updated_at': now.toIso8601String(),
     });
+
+    // Avisa a interface no mesmo instante da escrita local: as outras abas
+    // recarregam da base local sem esperar pelo servidor.
+    localRevision?.changed();
 
     return OutboxEntry(
       localSequence: localSequence,
@@ -213,8 +222,29 @@ class OutboxService {
     );
   }
 
+  /// Repõe eventos que ficaram "enviados" porque o processo parou entre
+  /// marcar o envio e receber a resposta. O servidor deduplica por `event_id`,
+  /// por isso reenviar é seguro e não cria registos duplicados.
+  Future<int> requeueStaleSent({
+    Duration maxAge = const Duration(minutes: 5),
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final cutoff = DateTime.now().toUtc().subtract(maxAge).toIso8601String();
+    return database.db.update(
+      _table,
+      {
+        'status': OutboxStatus.pendente.code,
+        'last_error': 'Envio interrompido; a reenviar.',
+        'updated_at': now,
+      },
+      where: 'status = ? AND updated_at < ?',
+      whereArgs: [OutboxStatus.enviado.code, cutoff],
+    );
+  }
+
   /// Repõe na fila eventos rejeitados ou em conflito, após revisão.
   Future<int> retryFailed() async {
+    await requeueStaleSent();
     return database.db.update(
       _table,
       {

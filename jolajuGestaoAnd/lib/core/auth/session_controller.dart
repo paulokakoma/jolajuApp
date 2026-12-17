@@ -132,6 +132,34 @@ class SessionController extends ChangeNotifier implements TokenSource {
   static String _verifierFor(String username) =>
       '$_verifierKey:${username.trim().toLowerCase()}';
 
+  /// Já há verificador para esta conta neste telemóvel?
+  Future<bool> hasVerifierFor(String username) async =>
+      await _store.read(_verifierFor(username)) != null;
+
+  /// Já existe alguma conta de operador guardada neste telemóvel?
+  Future<bool> hasOperatorAccount() async {
+    final keys = await _store.keys();
+    for (final key in keys) {
+      if (!key.startsWith('$_verifierKey:')) continue;
+      final raw = await _store.read(key);
+      if (raw == null) continue;
+      final profile = _profileFromVerifier(raw);
+      if (profile?.isOperator ?? false) return true;
+    }
+    return false;
+  }
+
+  UserProfile? _profileFromVerifier(String raw) {
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      final user = saved['user'];
+      if (user is! Map) return null;
+      return UserProfile.fromJson(Map<String, dynamic>.from(user));
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// Conta criada aqui pelo gestor (ex.: operador): entra neste telemóvel
   /// mesmo sem ligação.
   Future<void> rememberAccount(
@@ -259,18 +287,13 @@ class SessionController extends ChangeNotifier implements TokenSource {
       final username = saved['username'] as String;
       if (rejected &&
           !await (hasPendingAccount?.call(username) ?? Future.value(false))) {
-        // O servidor já não aceita esta senha (mudou noutro aparelho, ou a
-        // conta foi desativada): a senha antiga deixa de entrar aqui.
-        await _store.delete(_credentialsKey);
-        await _store.delete(_verifierFor(username));
-        final legacy = await _store.read(_verifierKey);
-        if (legacy != null &&
-            (jsonDecode(legacy)['username'] as String).toLowerCase() ==
-                username.trim().toLowerCase()) {
-          await _store.delete(_verifierKey);
-        }
-        await _clearLocal();
-        _errorMessage = 'A palavra-passe desta conta mudou. Entre com a palavra-passe nova.';
+        // Offline-first: esta é uma tentativa silenciosa, feita pelo timer de
+        // sincronização. Não apaga o utilizador local, o verificador nem a
+        // base de dados — o gestor continua a trabalhar offline e a fila
+        // segue quando as credenciais forem atualizadas num login explícito.
+        _errorMessage =
+            'Não foi possível entrar no servidor com as credenciais guardadas. '
+            'O trabalho continua neste telemóvel e segue depois.';
         notifyListeners();
       }
       return false;
@@ -287,14 +310,34 @@ class SessionController extends ChangeNotifier implements TokenSource {
   /// - `false`: o servidor já está configurado, o primeiro acesso é online.
   /// Lança [ApiException] sem ligação.
   Future<bool?> needsOnboarding() async {
-    if (await _hasAnyVerifier()) return null;
+    // A conta de operador criada no arranque não substitui a configuração
+    // inicial: um telemóvel novo continua a poder definir o gestor no
+    // servidor. Por isso procuramos só contas com perfil de gestão.
+    if (await _hasManagerVerifier()) return null;
     return !await _authService.setupConfigured();
   }
 
-  Future<bool> _hasAnyVerifier() async {
+  static const _setupRoles = {
+    'ADMIN',
+    'MANAGER',
+    'FINANCE',
+    'WAREHOUSE',
+  };
+
+  Future<bool> _hasManagerVerifier() async {
+    // Verificador antigo: era sempre o gestor.
     if (await _store.read(_verifierKey) != null) return true;
     final keys = await _store.keys();
-    return keys.any((k) => k.startsWith('$_verifierKey:'));
+    for (final key in keys) {
+      if (!key.startsWith('$_verifierKey:')) continue;
+      final raw = await _store.read(key);
+      if (raw == null) continue;
+      final profile = _profileFromVerifier(raw);
+      if (profile != null && profile.roles.any(_setupRoles.contains)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Onboarding: define o gestor no servidor e entra logo com ele. Devolve

@@ -80,7 +80,7 @@ public class Client {
 	@Column(name = "inactive_at")
 	private Instant inactiveAt;
 
-	/** SUBSCRITO ou INDEPENDENTE (nulo nos clientes antigos). */
+	/** SUBSCRITO ou ANONIMO (nulo nos clientes antigos). */
 	@Column(name = "customer_type", length = 20)
 	private String customerType;
 

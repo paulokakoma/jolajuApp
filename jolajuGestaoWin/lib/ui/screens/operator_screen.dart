@@ -264,7 +264,7 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Venda rápida: três cartões (5 L, 6 L, 20 L); um clique pede confirmação.
+/// Venda rápida: cartões para 5 L, 6 L, 10 L e 20 L; um clique pede confirmação.
 /// As vendas ficam no computador e o total de hoje acumula.
 class _QuickSaleView extends StatefulWidget {
   const _QuickSaleView();
@@ -298,11 +298,18 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
 
   Future<void> _sell(QuickProduct product) async {
     final price = _prices[product.id] ?? product.defaultPrice;
-    final quantity = await _confirmSale(context, product.label, price);
-    if (quantity == null || quantity < 1 || !mounted) return;
+    final confirmation = await _confirmSale(context, product.label, price);
+    if (confirmation == null || !mounted) return;
+    final (quantity, paymentMethod) = confirmation;
     final deps = context.read<AppDependencies>();
     final seller = context.read<AuthController>().displayName;
-    await _sales.sell(product, price, quantity, seller);
+    await _sales.sell(
+      product,
+      price,
+      quantity,
+      seller,
+      paymentMethod: paymentMethod,
+    );
     unawaited(deps.sync.refreshCounts());
     await _load();
     if (mounted) {
@@ -401,13 +408,13 @@ class _QuickSaleViewState extends State<_QuickSaleView> {
 /// para cancelar, com a quantidade de bidões (1 por omissão). Devolve a
 /// quantidade confirmada, ou `null`. Enter confirma; Esc ou clicar fora
 /// cancela.
-Future<int?> _confirmSale(
+Future<(int, PaymentMethod)?> _confirmSale(
   BuildContext context,
   String label,
   double price,
 ) async {
   final reduceMotion = MediaQuery.of(context).disableAnimations;
-  return showGeneralDialog<int>(
+  return showGeneralDialog<(int, PaymentMethod)>(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Cancelar',
@@ -444,6 +451,7 @@ class _SaleConfirmDialog extends StatefulWidget {
 
 class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
   int _quantity = 1;
+  PaymentMethod _paymentMethod = PaymentMethod.dinheiro;
 
   String get label => widget.label;
   double get price => widget.price;
@@ -459,7 +467,7 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
       required IconData icon,
       required Color bg,
       required Color fg,
-      required int? value,
+      required (int, PaymentMethod)? value,
       bool autofocus = false,
     }) => Expanded(
       child: SizedBox(
@@ -535,6 +543,40 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
                   ),
                 ),
                 const SizedBox(height: JolajuSpacing.x2),
+                const SizedBox(height: JolajuSpacing.x4),
+                Wrap(
+                  spacing: JolajuSpacing.x2,
+                  runSpacing: JolajuSpacing.x1,
+                  children: [
+                    ChoiceChip(
+                      avatar: const Icon(Icons.payments_outlined, size: 18),
+                      label: const Text('Cash'),
+                      selected: _paymentMethod == PaymentMethod.dinheiro,
+                      onSelected: (_) => setState(
+                        () => _paymentMethod = PaymentMethod.dinheiro,
+                      ),
+                    ),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.credit_card_outlined, size: 18),
+                      label: const Text('TPA'),
+                      selected: _paymentMethod == PaymentMethod.multicaixa,
+                      onSelected: (_) => setState(
+                        () => _paymentMethod = PaymentMethod.multicaixa,
+                      ),
+                    ),
+                    ChoiceChip(
+                      avatar: const Icon(
+                        Icons.account_balance_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('Transferência'),
+                      selected: _paymentMethod == PaymentMethod.transferencia,
+                      onSelected: (_) => setState(
+                        () => _paymentMethod = PaymentMethod.transferencia,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: JolajuSpacing.x4),
                 // Quantos bidões vai abastecer (1 por omissão).
                 Row(
@@ -614,7 +656,7 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
                       icon: Icons.check_rounded,
                       bg: tokens.success,
                       fg: tokens.onSuccess,
-                      value: _quantity,
+                      value: (_quantity, _paymentMethod),
                       autofocus: true,
                     ),
                   ],
@@ -880,7 +922,7 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
 }
 
 /// Novo cliente (porta-a-porta): nome, telefone, endereço da Caála e tipo
-/// (subscrito com plano, ou independente com kit). Enquanto escreve, procura
+/// (subscrito com plano, ou anônimo sem contrato). Enquanto escreve, procura
 /// na base local clientes com o mesmo nome ou telefone. Depois de gravar,
 /// mantém a quadra para a casa seguinte.
 class _NewClientView extends StatefulWidget {
@@ -891,8 +933,6 @@ class _NewClientView extends StatefulWidget {
 }
 
 class _NewClientViewState extends State<_NewClientView> {
-  static const kitPrice = 10000.0;
-
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _block = TextEditingController();
@@ -1098,7 +1138,7 @@ class _NewClientViewState extends State<_NewClientView> {
         consentOperational: true,
         source: ClientSource.portaAPorta,
         registeredBy: seller,
-        customerType: _subscribed ? 'SUBSCRITO' : 'INDEPENDENTE',
+        customerType: _subscribed ? 'SUBSCRITO' : 'ANONIMO',
       );
       if (_subscribed) {
         await deps.catalog.subscribe(
@@ -1107,15 +1147,12 @@ class _NewClientViewState extends State<_NewClientView> {
           startsOn: DateTime.now(),
         );
       }
-      final amount = _subscribed ? _planPrice : kitPrice;
-      if (amount > 0) {
+      if (_subscribed && _planPrice > 0) {
         await deps.finance.addMovement(
           type: MovementType.entrada,
-          amount: amount,
-          category: _subscribed ? 'Subscrição' : 'Kit galão + dispensador',
-          description: _subscribed
-              ? 'Subscrição · ${client.name}'
-              : 'Kit galão + dispensador · ${client.name}',
+          amount: _planPrice,
+          category: 'Subscrição',
+          description: 'Subscrição · ${client.name}',
           paymentMethod: PaymentMethod.dinheiro,
           responsible: seller,
           clientId: client.id,
@@ -1194,7 +1231,7 @@ class _NewClientViewState extends State<_NewClientView> {
       ),
     );
 
-    final total = _subscribed ? _planPrice : kitPrice;
+    final total = _subscribed ? _planPrice : 0;
 
     return Column(
       children: [
@@ -1344,7 +1381,7 @@ class _NewClientViewState extends State<_NewClientView> {
                       onChanged: (v) => setState(() => _subscribed = v),
                       options: const [
                         (true, Icons.event_repeat, 'Subscrito'),
-                        (false, Icons.water_drop_outlined, 'Independente'),
+                        (false, Icons.water_drop_outlined, 'Anônimo'),
                       ],
                     ),
                     const SizedBox(height: JolajuSpacing.x3),
@@ -1368,8 +1405,7 @@ class _NewClientViewState extends State<_NewClientView> {
                       )
                     else
                       Text(
-                        'Compra galão + dispensador (${Formats.money(kitPrice)}). '
-                        'Depois abastece quando ligar.',
+                        'Sem contrato ou mensalidade. Pague apenas as entregas que solicitar.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: tokens.textMuted,
                         ),
@@ -1394,14 +1430,18 @@ class _NewClientViewState extends State<_NewClientView> {
           ),
           child: Row(
             children: [
-              Text('Total: ', style: theme.textTheme.titleMedium),
               Text(
-                Formats.money(total),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: tokens.textStrong,
-                ),
+                _subscribed ? 'Total: ' : 'Sem pagamento agora',
+                style: theme.textTheme.titleMedium,
               ),
+              if (_subscribed)
+                Text(
+                  Formats.money(total),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textStrong,
+                  ),
+                ),
               const Spacer(),
               SizedBox(
                 height: 52,
@@ -1530,7 +1570,7 @@ class _ClientsViewState extends State<_ClientsView> {
   static const _pageSize = 7;
   final _search = TextEditingController();
   Timer? _debounce;
-  String? _type; // null = todos; 'SUBSCRITO' / 'INDEPENDENTE'
+  String? _type; // null = todos; 'SUBSCRITO' / 'ANONIMO'
   int _page = 0;
   List<_ClientRow>? _rows;
 
@@ -1617,7 +1657,10 @@ class _ClientsViewState extends State<_ClientsView> {
         ?.where(
           (r) => switch (_type) {
             'SUBSCRITO' => r.subscribed,
-            'INDEPENDENTE' => !r.subscribed,
+            'ANONIMO' => const {
+              'ANONIMO',
+              'INDEPENDENTE',
+            }.contains(r.client.customerType),
             _ => true,
           },
         )
@@ -1652,7 +1695,7 @@ class _ClientsViewState extends State<_ClientsView> {
                 options: const [
                   (null, Icons.groups_outlined, 'Todos'),
                   ('SUBSCRITO', Icons.event_repeat, 'Subscritos'),
-                  ('INDEPENDENTE', Icons.water_drop_outlined, 'Independentes'),
+                  ('ANONIMO', Icons.water_drop_outlined, 'Anônimos'),
                 ],
               ),
             ),
@@ -1706,7 +1749,7 @@ class _ClientsViewState extends State<_ClientsView> {
                   ].join(' · '),
                 ),
                 trailing: StatusChip(
-                  label: r.subscribed ? 'Subscrito' : 'Independente',
+                  label: r.subscribed ? 'Subscrito' : 'Anônimo',
                   tone: r.subscribed ? SemanticTone.info : SemanticTone.neutral,
                   icon: r.subscribed
                       ? Icons.event_repeat
@@ -1789,7 +1832,7 @@ class _ClientCard extends StatelessWidget {
         children: [
           Expanded(child: Text(c.name)),
           StatusChip(
-            label: row.subscribed ? 'Subscrito' : 'Independente',
+            label: row.subscribed ? 'Subscrito' : 'Anônimo',
             tone: row.subscribed ? SemanticTone.info : SemanticTone.neutral,
           ),
         ],

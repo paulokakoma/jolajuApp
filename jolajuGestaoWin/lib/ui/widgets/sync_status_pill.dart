@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'sync_actions.dart';
 
+import '../../core/auth/auth_controller.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../data/sync/sync_service.dart';
 
@@ -12,11 +13,13 @@ class SyncStatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sync = context.watch<SyncController>();
+    final auth = context.watch<AuthController>();
     final tokens = JolajuTokens.of(context);
 
     final hasAttention = sync.attentionCount > 0;
     final hasPending = sync.pendingCount > 0;
     final isOffline = sync.serverReachable == false;
+    final localSession = auth.session?.offline == true;
 
     final Color bg;
     final Color fg;
@@ -43,6 +46,12 @@ class SyncStatusPill extends StatelessWidget {
       icon = Icons.cloud_upload_outlined;
       label = '${sync.pendingCount} por sincronizar';
       semantics = '${sync.pendingCount} alterações por sincronizar';
+    } else if (localSession) {
+      bg = tokens.neutralContainer;
+      fg = tokens.textBody;
+      icon = Icons.cloud_off_outlined;
+      label = 'Modo local';
+      semantics = 'Sessão local. As alterações ficam neste computador.';
     } else if (isOffline) {
       bg = tokens.neutralContainer;
       fg = tokens.textBody;
@@ -68,7 +77,7 @@ class SyncStatusPill extends StatelessWidget {
       button: true,
       label: semantics,
       child: Tooltip(
-        message: 'Sincronizar agora (Ctrl+R)',
+        message: auth.notice ?? 'Sincronizar agora (Ctrl+R)',
         child: Material(
           color: bg,
           shape: StadiumBorder(

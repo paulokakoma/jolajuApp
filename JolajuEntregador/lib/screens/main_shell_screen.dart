@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../state/auth_controller.dart';
 import '../state/delivery_controller.dart';
+import '../widgets/sync_action_button.dart';
 import 'deliveries_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
@@ -16,16 +19,31 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   int _selectedIndex = 0;
+  Timer? _syncTimer;
+
+  static const _autoSyncInterval = Duration(minutes: 1);
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final driverId =
-          context.read<AuthController>().currentDriver?.id ?? '';
-      context.read<DeliveryController>().loadDeliveries(driverId: driverId);
+      final driverId = context.read<AuthController>().currentDriver?.id ?? '';
+      await context.read<DeliveryController>().loadDeliveries(driverId: driverId);
+      if (!mounted) return;
+      // Traz as entregas que a gestão atribuiu e repete ações que ficaram
+      // no telemóvel por falta de rede. O botão de nuvem continua disponível.
+      unawaited(syncSilently(context));
+      _syncTimer ??= Timer.periodic(_autoSyncInterval, (_) {
+        if (mounted) unawaited(syncSilently(context));
+      });
     });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   @override

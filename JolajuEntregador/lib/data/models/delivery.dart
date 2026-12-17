@@ -87,6 +87,7 @@ class Delivery {
     this.valorTotal = 0,
     this.valorRecebido,
     this.metodoPagamento,
+    this.customerType,
   });
 
   final String id;
@@ -137,6 +138,10 @@ class Delivery {
 
   /// DINHEIRO, MULTICAIXA ou TRANSFERENCIA.
   final String? metodoPagamento;
+  final String? customerType;
+
+  bool get isAnonymousClient =>
+      customerType == 'ANONIMO' || customerType == 'INDEPENDENTE';
 
   /// Códigos dos garrafões entregues (vários ficam em [galaoReceber],
   /// separados por vírgula).
@@ -214,6 +219,7 @@ class Delivery {
     double? valorTotal,
     double? valorRecebido,
     String? metodoPagamento,
+    String? customerType,
     bool clearObservacoes = false,
     bool clearMotivoNaoRealizacao = false,
     bool clearDataAgendada = false,
@@ -255,6 +261,7 @@ class Delivery {
       valorTotal: valorTotal ?? this.valorTotal,
       valorRecebido: valorRecebido ?? this.valorRecebido,
       metodoPagamento: metodoPagamento ?? this.metodoPagamento,
+      customerType: customerType ?? this.customerType,
     );
   }
 
@@ -300,6 +307,7 @@ class Delivery {
       valorTotal: (json['valorTotal'] as num?)?.toDouble() ?? 0,
       valorRecebido: (json['valorRecebido'] as num?)?.toDouble(),
       metodoPagamento: json['metodoPagamento'] as String?,
+      customerType: json['customerType'] as String?,
     );
   }
 
@@ -332,6 +340,7 @@ class Delivery {
       'valorTotal': valorTotal,
       'valorRecebido': valorRecebido,
       'metodoPagamento': metodoPagamento,
+      'customerType': customerType,
     };
   }
 }

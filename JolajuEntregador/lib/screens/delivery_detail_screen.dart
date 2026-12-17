@@ -27,6 +27,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
   /// Prefixo dos códigos de garrafão (GAR-<número>, 6 algarismos).
   static const _bottlePrefix = 'GAR-';
   String? _bottleError;
+  String? _emptyBottleError;
   final Set<String> _selectedEmptyBottleCodes = {};
 
   /// Garrafões já indicados (um código de cada vez, até à quantidade da
@@ -117,6 +118,14 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
     final emptyBottleCodes = delivery.codigosGalaoesRegistados
         .where(_selectedEmptyBottleCodes.contains)
         .toList();
+    if (delivery.isAnonymousClient &&
+        emptyBottleCodes.length != _deliveredCodes.length) {
+      setState(
+        () => _emptyBottleError =
+            'Recolha um galão vazio por cada galão cheio entregue.',
+      );
+      return;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -608,6 +617,17 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                                 fontSize: 14.5,
                               ),
                             ),
+                            if (delivery.isAnonymousClient) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Cliente sem contrato: devolva um vazio por cada cheio.',
+                                style: TextStyle(
+                                  color: AppTheme.primaryBlue,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 6),
                             if (delivery.codigosGalaoesRegistados.isEmpty)
                               const Text(
@@ -638,6 +658,7 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                                                 code,
                                               );
                                             }
+                                            _emptyBottleError = null;
                                           });
                                         }
                                       : null,
@@ -649,6 +670,17 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                                 style: const TextStyle(
                                   color: AppTheme.textSecondary,
                                   fontSize: 12,
+                                ),
+                              ),
+                            ],
+                            if (_emptyBottleError != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _emptyBottleError!,
+                                style: const TextStyle(
+                                  color: AppTheme.errorRed,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],

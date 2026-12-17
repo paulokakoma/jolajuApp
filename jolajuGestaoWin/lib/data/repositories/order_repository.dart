@@ -4,6 +4,7 @@ import '../../core/errors/app_exception.dart';
 import '../local/app_database.dart';
 import '../models/client.dart';
 import '../models/delivery.dart';
+import '../models/finance.dart';
 import '../models/order.dart';
 import '../outbox/outbox_service.dart';
 
@@ -89,6 +90,8 @@ class OrderRepository {
     required int bottlesEmpty,
     required double totalAmount,
     required String description,
+    PaymentMethod? paymentMethod,
+    String responsible = 'Gestão',
     String? notes,
     DateTime? scheduledAt,
     String? courierId,
@@ -106,6 +109,22 @@ class OrderRepository {
         code: 'INVALID_AMOUNT',
       );
     }
+    final anonymousClient = const {
+      'ANONIMO',
+      'INDEPENDENTE',
+    }.contains(client.customerType);
+    if (anonymousClient && paymentMethod == null) {
+      throw const AppException(
+        'Escolha o método de pagamento para o cliente anônimo.',
+        code: 'PAYMENT_METHOD_REQUIRED',
+      );
+    }
+    if (paymentMethod != null && totalAmount <= 0) {
+      throw const AppException(
+        'O total da encomenda tem de ser maior do que zero.',
+        code: 'INVALID_AMOUNT',
+      );
+    }
     final now = DateTime.now().toUtc();
     final orderId = _uuid.v4();
     final deliveryId = _uuid.v4();
@@ -113,6 +132,12 @@ class OrderRepository {
     final total = await database.count('orders');
     final orderCode = 'ENC-${(total + 1).toString().padLeft(6, '0')}';
     final deliveryCode = 'ENT-${(total + 1).toString().padLeft(6, '0')}';
+    final emptyBottles = anonymousClient ? bottlesFull : bottlesEmpty;
+    final paymentId = paymentMethod == null ? null : _uuid.v4();
+    final paymentDescription = 'Pagamento da encomenda $orderCode';
+    final paymentResponsible = responsible.trim().isEmpty
+        ? 'Gestão'
+        : responsible.trim();
 
     final order = Order(
       id: orderId,
@@ -123,7 +148,7 @@ class OrderRepository {
       status: OrderStatus.nova,
       description: description.trim(),
       bottlesFull: bottlesFull,
-      bottlesEmpty: bottlesEmpty,
+      bottlesEmpty: emptyBottles,
       totalAmount: totalAmount,
       notes: notes,
       deliveryId: deliveryId,
@@ -145,7 +170,7 @@ class OrderRepository {
       scheduledAt: schedule,
       bottlesDelivered: 0,
       bottlesCollected: 0,
-      amountCollected: 0,
+      amountCollected: paymentId == null ? 0 : totalAmount,
       notes: null,
       createdAt: now,
       updatedAt: now,
@@ -167,8 +192,19 @@ class OrderRepository {
           'status': order.status.code,
           'description': order.description,
           'bottles_full': bottlesFull,
-          'bottles_empty': bottlesEmpty,
+          'bottles_empty': emptyBottles,
           'total_amount': totalAmount,
+          'payment_required': anonymousClient,
+          if (paymentId != null)
+            'payment': {
+              'movement_id': paymentId,
+              'amount': totalAmount,
+              'category': 'Venda de água',
+              'description': paymentDescription,
+              'payment_method': paymentMethod!.code,
+              'responsible': paymentResponsible,
+              'occurred_at': now.toIso8601String(),
+            },
           'notes': notes,
           'delivery': {
             'delivery_id': deliveryId,
@@ -179,6 +215,23 @@ class OrderRepository {
         },
         occurredAt: now,
       );
+      if (paymentId != null) {
+        await txn.insert('finance_movements', {
+          'id': paymentId,
+          'movement_type': MovementType.entrada.code,
+          'amount': totalAmount,
+          'occurred_at': now.toIso8601String(),
+          'category': 'Venda de água',
+          'description': paymentDescription,
+          'payment_method': paymentMethod!.code,
+          'responsible': paymentResponsible,
+          'client_id': client.id,
+          'order_id': orderId,
+          'created_offline': 1,
+          'sync_status': 'PENDENTE',
+          'created_at': now.toIso8601String(),
+        });
+      }
     });
     return order;
   }

@@ -28,7 +28,7 @@ class LocalStorageService {
     final db = await dbFactory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
         singleInstance: singleInstance,
@@ -69,6 +69,7 @@ class LocalStorageService {
         metodo_pagamento TEXT,
         remarcada INTEGER NOT NULL DEFAULT 0,
         qtd_garrafoes INTEGER NOT NULL DEFAULT 1,
+        customer_type TEXT,
         PRIMARY KEY (driver_id, id)
       )
     ''');
@@ -142,6 +143,9 @@ class LocalStorageService {
       ]) {
         await db.execute('ALTER TABLE deliveries ADD COLUMN $column');
       }
+    }
+    if (oldVersion < 8) {
+      await db.execute('ALTER TABLE deliveries ADD COLUMN customer_type TEXT');
     }
   }
 
@@ -273,6 +277,7 @@ class LocalStorageService {
         'metodo_pagamento': delivery.metodoPagamento,
         'remarcada': delivery.remarcada ? 1 : 0,
         'qtd_garrafoes': delivery.qtdGarrafoes,
+        'customer_type': delivery.customerType,
       },
       where: 'driver_id = ? AND id = ?',
       whereArgs: [driverId, delivery.id],
@@ -437,6 +442,7 @@ class LocalStorageService {
       'metodo_pagamento': d.metodoPagamento,
       'remarcada': d.remarcada ? 1 : 0,
       'qtd_garrafoes': d.qtdGarrafoes,
+      'customer_type': d.customerType,
     };
   }
 
@@ -481,6 +487,7 @@ class LocalStorageService {
       metodoPagamento: row['metodo_pagamento'] as String?,
       remarcada: (row['remarcada'] as int? ?? 0) == 1,
       qtdGarrafoes: row['qtd_garrafoes'] as int? ?? 1,
+      customerType: row['customer_type'] as String?,
     );
   }
 }

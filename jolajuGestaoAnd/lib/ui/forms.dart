@@ -7,6 +7,7 @@ import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/phone_normalizer.dart';
 import '../data/local/local_store.dart';
+import '../data/models/finance.dart';
 import '../data/remote/gestao_api.dart';
 import 'labels.dart';
 import 'screens/client_page.dart';
@@ -35,7 +36,6 @@ Future<bool> submitEvent(
     aggregateId: aggregateId,
     payload: payload,
   );
-  services.outbox.revision++;
   if (!context.mounted) return error == null;
   notify(context, error ?? success, error: error != null);
   return error == null;
@@ -173,8 +173,6 @@ Future<void> cancelDelivery(BuildContext context, Json delivery) async {
   final services = context.read<AppServices>();
   try {
     await services.api.cancelDelivery(delivery.str('id'), reason);
-    services.outbox.revision++;
-    services.outbox.refreshCounts();
     if (context.mounted) notify(context, 'Entrega cancelada.');
   } catch (error) {
     if (context.mounted) notify(context, errorText(error), error: true);
@@ -452,6 +450,7 @@ class _NewOrderFormState extends State<NewOrderForm> {
   final _price = TextEditingController(text: '1000');
   final _notes = TextEditingController();
   DateTime _date = DateTime.now().add(const Duration(hours: 2));
+  PaymentMethod _paymentMethod = PaymentMethod.dinheiro;
   String? _error;
   bool _saving = false;
 
@@ -474,6 +473,9 @@ class _NewOrderFormState extends State<NewOrderForm> {
       _quantity *
       (double.tryParse(_price.text.trim().replaceAll(',', '.')) ?? 0);
 
+  bool get _anonymousClient =>
+      const {'ANONIMO', 'INDEPENDENTE'}.contains(_client?.str('customerType'));
+
   Future<void> _pickClient() async {
     final api = context.read<AppServices>().api;
     final picked = await showModalBottomSheet<Json>(
@@ -490,15 +492,25 @@ class _NewOrderFormState extends State<NewOrderForm> {
       setState(() => _error = 'Escolha o cliente e indique a quantidade.');
       return;
     }
+    if (_anonymousClient && _total <= 0) {
+      setState(
+        () => _error =
+            'Indique um total maior do que zero para cobrar no pedido.',
+      );
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     final orderId = _uuid.v4();
     final deliveryId = _uuid.v4();
+    final paymentId = _anonymousClient ? _uuid.v4() : null;
     final now = DateTime.now().toUtc().toIso8601String();
     final client = _client!;
     final courier = _courier;
+    final paymentDescription = 'Pagamento da encomenda $orderId';
+    final emptyBottles = _anonymousClient ? _quantity : 0;
     final ok = await submitEvent(
       context,
       saveLocal: (local) async {
@@ -508,6 +520,7 @@ class _NewOrderFormState extends State<NewOrderForm> {
           'clientId': client.str('id'),
           'status': 'CONFIRMADA',
           'totalAmount': _total,
+          'bottlesEmpty': emptyBottles,
           'notes': _notes.text.trim(),
           'items': [
             {'description': 'Água purificada 20L', 'quantity': _quantity},
@@ -515,6 +528,20 @@ class _NewOrderFormState extends State<NewOrderForm> {
           'createdAt': now,
           'updatedAt': now,
         });
+        if (paymentId != null) {
+          await local.put(GestaoApi.movement_, paymentId, {
+            'id': paymentId,
+            'movementType': 'ENTRADA',
+            'amount': _total,
+            'occurredAt': now,
+            'category': 'Venda de água',
+            'description': paymentDescription,
+            'paymentMethod': _paymentMethod.apiValue,
+            'clientId': client.str('id'),
+            'orderId': orderId,
+            'createdAt': now,
+          });
+        }
         await local.put(GestaoApi.delivery_, deliveryId, {
           'id': deliveryId,
           'code': '—',
@@ -526,6 +553,8 @@ class _NewOrderFormState extends State<NewOrderForm> {
           'courierName': courier?.str('fullName') ?? '',
           'status': 'PENDENTE',
           'scheduledFor': _date.toUtc().toIso8601String(),
+          'emptyBottlesIn': emptyBottles,
+          'amountCollected': paymentId == null ? 0 : _total,
           'createdAt': now,
           'updatedAt': now,
         });
@@ -539,8 +568,18 @@ class _NewOrderFormState extends State<NewOrderForm> {
         'status': 'NOVA',
         'description': 'Água purificada 20L',
         'bottles_full': _quantity,
-        'bottles_empty': 0,
+        'bottles_empty': emptyBottles,
         'total_amount': _total,
+        'payment_required': _anonymousClient,
+        if (paymentId != null)
+          'payment': {
+            'movement_id': paymentId,
+            'amount': _total,
+            'category': 'Venda de água',
+            'description': paymentDescription,
+            'payment_method': _paymentMethod.apiValue,
+            'occurred_at': now,
+          },
         if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
         'delivery': {
           'delivery_id': deliveryId,
@@ -573,6 +612,34 @@ class _NewOrderFormState extends State<NewOrderForm> {
           trailing: const Icon(Icons.chevron_right),
           onTap: _pickClient,
         ),
+        if (_anonymousClient) ...[
+          DropdownButtonFormField<PaymentMethod>(
+            initialValue: _paymentMethod,
+            decoration: const InputDecoration(
+              labelText: 'Pagamento no pedido *',
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: PaymentMethod.dinheiro,
+                child: Text('Cash'),
+              ),
+              DropdownMenuItem(
+                value: PaymentMethod.multicaxa,
+                child: Text('TPA'),
+              ),
+              DropdownMenuItem(
+                value: PaymentMethod.transferencia,
+                child: Text('Transferência'),
+              ),
+            ],
+            onChanged: (method) {
+              if (method != null) {
+                setState(() => _paymentMethod = method);
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         Row(
           children: [
             Expanded(

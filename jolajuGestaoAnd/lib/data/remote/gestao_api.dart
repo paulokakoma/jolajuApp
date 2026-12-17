@@ -174,6 +174,34 @@ class GestaoApi {
         u,
   ];
 
+  /// Contas guardadas neste telemóvel, sem contactar o servidor.
+  Future<List<Json>> localCouriers() async {
+    final saved = await local.snapshot('couriers');
+    return saved == null ? const [] : _list(saved);
+  }
+
+  /// Cria a conta de operador no telemóvel, sem fila de envio: quem cria a
+  /// conta no servidor é o bootstrap. Assim o cadastro feito offline segue
+  /// assim que a internet volta, com uma conta que o servidor conhece.
+  Future<String> createLocalOperator({
+    required String username,
+    required String fullName,
+  }) async {
+    final id = _uuid.v4();
+    final list = [
+      ...await localCouriers(),
+      {
+        'id': id,
+        'username': username,
+        'fullName': fullName,
+        'status': 'ACTIVE',
+        'roles': ['OPERATOR'],
+      },
+    ];
+    await local.saveSnapshot('couriers', list);
+    return id;
+  }
+
   /// Cria ou altera a conta no telemóvel e envia pela fila. Devolve o id.
   Future<String> saveCourier({
     String? id,
@@ -424,7 +452,7 @@ class GestaoApi {
       'refillsPerCycle': 10,
       'intervalDays': 3,
       'bottlesPerRefill': 1,
-      'price': 10000,
+      'price': 9000,
       'active': true,
     },
   ];
@@ -661,6 +689,7 @@ class GestaoApi {
   static const quickProducts = [
     ('00000000-0000-4000-8000-000000000005', '5 L', 150.0),
     ('00000000-0000-4000-8000-000000000006', '6 L', 200.0),
+    ('00000000-0000-4000-8000-000000000010', '10 L', 450.0),
     ('00000000-0000-4000-8000-000000000020', '20 L', 900.0),
   ];
 
@@ -705,8 +734,9 @@ class GestaoApi {
   Future<void> recordQuickSale(
     String label,
     double unitPrice,
-    int quantity,
-  ) async {
+    int quantity, {
+    String paymentMethod = 'DINHEIRO',
+  }) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     final price = unitPrice * quantity;
@@ -719,7 +749,7 @@ class GestaoApi {
       'occurredAt': now,
       'category': quickCategory,
       'description': description,
-      'paymentMethod': 'DINHEIRO',
+      'paymentMethod': paymentMethod,
       'createdAt': now,
     });
     await _event('FINANCE_MOVEMENT_RECORDED', 'FINANCIAL_MOVEMENT', id, {
@@ -728,7 +758,7 @@ class GestaoApi {
       'amount': price,
       'category': quickCategory,
       'description': description,
-      'payment_method': 'DINHEIRO',
+      'payment_method': paymentMethod,
       'occurred_at': now,
       'created_offline': true,
     });

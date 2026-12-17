@@ -134,8 +134,9 @@ class DeliveryController extends ChangeNotifier {
     }
   }
 
-  // Sem sincronização automática: com internet, cada ação vai logo para o
-  // servidor; sem internet, fica no telefone até o entregador tocar na nuvem.
+  // Com internet, cada ação vai logo para o servidor; sem internet, fica no
+  // telefone até o entregador tocar na nuvem ou o timer do ecrã principal
+  // voltar a sincronizar (de minuto a minuto).
 
   Future<void> markAsDelivered({
     required String deliveryId,
@@ -183,6 +184,9 @@ class DeliveryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tempo máximo de uma sincronização.
+  static const Duration syncTimeout = Duration(seconds: 25);
+
   Future<SyncResult?> sync({required String driverId}) async {
     if (_isSyncing) return null;
 
@@ -192,10 +196,16 @@ class DeliveryController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _repository.syncWithServer(driverId: driverId);
+      // Nunca fica a rodar sem fim: passado o limite, desiste e avisa.
+      final response = await _repository
+          .syncWithServer(driverId: driverId)
+          .timeout(syncTimeout);
       _deliveries = response.deliveries;
       _lastSyncAt = response.result.syncedAt;
       return response.result;
+    } on TimeoutException {
+      _errorMessage = 'O servidor não respondeu';
+      return null;
     } catch (_) {
       _errorMessage = 'Falha ao sincronizar com o sistema. Tente novamente.';
       return null;
