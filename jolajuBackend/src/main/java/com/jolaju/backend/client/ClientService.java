@@ -31,8 +31,6 @@ import org.springframework.util.StringUtils;
 public class ClientService {
 
 	private static final Map<ClientStatus, Set<ClientStatus>> ALLOWED_TRANSITIONS = Map.of(
-			ClientStatus.PROSPECTO, Set.of(ClientStatus.INTERESSADO, ClientStatus.INATIVO),
-			ClientStatus.INTERESSADO, Set.of(ClientStatus.ATIVO, ClientStatus.PROSPECTO, ClientStatus.INATIVO),
 			ClientStatus.ATIVO, Set.of(ClientStatus.INATIVO),
 			ClientStatus.INATIVO, Set.of(ClientStatus.ATIVO));
 
@@ -52,7 +50,7 @@ public class ClientService {
 	@Transactional
 	public ClientResponse create(CreateClientRequest request, AuthenticatedUser actor, String deviceId) {
 		String phone = normalizePhone(request.phone());
-		if (repository.existsByPhone(phone)) {
+		if (repository.existsByPhoneAndDeletedAtIsNull(phone)) {
 			throw ApiException.conflict("DUPLICATE_PHONE",
 					"Já existe um cliente com este telefone. Confirme antes de criar um duplicado.");
 		}
@@ -63,7 +61,7 @@ public class ClientService {
 					"O consentimento operacional é obrigatório para registar o cliente.");
 		}
 
-		ClientStatus status = request.status() == null ? ClientStatus.PROSPECTO : request.status();
+		ClientStatus status = request.status() == null ? ClientStatus.ATIVO : request.status();
 		validateCreateStatus(status, actor);
 
 		Instant now = Instant.now();
@@ -124,7 +122,7 @@ public class ClientService {
 	@Transactional(readOnly = true)
 	public PhoneCheckResponse checkPhone(String rawPhone) {
 		String phone = normalizePhone(rawPhone);
-		return repository.findByPhone(phone)
+		return repository.findFirstByPhoneAndDeletedAtIsNull(phone)
 				.map(client -> new PhoneCheckResponse(phone, true, client.getId(), client.getCode(),
 						client.getName(), client.getStatus().name()))
 				.orElseGet(() -> new PhoneCheckResponse(phone, false, null, null, null, null));
@@ -145,13 +143,8 @@ public class ClientService {
 					"Transição de estado não permitida: " + oldStatus + " -> " + newStatus + ".");
 		}
 		if (!actor.hasAnyRole("ADMIN", "MANAGER")) {
-			boolean courierTransition = actor.hasRole("COURIER")
-					&& (oldStatus == ClientStatus.PROSPECTO && newStatus == ClientStatus.INTERESSADO
-							|| oldStatus == ClientStatus.INTERESSADO && newStatus == ClientStatus.PROSPECTO);
-			if (!courierTransition) {
-				throw ApiException.forbidden("STATUS_FORBIDDEN",
-						"Apenas gestores ou administradores podem alterar este estado.");
-			}
+			throw ApiException.forbidden("STATUS_FORBIDDEN",
+					"Apenas gestores ou administradores podem alterar este estado.");
 		}
 		if (newStatus == ClientStatus.INATIVO && !StringUtils.hasText(request.reason())) {
 			throw ApiException.badRequest("REASON_REQUIRED", "Indique o motivo da inativação.");
@@ -182,10 +175,6 @@ public class ClientService {
 		if (status == ClientStatus.INATIVO) {
 			throw ApiException.badRequest("INVALID_INITIAL_STATUS", "Um cliente novo não pode ser criado inativo.");
 		}
-		if (status == ClientStatus.ATIVO && !actor.hasAnyRole("ADMIN", "MANAGER")) {
-			throw ApiException.forbidden("ACTIVATION_FORBIDDEN",
-					"Apenas gestores ou administradores podem ativar clientes.");
-		}
 	}
 
 	private void validateResidence(CreateClientRequest request) {
@@ -212,6 +201,7 @@ public class ClientService {
 	private Specification<Client> buildSpecification(String query, ClientStatus status) {
 		return (root, criteriaQuery, criteriaBuilder) -> {
 			List<Predicate> predicates = new ArrayList<>();
+			predicates.add(criteriaBuilder.isNull(root.get("deletedAt")));
 			if (status != null) {
 				predicates.add(criteriaBuilder.equal(root.get("status"), status));
 			}

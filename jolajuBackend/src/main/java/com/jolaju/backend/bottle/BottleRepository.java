@@ -10,8 +10,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface BottleRepository extends JpaRepository<Bottle, UUID>,
 		org.springframework.data.jpa.repository.JpaSpecificationExecutor<Bottle> {
-	Optional<Bottle> findByCode(String code);
-	boolean existsByCode(String code);
+	/** Só garrafões não apagados: o código de um garrafão apagado fica livre. */
+	Optional<Bottle> findFirstByCodeAndDeletedAtIsNull(String code);
+	boolean existsByCodeIgnoreCaseAndDeletedAtIsNullAndIdNot(String code, UUID id);
 	List<Bottle> findByHolderTypeAndHolderId(HolderType holderType, UUID holderId);
 	List<Bottle> findByHolderType(HolderType holderType);
 

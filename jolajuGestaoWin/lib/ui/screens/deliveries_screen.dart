@@ -13,6 +13,7 @@ import '../widgets/segmented.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
+import 'order_edit.dart';
 
 class DeliveriesScreen extends StatefulWidget {
   const DeliveriesScreen({
@@ -84,6 +85,35 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
   }
 
   /// Atribui ou troca o entregador. Devolve a entrega atualizada.
+  /// A entrega faz parte da encomenda: edita-se e apaga-se com ela.
+  Future<void> _edit(Delivery delivery) async {
+    if (!await showEditOrderDialog(context, delivery.orderId) || !mounted) {
+      return;
+    }
+    widget.onDataChanged();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Entrega ${delivery.code} guardada.')),
+    );
+  }
+
+  Future<void> _delete(Delivery delivery) async {
+    final deleted = await confirmDeleteOrder(
+      context,
+      orderId: delivery.orderId,
+      code: delivery.code,
+    );
+    if (!deleted || !mounted) return;
+    widget.onDataChanged();
+    await context.read<AppDependencies>().sync.refreshCounts();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Entrega ${delivery.code} apagada.')),
+    );
+  }
+
   Future<Delivery?> _assignCourier(Delivery delivery) async {
     final courier = await showCourierPicker(
       context,
@@ -569,6 +599,8 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                                       onFail: () => _failDelivery(delivery),
                                       onReschedule: () =>
                                           _rescheduleDelivery(delivery),
+                                      onEdit: () => _edit(delivery),
+                                      onDelete: () => _delete(delivery),
                                     ),
                                   ),
                                 ],
@@ -635,6 +667,8 @@ class _DeliveryActionButtons extends StatelessWidget {
     required this.onComplete,
     required this.onFail,
     required this.onReschedule,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final Delivery delivery;
@@ -643,6 +677,8 @@ class _DeliveryActionButtons extends StatelessWidget {
   final VoidCallback onComplete;
   final VoidCallback onFail;
   final VoidCallback onReschedule;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -669,8 +705,19 @@ class _DeliveryActionButtons extends StatelessWidget {
       ],
       DeliveryStatus.concluida ||
       DeliveryStatus.parcial ||
-      DeliveryStatus.cancelada => const <Widget>[Text('—')],
+      DeliveryStatus.cancelada => const <Widget>[],
     };
-    return Row(mainAxisSize: MainAxisSize.min, children: actions);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ...actions,
+        TextButton(onPressed: onEdit, child: const Text('Editar')),
+        TextButton(
+          onPressed: onDelete,
+          style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
+          child: const Text('Apagar'),
+        ),
+      ],
+    );
   }
 }

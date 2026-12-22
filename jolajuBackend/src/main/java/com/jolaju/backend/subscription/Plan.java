@@ -10,6 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /** Plano mensal: N abastecimentos de X em X dias, por um preço. */
+/** Apagar marca deleted_at; a linha deixa de aparecer em todas as consultas. */
+@org.hibernate.annotations.SoftDelete(strategy = org.hibernate.annotations.SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
 @Entity
 @Table(name = "plans")
 public class Plan {

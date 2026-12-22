@@ -10,7 +10,9 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/bottle.dart';
 import '../../data/repositories/bottle_repository.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/jolaju_snackbar.dart';
 import '../widgets/kpi_card.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
@@ -32,6 +34,139 @@ class _BottlesScreenState extends State<BottlesScreen> {
   /// Garrafões que voltaram de clientes (controlo de danos), mais recentes
   /// primeiro.
   List<Map<String, dynamic>> _returned = const [];
+
+  /// Todos os garrafões (cópia local), com o nome de quem os tem.
+  List<Map<String, dynamic>> _all = const [];
+  Map<String, String> _holderNames = const {};
+
+  static const _conditions = {
+    'BOM': 'Bom',
+    'DANIFICADO': 'Danificado',
+    'INUTILIZAVEL': 'Inutilizável',
+  };
+
+  static String _stateLabel(Object? state) => switch ('$state') {
+    'VAZIO' => 'Vazio',
+    'CHEIO' => 'Cheio',
+    'DANIFICADO' => 'Danificado',
+    'EXTRAVIADO' => 'Extraviado',
+    final other => other,
+  };
+
+  String _holderLabel(Map<String, dynamic> b) {
+    final type = HolderType.fromCode(b['holderType']?.toString());
+    final name = _holderNames[b['holderId']?.toString() ?? ''];
+    return type == HolderType.armazem || name == null
+        ? type.label
+        : '${type.label}: $name';
+  }
+
+  Future<Map<String, String>> _loadHolderNames() async {
+    final db = context.read<AppDependencies>().database.db;
+    return {
+      for (final r in await db.query('clients', columns: ['id', 'name']))
+        r['id'] as String: r['name'] as String,
+      for (final r in await db.query('users', columns: ['id', 'full_name']))
+        r['id'] as String: (r['full_name'] ?? '') as String,
+    };
+  }
+
+  Future<void> _editBottle(Map<String, dynamic> b) async {
+    final code = TextEditingController(text: '${b['code'] ?? ''}');
+    var condition = _conditions.containsKey(b['condition'])
+        ? b['condition'] as String
+        : 'BOM';
+    String? error;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Editar garrafão ${b['code'] ?? ''}'),
+          content: SizedBox(
+            width: JolajuSizes.dialogSm,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: code,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Código da etiqueta *',
+                    errorText: error,
+                  ),
+                ),
+                const SizedBox(height: JolajuSpacing.x3),
+                DropdownButtonFormField<String>(
+                  initialValue: condition,
+                  decoration: const InputDecoration(labelText: 'Condição'),
+                  items: [
+                    for (final e in _conditions.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (v) => condition = v ?? condition,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (code.text.trim().isEmpty) {
+                  setDialogState(() => error = 'Indique o código.');
+                  return;
+                }
+                try {
+                  await context.read<AppDependencies>().catalog.updateBottle(
+                    b,
+                    code: code.text,
+                    condition: condition,
+                  );
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop(true);
+                  }
+                } on FormatException catch (e) {
+                  setDialogState(() => error = e.message);
+                }
+              },
+              child: const Text('Guardar alterações'),
+            ),
+          ],
+        ),
+      ),
+    );
+    code.dispose();
+    if (saved != true || !mounted) return;
+    _snack('Garrafão guardado.');
+    widget.onDataChanged();
+    await _load();
+  }
+
+  Future<void> _deleteBottle(Map<String, dynamic> b) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar o garrafão ${b['code'] ?? ''}?',
+      message:
+          'O garrafão sai do stock e da lista. Os movimentos antigos ficam '
+          'no histórico.',
+      confirmLabel: 'Apagar garrafão',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await context.read<AppDependencies>().catalog.deleteBottle(b);
+    if (!mounted) return;
+    _snack('Garrafão ${b['code'] ?? ''} apagado.');
+    widget.onDataChanged();
+    await _load();
+  }
+
+  void _snack(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 
   Future<List<Map<String, dynamic>>> _returnedBottles() async {
     final all = await context.read<AppDependencies>().catalog.bottlesOf(
@@ -74,8 +209,14 @@ class _BottlesScreenState extends State<BottlesScreen> {
       final movements = await repo.movements();
       final returned = await _returnedBottles();
       if (!mounted) return;
+      final all = await context.read<AppDependencies>().catalog.allBottles();
+      if (!mounted) return;
+      final names = await _loadHolderNames();
+      if (!mounted) return;
       setState(() {
         _returned = returned;
+        _all = all;
+        _holderNames = names;
         _totals = totals;
         _balances = balances;
         _movements = movements;
@@ -134,10 +275,7 @@ class _BottlesScreenState extends State<BottlesScreen> {
     void fail(String message) => messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: JolajuColors.danger,
-        ),
+        SnackBar(content: Text(message), backgroundColor: JolajuColors.danger),
       );
     final List<String> codes;
     try {
@@ -186,11 +324,13 @@ class _BottlesScreenState extends State<BottlesScreen> {
     );
   }
 
-  Future<void> _openAddHolderDialog() async {
-    final nameCtrl = TextEditingController();
-    final fullCtrl = TextEditingController(text: '50');
-    final emptyCtrl = TextEditingController(text: '10');
-    var holderType = HolderType.armazem;
+  Future<void> _openAddHolderDialog([BottleBalance? editing]) async {
+    final nameCtrl = TextEditingController(text: editing?.holderName ?? '');
+    final fullCtrl = TextEditingController(text: '${editing?.fullCount ?? 50}');
+    final emptyCtrl = TextEditingController(
+      text: '${editing?.emptyCount ?? 10}',
+    );
+    var holderType = editing?.holderType ?? HolderType.armazem;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -198,7 +338,11 @@ class _BottlesScreenState extends State<BottlesScreen> {
         builder: (context, setDialogState) => AlertDialog(
           // Em janelas baixas o formulário faz scroll em vez de transbordar.
           scrollable: true,
-          title: const Text('Registar detentor / stock inicial'),
+          title: Text(
+            editing == null
+                ? 'Registar detentor / stock inicial'
+                : 'Editar ${editing.holderName}',
+          ),
           content: SizedBox(
             width: JolajuSizes.dialogSm,
             child: Column(
@@ -270,6 +414,24 @@ class _BottlesScreenState extends State<BottlesScreen> {
 
     if (confirmed != true || name.isEmpty || !mounted) return;
     final deps = context.read<AppDependencies>();
+    if (editing != null) {
+      await deps.database.db.update(
+        'bottle_balances',
+        {
+          'holder_type': holderType.code,
+          'holder_name': name,
+          'full_count': full,
+          'empty_count': empty,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [editing.id],
+      );
+      widget.onDataChanged();
+      await _load();
+      if (mounted) showJolajuSnack(context, 'Detentor $name guardado.');
+      return;
+    }
     final id = const Uuid().v4();
     await deps.database.db.insert('bottle_balances', {
       'id': id,
@@ -283,6 +445,25 @@ class _BottlesScreenState extends State<BottlesScreen> {
     });
     widget.onDataChanged();
     await _load();
+  }
+
+  Future<void> _deleteHolder(BottleBalance b) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar o detentor ${b.holderName}?',
+      message: 'O saldo deixa de aparecer. Os movimentos já registados ficam.',
+      confirmLabel: 'Apagar detentor',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await context.read<AppDependencies>().database.db.delete(
+      'bottle_balances',
+      where: 'id = ?',
+      whereArgs: [b.id],
+    );
+    widget.onDataChanged();
+    await _load();
+    if (mounted) showJolajuSnack(context, 'Detentor ${b.holderName} apagado.');
   }
 
   Future<void> _openMovementDialog() async {
@@ -471,7 +652,7 @@ class _BottlesScreenState extends State<BottlesScreen> {
     final tokens = JolajuTokens.of(context);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Padding(
         padding: const EdgeInsets.all(JolajuSpacing.x8),
         child: Column(
@@ -529,9 +710,10 @@ class _BottlesScreenState extends State<BottlesScreen> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: const SizedBox(
-                      width: 340,
+                      width: 460,
                       child: TabBar(
                         tabs: [
+                          Tab(text: 'Garrafões'),
                           Tab(text: 'Saldos por detentor'),
                           Tab(text: 'Histórico de movimentos'),
                           Tab(text: 'Recolhidos'),
@@ -576,6 +758,73 @@ class _BottlesScreenState extends State<BottlesScreen> {
                     )
                   : TabBarView(
                       children: [
+                        // Todos os garrafões, com Editar e Apagar
+                        SectionCard(
+                          title: 'Todos os garrafões',
+                          subtitle: '${_all.length} garrafão(ões) com etiqueta',
+                          padding: EdgeInsets.zero,
+                          child: _all.isEmpty
+                              ? const EmptyState(
+                                  icon: Icons.water_drop_outlined,
+                                  title: 'Ainda sem garrafões',
+                                  message: 'Use "Dar entrada de garrafões" para registar garrafões novos.',
+                                )
+                              : TableScroll(
+                                  child: DataTable(
+                                    columns: const [
+                                      DataColumn(label: Text('CÓDIGO')),
+                                      DataColumn(label: Text('ESTADO')),
+                                      DataColumn(label: Text('ONDE ESTÁ')),
+                                      DataColumn(label: Text('CONDIÇÃO')),
+                                      DataColumn(label: Text('')),
+                                    ],
+                                    rows: [
+                                      for (final b in _all)
+                                        DataRow(
+                                          cells: [
+                                            DataCell(
+                                              Text('${b['code'] ?? '—'}'),
+                                            ),
+                                            DataCell(
+                                              Text(
+                                                _stateLabel(b['physicalState']),
+                                              ),
+                                            ),
+                                            DataCell(Text(_holderLabel(b))),
+                                            DataCell(
+                                              Text(
+                                                _conditions[b['condition']] ??
+                                                    '${b['condition'] ?? '—'}',
+                                              ),
+                                            ),
+                                            DataCell(
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _editBottle(b),
+                                                    child: const Text('Editar'),
+                                                  ),
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _deleteBottle(b),
+                                                    style: TextButton.styleFrom(
+                                                      foregroundColor:
+                                                          JolajuColors.danger,
+                                                    ),
+                                                    child: const Text('Apagar'),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+
                         // Tab 1: Saldos
                         SectionCard(
                           title: 'Posse derivada por detentor',
@@ -632,6 +881,7 @@ class _BottlesScreenState extends State<BottlesScreen> {
                                         label: Text('TOTAL'),
                                       ),
                                       DataColumn(label: Text('ATUALIZADO')),
+                                      DataColumn(label: Text('AÇÕES')),
                                     ],
                                     rows: [
                                       for (final b in _balances)
@@ -662,6 +912,27 @@ class _BottlesScreenState extends State<BottlesScreen> {
                                             DataCell(
                                               Text(
                                                 Formats.dateTime(b.updatedAt),
+                                              ),
+                                            ),
+                                            DataCell(
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _openAddHolderDialog(b),
+                                                    child: const Text('Editar'),
+                                                  ),
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _deleteHolder(b),
+                                                    style: TextButton.styleFrom(
+                                                      foregroundColor:
+                                                          JolajuColors.danger,
+                                                    ),
+                                                    child: const Text('Apagar'),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ],

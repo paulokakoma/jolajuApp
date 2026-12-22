@@ -305,6 +305,44 @@ public class SubscriptionService {
 		return sb.toString();
 	}
 
+	/** Apaga o plano: sai das listas; as subscrições já feitas guardam os valores do plano. */
+	@Transactional
+	public boolean deletePlan(UUID id) {
+		return plans.findById(id).map(p -> {
+			plans.delete(p);
+			return true;
+		}).orElse(false);
+	}
+
+	@Transactional
+	public boolean deletePromotion(UUID id) {
+		return promotions.findById(id).map(p -> {
+			promotions.delete(p);
+			return true;
+		}).orElse(false);
+	}
+
+	/** Apaga a subscrição; se estiver ativa, termina-a antes (cancela as entregas futuras). */
+	@Transactional
+	public boolean delete(UUID id, AuthenticatedUser actor, String deviceId) {
+		Subscription sub = subscriptions.findById(id).orElse(null);
+		if (sub == null) {
+			return false;
+		}
+		if (sub.getStatus() == SubscriptionStatus.ATIVA) {
+			end(id, new EndRequest("Subscrição apagada"), actor, deviceId);
+		}
+		subscriptions.delete(subscriptions.findById(id).orElseThrow());
+		return true;
+	}
+
+	/** Cliente apagado: termina a subscrição ativa dele. */
+	@Transactional
+	public void endActiveFor(UUID clientId, AuthenticatedUser actor, String deviceId) {
+		subscriptions.findFirstByClientIdAndStatus(clientId, SubscriptionStatus.ATIVA)
+				.ifPresent(s -> end(s.getId(), new EndRequest("Cliente apagado"), actor, deviceId));
+	}
+
 	private Subscription find(UUID id) {
 		return subscriptions.findById(id)
 				.orElseThrow(() -> ApiException.notFound("SUBSCRIPTION_NOT_FOUND", "Subscrição não encontrada."));

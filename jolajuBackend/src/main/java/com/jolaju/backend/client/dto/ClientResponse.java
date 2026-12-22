@@ -30,7 +30,8 @@ public record ClientResponse(
 		Instant inactiveAt,
 		Instant createdAt,
 		Instant updatedAt,
-		String customerType) {
+		String customerType,
+		Instant deletedAt) {
 
 	public static ClientResponse from(Client client) {
 		return new ClientResponse(
@@ -55,7 +56,8 @@ public record ClientResponse(
 				client.getInactiveAt(),
 				client.getCreatedAt(),
 				client.getUpdatedAt(),
-				client.getCustomerType());
+				client.getCustomerType(),
+				client.getDeletedAt());
 	}
 
 }

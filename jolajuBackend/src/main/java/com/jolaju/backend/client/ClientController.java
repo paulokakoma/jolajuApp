@@ -43,7 +43,7 @@ public class ClientController {
 
 	@PostMapping
 	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','COURIER')")
-	@Operation(summary = "Criar cliente", description = "Cria um cliente ou prospecto. Não cria encomenda.")
+	@Operation(summary = "Criar cliente", description = "Cria um cliente. Não cria encomenda.")
 	public ResponseEntity<ClientResponse> create(@Valid @RequestBody CreateClientRequest request,
 			@AuthenticationPrincipal AuthenticatedUser actor,
 			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {

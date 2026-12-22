@@ -1593,8 +1593,9 @@ class _ClientsViewState extends State<_ClientsView> {
     final rows = await deps.database.db.query(
       'clients',
       where: term.isEmpty
-          ? null
-          : '(LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(code) LIKE ?)',
+          ? 'deleted_at IS NULL'
+          : 'deleted_at IS NULL AND '
+                '(LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(code) LIKE ?)',
       whereArgs: term.isEmpty ? null : ['%$term%', '%$term%', '%$term%'],
       orderBy: 'name COLLATE NOCASE',
       limit: 500,

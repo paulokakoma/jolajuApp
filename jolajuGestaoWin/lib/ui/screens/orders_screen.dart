@@ -12,6 +12,7 @@ import '../../data/models/order.dart';
 import '../../data/models/managed_user.dart';
 import '../widgets/courier_picker.dart';
 import '../widgets/confirm_dialog.dart';
+import 'order_edit.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
@@ -123,6 +124,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _edit(Order order) async {
+    if (!await showEditOrderDialog(context, order.id) || !mounted) return;
+    widget.onDataChanged();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Encomenda ${order.code} guardada.')),
+    );
+  }
+
+  Future<void> _delete(Order order) async {
+    final deleted = await confirmDeleteOrder(
+      context,
+      orderId: order.id,
+      code: order.code,
+    );
+    if (!deleted || !mounted) return;
+    widget.onDataChanged();
+    await context.read<AppDependencies>().sync.refreshCounts();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Encomenda ${order.code} apagada.')));
   }
 
   Future<void> _changeStatus(Order order, OrderStatus next) async {
@@ -337,59 +364,83 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     ),
                                   ),
                                   DataCell(
-                                    order.status == OrderStatus.concluida ||
-                                            order.status ==
-                                                OrderStatus.cancelada
-                                        ? Text(
-                                            'Fechada',
-                                            style: theme.textTheme.bodySmall,
-                                          )
-                                        : PopupMenuButton<OrderStatus>(
-                                            tooltip: 'Alterar estado',
-                                            onSelected: (next) =>
-                                                _changeStatus(order, next),
-                                            itemBuilder: (_) => [
-                                              if (order.status ==
-                                                  OrderStatus.nova)
-                                                const PopupMenuItem(
-                                                  value: OrderStatus.confirmada,
-                                                  child: Text('Confirmar'),
-                                                ),
-                                              if (order.status !=
-                                                  OrderStatus.emPreparacao)
-                                                const PopupMenuItem(
-                                                  value:
-                                                      OrderStatus.emPreparacao,
-                                                  child: Text('Em preparação'),
-                                                ),
-                                              if (order.status !=
-                                                  OrderStatus.emEntrega)
-                                                const PopupMenuItem(
-                                                  value: OrderStatus.emEntrega,
-                                                  child: Text('Em entrega'),
-                                                ),
-                                              const PopupMenuItem(
-                                                value: OrderStatus.cancelada,
-                                                child: Text('Cancelar'),
-                                              ),
-                                            ],
-                                            child: const Padding(
-                                              padding: EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 4,
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text('Estado'),
-                                                  Icon(
-                                                    Icons.arrow_drop_down,
-                                                    size: 18,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        order.status == OrderStatus.concluida ||
+                                                order.status ==
+                                                    OrderStatus.cancelada
+                                            ? Text(
+                                                'Fechada',
+                                                style:
+                                                    theme.textTheme.bodySmall,
+                                              )
+                                            : PopupMenuButton<OrderStatus>(
+                                                tooltip: 'Alterar estado',
+                                                onSelected: (next) =>
+                                                    _changeStatus(order, next),
+                                                itemBuilder: (_) => [
+                                                  if (order.status ==
+                                                      OrderStatus.nova)
+                                                    const PopupMenuItem(
+                                                      value: OrderStatus
+                                                          .confirmada,
+                                                      child: Text('Confirmar'),
+                                                    ),
+                                                  if (order.status !=
+                                                      OrderStatus.emPreparacao)
+                                                    const PopupMenuItem(
+                                                      value: OrderStatus
+                                                          .emPreparacao,
+                                                      child: Text(
+                                                        'Em preparação',
+                                                      ),
+                                                    ),
+                                                  if (order.status !=
+                                                      OrderStatus.emEntrega)
+                                                    const PopupMenuItem(
+                                                      value:
+                                                          OrderStatus.emEntrega,
+                                                      child: Text('Em entrega'),
+                                                    ),
+                                                  const PopupMenuItem(
+                                                    value:
+                                                        OrderStatus.cancelada,
+                                                    child: Text('Cancelar'),
                                                   ),
                                                 ],
+                                                child: const Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 4,
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text('Estado'),
+                                                      Icon(
+                                                        Icons.arrow_drop_down,
+                                                        size: 18,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
-                                            ),
+                                        TextButton(
+                                          onPressed: () => _edit(order),
+                                          child: const Text('Editar'),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => _delete(order),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                JolajuColors.danger,
                                           ),
+                                          child: const Text('Apagar'),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),

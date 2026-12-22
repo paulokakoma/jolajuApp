@@ -16,6 +16,8 @@ import jakarta.persistence.Table;
  * Subscrição de um cliente a um plano. Guarda uma cópia das condições do
  * plano no momento da subscrição (o plano pode mudar depois).
  */
+/** Apagar marca deleted_at; a linha deixa de aparecer em todas as consultas. */
+@org.hibernate.annotations.SoftDelete(strategy = org.hibernate.annotations.SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
 @Entity
 @Table(name = "subscriptions")
 public class Subscription {

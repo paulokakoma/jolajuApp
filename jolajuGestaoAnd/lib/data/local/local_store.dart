@@ -48,6 +48,15 @@ class LocalStore {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// Apaga a entidade guardada.
+  Future<void> remove(String type, String id, {DatabaseExecutor? txn}) async {
+    await (txn ?? await _db).delete(
+      'entities',
+      where: 'type = ? AND id = ?',
+      whereArgs: [type, id],
+    );
+  }
+
   /// Junta [patch] à entidade guardada (alteração feita no telemóvel).
   Future<void> merge(String type, String id, Map<String, dynamic> patch) async {
     final current = await get(type, id) ?? <String, dynamic>{'id': id};

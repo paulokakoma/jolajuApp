@@ -21,7 +21,7 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 12;
   static const String _threeDayPlanId = '00000000-0000-4000-9000-000000000002';
   static const String fileName = 'jolaju_gestao.db';
   static const String _usersTableSql = '''
@@ -373,6 +373,7 @@ class AppDatabase {
 
     await batch.commit(noResult: true);
     await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
+    await _addColumnIfMissing(db, 'clients', 'deleted_at', 'TEXT');
   }
 
   static Future<void> _onUpgrade(
@@ -407,6 +408,8 @@ class AppDatabase {
     await db.execute('DROP TABLE IF EXISTS conversations');
     // Tipo de cliente: SUBSCRITO ou ANONIMO.
     await _addColumnIfMissing(db, 'clients', 'customer_type', 'TEXT');
+    // Cliente apagado pela gestão: sai das listas, o histórico fica.
+    await _addColumnIfMissing(db, 'clients', 'deleted_at', 'TEXT');
 
     if (await _addColumnIfMissing(db, 'payables', 'payable_id', 'TEXT')) {
       await db.execute(
@@ -419,6 +422,16 @@ class AppDatabase {
       );
     }
     if (oldVersion < 9) await _migrateThreeDayPlanPrice(db);
+    if (oldVersion < 12) {
+      // Só há clientes ativos e inativos.
+      final clientColumns = await db.rawQuery('PRAGMA table_info(clients)');
+      if (clientColumns.isNotEmpty) {
+        await db.execute(
+          "UPDATE clients SET status = 'ATIVO' "
+          "WHERE status IN ('PROSPECTO', 'INTERESSADO')",
+        );
+      }
+    }
     if (oldVersion < 10) {
       final clientColumns = await db.rawQuery('PRAGMA table_info(clients)');
       if (clientColumns.isNotEmpty) {

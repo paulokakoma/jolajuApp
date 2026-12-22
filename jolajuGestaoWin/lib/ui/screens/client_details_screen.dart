@@ -15,7 +15,7 @@ import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
 import 'client_bottle.dart';
 import 'client_subscription.dart';
-import 'clients_screen.dart' show ClientStatusChip;
+import 'clients_screen.dart' show ClientStatusChip, showEditClientDialog;
 import 'detail_parts.dart';
 
 /// Página de detalhes de um cliente: contacto, números, encomendas, entregas
@@ -89,6 +89,47 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
     }
   }
 
+  Future<void> _edit() async {
+    final client = _details?.client;
+    if (client == null) return;
+    final updated = await showEditClientDialog(context, client);
+    if (updated == null || !mounted) return;
+    widget.onDataChanged();
+    await context.read<AppDependencies>().sync.refreshCounts();
+    await _load();
+    if (!mounted) return;
+    showJolajuSnack(context, 'Dados de ${updated.name} guardados.');
+  }
+
+  Future<void> _delete() async {
+    final client = _details?.client;
+    if (client == null) return;
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar ${client.name}?',
+      message:
+          'O cliente sai da lista de clientes. As encomendas, entregas e '
+          'pagamentos dele ficam no histórico e nos relatórios.',
+      confirmLabel: 'Apagar cliente',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final deps = context.read<AppDependencies>();
+      await deps.clients.deleteLocal(client);
+      widget.onDataChanged();
+      await deps.sync.refreshCounts();
+      if (!mounted) return;
+      showJolajuSnack(context, '${client.name} foi apagado.');
+      widget.onBack();
+    } on AppException catch (e) {
+      if (!mounted) return;
+      showJolajuSnack(context, e.message, icon: Icons.error_outline_rounded);
+      setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _details;
@@ -108,6 +149,11 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             subtitle: '${c.code} · ${c.phone} · ${c.addressLine}',
             status: ClientStatusChip(status: c.status),
             actions: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _edit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Editar'),
+              ),
               OutlinedButton.icon(
                 onPressed: () => sendSmsToClient(context, c),
                 icon: const Icon(Icons.sms_outlined, size: 18),
@@ -130,6 +176,14 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
                     label: const Text('Alterar estado'),
                   ),
                 ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _delete,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: JolajuColors.danger,
+                ),
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: const Text('Apagar'),
               ),
             ],
           ),

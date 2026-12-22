@@ -156,7 +156,7 @@ class FinanceTab extends StatelessWidget {
                                       StatusPill(label, tone: tone, icon: icon),
                                     ],
                                   ),
-                                  onTap: () => payOccurrence(context, o),
+                                  onTap: () => _payableActions(context, o),
                                 );
                               },
                             ),
@@ -195,6 +195,7 @@ class FinanceTab extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              onTap: () => _movementActions(context, m),
                             ),
                         ],
                       ),
@@ -203,6 +204,61 @@ class FinanceTab extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+Future<void> _movementActions(BuildContext context, Json m) async {
+  final choice = await pickAction(context, m.str('description'), const [
+    ('edit', 'Editar', Icons.edit_outlined, false),
+    ('delete', 'Apagar', Icons.delete_outline, true),
+  ]);
+  if (!context.mounted) return;
+  if (choice == 'edit') {
+    await showFormSheet<bool>(context, NewMovementForm(editing: m));
+  } else if (choice == 'delete') {
+    final ok = await confirmDelete(
+      context,
+      'Apagar este movimento?',
+      '${m.str('description')} (${Formatters.money(m.amount('amount'))}) '
+          'deixa de contar no saldo.',
+    );
+    if (!ok || !context.mounted) return;
+    await runAndNotify(
+      context,
+      () => context.read<AppServices>().api.deleteMovement(m.str('id')),
+      'Movimento apagado.',
+    );
+  }
+}
+
+Future<void> _payableActions(BuildContext context, Json item) async {
+  final name = item.str('payableName');
+  final choice = await pickAction(context, name, const [
+    ('pay', 'Pagar', Icons.payments_outlined, false),
+    ('edit', 'Editar', Icons.edit_outlined, false),
+    ('delete', 'Apagar', Icons.delete_outline, true),
+  ]);
+  if (!context.mounted) return;
+  if (choice == 'pay') {
+    await payOccurrence(context, item);
+  } else if (choice == 'edit') {
+    await showFormSheet<bool>(context, EditPayableForm(item: item));
+  } else if (choice == 'delete') {
+    final ok = await confirmDelete(
+      context,
+      'Apagar a conta $name?',
+      'A conta e os vencimentos dela deixam de existir. Os pagamentos já '
+          'feitos ficam nos movimentos.',
+    );
+    if (!ok || !context.mounted) return;
+    final payableId = Map<String, dynamic>.from(
+      item['occurrence'] as Map? ?? const {},
+    ).str('payableId');
+    await runAndNotify(
+      context,
+      () => context.read<AppServices>().api.deletePayable(payableId),
+      'Conta $name apagada.',
     );
   }
 }

@@ -108,8 +108,9 @@ class SmsRepository {
       'clients',
       columns: ['id', 'name', 'phone'],
       where: block == null
-          ? "status != 'INATIVO' AND phone != ''"
-          : "status != 'INATIVO' AND phone != '' AND block = ?",
+          ? "status != 'INATIVO' AND phone != '' AND deleted_at IS NULL"
+          : "status != 'INATIVO' AND phone != '' AND deleted_at IS NULL "
+                "AND block = ?",
       whereArgs: block == null ? null : [block],
       orderBy: 'name COLLATE NOCASE',
     );

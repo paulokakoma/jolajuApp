@@ -51,8 +51,6 @@ abstract final class Labels {
 
   static (String, Tone) client(String status) => switch (status) {
     'ATIVO' => ('Ativo', Tone.success),
-    'INTERESSADO' => ('Interessado', Tone.info),
-    'PROSPECTO' => ('Prospecto', Tone.neutral),
     'INATIVO' => ('Inativo', Tone.warning),
     _ => (status, Tone.neutral),
   };

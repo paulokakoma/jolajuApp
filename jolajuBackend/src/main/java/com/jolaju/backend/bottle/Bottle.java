@@ -68,6 +68,9 @@ public class Bottle {
 	@Column(name = "updated_at", nullable = false)
 	private Instant updatedAt;
 
+	@Column(name = "deleted_at")
+	private Instant deletedAt;
+
 	@Version
 	@Column(nullable = false)
 	private long version;
@@ -116,6 +119,23 @@ public class Bottle {
 		this.provisional = false;
 		this.updatedAt = now;
 	}
+
+	/** Correção feita pela gestão: etiqueta, tipo e condição. */
+	public void update(String newCode, BottleType newType, BottleCondition newCondition, Instant now) {
+		this.code = newCode;
+		this.bottleType = newType;
+		this.condition = newCondition;
+		this.updatedAt = now;
+	}
+
+	/** Sai do stock e das listas; os movimentos antigos ficam. */
+	public void delete(Instant now) {
+		this.active = false;
+		this.deletedAt = now;
+		this.updatedAt = now;
+	}
+
+	public Instant getDeletedAt() { return deletedAt; }
 
 	public UUID getId() { return id; }
 	public String getCode() { return code; }

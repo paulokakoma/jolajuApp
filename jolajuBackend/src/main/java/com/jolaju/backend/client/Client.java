@@ -90,6 +90,10 @@ public class Client {
 	@Column(name = "updated_at", nullable = false)
 	private Instant updatedAt;
 
+	/** Apagado pela gestão: sai das listas, mas o histórico mantém-se. */
+	@Column(name = "deleted_at")
+	private Instant deletedAt;
+
 	@Version
 	@Column(nullable = false)
 	private long version;
@@ -127,6 +131,38 @@ public class Client {
 		this.status = newStatus;
 		this.inactiveAt = newStatus == ClientStatus.INATIVO ? when : null;
 		this.updatedAt = when;
+	}
+
+	/** Dados alteráveis pela gestão (o código e a origem não mudam). */
+	public void update(String name, String phone, String phoneRaw, String block, ResidenceType residenceType,
+			String building, String apartment, String locationReference, String notes, String customerType,
+			Instant when) {
+		this.name = name;
+		this.phone = phone;
+		this.phoneRaw = phoneRaw;
+		this.block = block;
+		this.residenceType = residenceType;
+		this.building = building;
+		this.apartment = apartment;
+		this.locationReference = locationReference;
+		this.notes = notes;
+		if (customerType != null) {
+			this.customerType = customerType;
+		}
+		this.updatedAt = when;
+	}
+
+	public void delete(Instant when) {
+		this.deletedAt = when;
+		this.updatedAt = when;
+	}
+
+	public Instant getDeletedAt() {
+		return deletedAt;
+	}
+
+	public boolean isDeleted() {
+		return deletedAt != null;
 	}
 
 	public UUID getId() {

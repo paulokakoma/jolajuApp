@@ -3,8 +3,6 @@ import '../../core/utils/phone_normalizer.dart';
 import 'sync_state.dart';
 
 enum ClientStatus {
-  prospecto('PROSPECTO', 'Prospeto'),
-  interessado('INTERESSADO', 'Interessado'),
   ativo('ATIVO', 'Ativo'),
   inativo('INATIVO', 'Inativo');
 
@@ -14,13 +12,10 @@ enum ClientStatus {
   final String label;
 
   static ClientStatus fromApi(String? value) {
-    final normalized = value?.toUpperCase().trim();
-    return ClientStatus.values.firstWhere(
-      (status) =>
-          status.apiValue == normalized ||
-          status.name.toUpperCase() == normalized,
-      orElse: () => ClientStatus.prospecto,
-    );
+    // Só há clientes ativos e inativos.
+    return value?.toUpperCase().trim() == 'INATIVO'
+        ? ClientStatus.inativo
+        : ClientStatus.ativo;
   }
 }
 

@@ -18,12 +18,14 @@ Future<ManagedUser?> showCourierPicker(
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Ainda não há entregadores. Crie-os no ecrã Entregadores.',
+          'Ainda não há conta de entregador. Crie-a no ecrã Equipa.',
         ),
       ),
     );
     return null;
   }
+  // Há um só entregador: fica escolhido sem perguntar.
+  if (couriers.length == 1) return couriers.single;
   return showDialog<ManagedUser>(
     context: context,
     builder: (dialogContext) {

@@ -16,6 +16,7 @@ import com.jolaju.backend.bottle.dto.BottleMoveResult;
 import com.jolaju.backend.bottle.dto.BottleMovementResponse;
 import com.jolaju.backend.bottle.dto.BottleOccurrenceResponse;
 import com.jolaju.backend.bottle.dto.BottleResponse;
+import com.jolaju.backend.bottle.dto.BottleUpdateRequest;
 import com.jolaju.backend.bottle.dto.BottleTypeRequest;
 import com.jolaju.backend.bottle.dto.BottleTypeResponse;
 import com.jolaju.backend.bottle.dto.CollectUnidentifiedRequest;
@@ -111,7 +112,8 @@ public class BottleService {
 	@Transactional(readOnly = true)
 	public PageResponse<BottleResponse> listBottles(HolderType holderType, UUID holderId, String code,
 			Pageable pageable) {
-		org.springframework.data.jpa.domain.Specification<Bottle> spec = (root, query, cb) -> cb.conjunction();
+		org.springframework.data.jpa.domain.Specification<Bottle> spec =
+				(root, query, cb) -> cb.isNull(root.get("deletedAt"));
 		if (holderType != null) {
 			spec = spec.and((root, query, cb) -> cb.equal(root.get("holderType"), holderType));
 		}
@@ -335,6 +337,45 @@ public class BottleService {
 	private BottleType findType(UUID id) {
 		return typeRepository.findById(id)
 				.orElseThrow(() -> ApiException.notFound("BOTTLE_TYPE_NOT_FOUND", "Tipo de garrafão não encontrado."));
+	}
+
+	@Transactional
+	public BottleResponse updateBottle(UUID id, BottleUpdateRequest request, AuthenticatedUser actor,
+			String deviceId) {
+		Bottle bottle = findAlive(id);
+		String code = request.code() == null || request.code().isBlank() ? bottle.getCode()
+				: request.code().trim().toUpperCase(java.util.Locale.ROOT);
+		if (bottleRepository.existsByCodeIgnoreCaseAndDeletedAtIsNullAndIdNot(code, id)) {
+			throw ApiException.conflict("BOTTLE_CODE_TAKEN", "Já existe outro garrafão com este código.");
+		}
+		BottleType type = request.bottleTypeId() == null ? bottle.getBottleType() : findType(request.bottleTypeId());
+		BottleCondition condition = request.condition() == null ? bottle.getCondition() : request.condition();
+		Instant now = Instant.now();
+		bottle.update(code, type, condition, now);
+		bottleRepository.save(bottle);
+		java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+		payload.put("bottleId", id);
+		payload.put("code", code);
+		payload.put("condition", condition);
+		eventRecorder.record("BOTTLE_UPDATED", "BOTTLE", id, actor, deviceId, payload);
+		return BottleResponse.from(bottle);
+	}
+
+	@Transactional
+	public void deleteBottle(UUID id, AuthenticatedUser actor, String deviceId) {
+		Bottle bottle = findAlive(id);
+		bottle.delete(Instant.now());
+		bottleRepository.save(bottle);
+		eventRecorder.record("BOTTLE_DELETED", "BOTTLE", id, actor, deviceId,
+				java.util.Map.of("bottleId", id, "code", bottle.getCode()));
+	}
+
+	private Bottle findAlive(UUID id) {
+		Bottle bottle = findBottle(id);
+		if (bottle.getDeletedAt() != null) {
+			throw ApiException.notFound("BOTTLE_NOT_FOUND", "Garrafão não encontrado.");
+		}
+		return bottle;
 	}
 
 	private Bottle findBottle(UUID id) {

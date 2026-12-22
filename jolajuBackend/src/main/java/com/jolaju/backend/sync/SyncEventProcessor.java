@@ -202,6 +202,8 @@ public class SyncEventProcessor {
 		switch (normalizedType) {
 			case "CLIENT_CREATED" -> applyClientCreated(deviceId, actor, actorId, event, aggregateId, now);
 			case "CLIENT_STATUS_CHANGED" -> applyClientStatusChanged(deviceId, actor, event, now);
+			case "CLIENT_UPDATED" -> applyClientUpdated(deviceId, actor, event, now);
+			case "CLIENT_DELETED" -> applyClientDeleted(deviceId, actor, event, now);
 			case "ORDER_CREATED" -> applyOrderCreated(deviceId, actor, actorId, event, aggregateId, now);
 			case "ORDER_STATUS_CHANGED", "ORDER_CANCELLED" -> applyOrderStatusChanged(deviceId, actor, event, now);
 			case "DELIVERY_CREATED" -> applyDeliveryCreated(deviceId, actor, actorId, event, aggregateId, now);
@@ -227,6 +229,24 @@ public class SyncEventProcessor {
 			case "FINANCE_CATEGORY_SAVED" -> applyCategorySaved(deviceId, actor, event);
 			case "COURIER_UPDATED" -> applyCourierUpdated(deviceId, actor, event);
 			case "COURIER_PASSWORD_RESET" -> applyCourierPassword(deviceId, actor, event);
+			case "COURIER_DELETED" -> applyCourierDeleted(deviceId, actor, event);
+			case "BOTTLE_UPDATED" -> applyBottleUpdated(deviceId, actor, event);
+			case "BOTTLE_DELETED" -> applyBottleDeleted(deviceId, actor, event);
+			case "ORDER_UPDATED" -> applyOrderUpdated(deviceId, actor, event, now);
+			case "ORDER_DELETED" -> applyOrderDeleted(deviceId, actor, event, now);
+			case "FINANCE_MOVEMENT_UPDATED" -> applyMovementUpdated(deviceId, actor, event, now);
+			case "FINANCE_MOVEMENT_DELETED" -> applyMovementDeleted(deviceId, actor, event, now);
+			case "FINANCE_CATEGORY_DELETED" -> applyCategoryDeleted(deviceId, actor, event, now);
+			case "PAYABLE_UPDATED" -> applyPayableUpdated(deviceId, actor, event, now);
+			case "PAYABLE_DELETED" -> applyPayableDeleted(deviceId, actor, event, now);
+			case "PLAN_DELETED" -> applySimpleDelete(deviceId, actor, event, now, "plan_id", "PLAN",
+					subscriptionService::deletePlan);
+			case "PROMOTION_DELETED" -> applySimpleDelete(deviceId, actor, event, now, "promotion_id",
+					"PROMOTION", subscriptionService::deletePromotion);
+			case "PRODUCT_DELETED" -> applySimpleDelete(deviceId, actor, event, now, "product_id", "PRODUCT",
+					productService::delete);
+			case "SUBSCRIPTION_DELETED" -> applySimpleDelete(deviceId, actor, event, now, "subscription_id",
+					"SUBSCRIPTION", id -> subscriptionService.delete(id, actor, deviceId));
 			default -> throw ApiException.badRequest("UNKNOWN_EVENT_TYPE",
 					"Tipo de evento não suportado: " + eventType + ".");
 		}
@@ -265,14 +285,14 @@ public class SyncEventProcessor {
 		catch (IllegalArgumentException exception) {
 			throw ApiException.badRequest("INVALID_PHONE", exception.getMessage());
 		}
-		if (clientRepository.existsByPhone(phone)) {
+		if (clientRepository.existsByPhoneAndDeletedAtIsNull(phone)) {
 			throw ApiException.conflict("DUPLICATE_PHONE",
 					"Já existe um cliente com este telefone no servidor.");
 		}
 		Client client = new Client(id, codeSequenceService.nextClientCode(), name, phone, rawPhone.trim(), block,
 				residence(payload.get("residence_type")), text(payload.get("building")),
 				text(payload.get("apartment")), locationReference, text(payload.get("notes")),
-				clientStatus(payload.get("status"), ClientStatus.PROSPECTO),
+				clientStatus(payload.get("status"), ClientStatus.ATIVO),
 				clientSource(payload.get("source")), uuid(payload.get("campaign_id")),
 				actorId, true, bool(payload.get("consent_marketing")), text(payload.get("consent_version")), now);
 		String customerType = text(payload.get("customer_type"));
@@ -308,6 +328,70 @@ public class SyncEventProcessor {
 		recordEvent("CLIENT_STATUS_CHANGED", "CLIENT", id, actor, deviceId,
 				Map.of("clientId", id, "from", client.getStatus(), "to", target));
 		recordChange("CLIENT", id, "UPDATED", ClientResponse.from(client), actor, deviceId);
+	}
+
+	private void applyClientUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> payload = payload(event);
+		Client client = clientFor(payload, event, "CLIENT_UPDATED");
+		if (client.isDeleted()) {
+			return;
+		}
+		String name = textOr(payload.get("name"), client.getName());
+		String rawPhone = textOr(payload.get("phone_raw"), textOr(payload.get("phone"), client.getPhoneRaw()));
+		String phone;
+		try {
+			phone = PhoneNormalizer.normalize(rawPhone);
+		}
+		catch (IllegalArgumentException exception) {
+			throw ApiException.badRequest("INVALID_PHONE", exception.getMessage());
+		}
+		if (clientRepository.existsByPhoneAndDeletedAtIsNullAndIdNot(phone, client.getId())) {
+			throw ApiException.conflict("DUPLICATE_PHONE", "Já existe outro cliente com este telefone.");
+		}
+		String block = textOr(payload.get("block"), client.getBlock());
+		String customerType = text(payload.get("customer_type"));
+		if (customerType != null) {
+			customerType = "SUBSCRITO".equalsIgnoreCase(customerType) ? "SUBSCRITO" : "ANONIMO";
+		}
+		client.update(name.trim(), phone, rawPhone.trim(), block,
+				payload.containsKey("residence_type") ? residence(payload.get("residence_type"))
+						: client.getResidenceType(),
+				payload.containsKey("building") ? text(payload.get("building")) : client.getBuilding(),
+				payload.containsKey("apartment") ? text(payload.get("apartment")) : client.getApartment(),
+				textOr(payload.get("location_reference"), block),
+				payload.containsKey("notes") ? text(payload.get("notes")) : client.getNotes(),
+				customerType, now);
+		clientRepository.save(client);
+		recordEvent("CLIENT_UPDATED", "CLIENT", client.getId(), actor, deviceId, payload);
+		recordChange("CLIENT", client.getId(), "UPDATED", ClientResponse.from(client), actor, deviceId);
+	}
+
+	/** O cliente sai das listas; encomendas, entregas e pagamentos ficam. */
+	private void applyClientDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> payload = payload(event);
+		Client client = clientFor(payload, event, "CLIENT_DELETED");
+		if (client.isDeleted()) {
+			return;
+		}
+		client.delete(now);
+		clientRepository.save(client);
+		subscriptionService.endActiveFor(client.getId(), actor, deviceId);
+		recordEvent("CLIENT_DELETED", "CLIENT", client.getId(), actor, deviceId,
+				Map.of("clientId", client.getId(), "name", client.getName()));
+		recordChange("CLIENT", client.getId(), "DELETED", ClientResponse.from(client), actor, deviceId);
+	}
+
+	private Client clientFor(Map<String, Object> payload, SyncEventEnvelope event, String type) {
+		UUID id = uuidOr(payload.get("client_id"), event.aggregateId());
+		if (id == null) {
+			throw ApiException.badRequest("INVALID_PAYLOAD", type + " sem client_id.");
+		}
+		return clientRepository.findById(id)
+				.orElseThrow(() -> ApiException.notFound("CLIENT_NOT_FOUND", "Cliente não encontrado."));
 	}
 
 	// ------------------------------------------------------------------ encomendas
@@ -715,7 +799,7 @@ public class SyncEventProcessor {
 		if (!StringUtils.hasText(code)) {
 			throw ApiException.badRequest("INVALID_PAYLOAD", "BOTTLE_MOVEMENT_RECORDED exige bottle_code.");
 		}
-		Bottle bottle = bottleRepository.findByCode(code.trim())
+		Bottle bottle = bottleRepository.findFirstByCodeAndDeletedAtIsNull(code.trim())
 				.orElseThrow(() -> ApiException.notFound("BOTTLE_NOT_FOUND",
 						"Garrafão não encontrado: " + code));
 		HolderType fromType = holderType(payload.get("from_holder_type"));
@@ -877,10 +961,245 @@ public class SyncEventProcessor {
 		Map<String, Object> p = payload(event);
 		UUID id = required(uuidOr(p.get("user_id"), event.aggregateId()), "user_id");
 		String status = text(p.get("status"));
+		String role = text(p.get("role"));
 		userAdminService.update(id, new com.jolaju.backend.user.dto.UpdateUserRequest(text(p.get("full_name")),
-				null, null, StringUtils.hasText(status)
-						? com.jolaju.backend.user.UserStatus.valueOf(status.trim().toUpperCase()) : null),
+				null, StringUtils.hasText(role) ? java.util.Set.of(role.trim()) : null, StringUtils.hasText(status)
+						? com.jolaju.backend.user.UserStatus.valueOf(status.trim().toUpperCase()) : null,
+				text(p.get("username"))),
 				actor, deviceId);
+	}
+
+	private void applyBottleUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("bottle_id"), event.aggregateId()), "bottle_id");
+		String condition = text(p.get("condition"));
+		com.jolaju.backend.bottle.BottleCondition parsed = null;
+		if (StringUtils.hasText(condition)) {
+			try {
+				parsed = com.jolaju.backend.bottle.BottleCondition.valueOf(condition.trim().toUpperCase());
+			}
+			catch (IllegalArgumentException exception) {
+				throw ApiException.badRequest("INVALID_PAYLOAD", "Condição inválida: " + condition);
+			}
+		}
+		BottleResponse updated = bottleService.updateBottle(id,
+				new com.jolaju.backend.bottle.dto.BottleUpdateRequest(text(p.get("code")),
+						uuid(p.get("bottle_type_id")), parsed), actor, deviceId);
+		recordChange("BOTTLE", id, "UPDATED", updated, actor, deviceId);
+	}
+
+	/** Já apagado: nada a fazer. */
+	private void applyBottleDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("bottle_id"), event.aggregateId()), "bottle_id");
+		bottleRepository.findById(id).filter(b -> b.getDeletedAt() == null).ifPresent(b -> {
+			bottleService.deleteBottle(id, actor, deviceId);
+			recordChange("BOTTLE", id, "DELETED", deletedData(id, Instant.now()), actor, deviceId);
+		});
+	}
+
+	// ------------------------------------------------------- alterar e apagar
+
+	/** Corrige a encomenda: quantidade, total, descrição, notas e data da entrega. */
+	private void applyOrderUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("order_id"), event.aggregateId()), "order_id");
+		Order order = orderRepository.findById(id)
+				.orElseThrow(() -> ApiException.notFound("ORDER_NOT_FOUND", "Encomenda não encontrada."));
+		BigDecimal total = decimal(p.get("total_amount"), order.getTotalAmount());
+		if (total.signum() < 0) {
+			throw ApiException.badRequest("INVALID_AMOUNT", "O valor não pode ser negativo.");
+		}
+		order.update(order.getAddressSnapshot(), order.getDeliveryWindow(),
+				p.containsKey("notes") ? text(p.get("notes")) : order.getNotes(), total, now);
+		orderRepository.save(order);
+		List<OrderItem> items = orderItemRepository.findByOrder_Id(id);
+		Integer quantity = p.get("bottles_full") == null ? null : Math.max(1, integer(p.get("bottles_full"), 1));
+		String description = text(p.get("description"));
+		if (!items.isEmpty() && (quantity != null || description != null)) {
+			OrderItem item = items.get(0);
+			int q = quantity == null ? item.getQuantity() : quantity;
+			BigDecimal unit = total.divide(BigDecimal.valueOf(q), 2, RoundingMode.HALF_UP);
+			item.update(description == null ? item.getDescription() : description, q, unit);
+			orderItemRepository.save(item);
+		}
+		deliveryRepository.findByOrderId(id).ifPresent(delivery -> {
+			boolean open = delivery.getStatus() == DeliveryStatus.PENDENTE
+					|| delivery.getStatus() == DeliveryStatus.REMARCADA;
+			Instant when = instant(p.get("scheduled_at"), null);
+			if (open && when != null) {
+				delivery.schedule(when, now);
+			}
+			if (open && quantity != null) {
+				for (DeliveryItem di : deliveryItemRepository.findByDelivery_Id(delivery.getId())) {
+					di.reorder(description == null ? di.getDescription() : description, quantity);
+					deliveryItemRepository.save(di);
+				}
+			}
+			deliveryRepository.save(delivery);
+			recordChange("DELIVERY", delivery.getId(), "UPDATED",
+					deliveryContext.enrich(DeliveryResponse.from(delivery,
+							deliveryItemRepository.findByDelivery_Id(delivery.getId()).stream()
+									.map(DeliveryItemResponse::from).toList(), List.of())),
+					actor, deviceId);
+		});
+		recordEvent("ORDER_UPDATED", "ORDER", id, actor, deviceId, p);
+		recordChange("ORDER", id, "UPDATED", OrderResponse.from(order,
+				orderItemRepository.findByOrder_Id(id).stream().map(OrderItemResponse::from).toList()),
+				actor, deviceId);
+	}
+
+	/** Apaga a encomenda e a entrega dela. Os pagamentos ficam nas finanças. */
+	private void applyOrderDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("order_id"), event.aggregateId()), "order_id");
+		deliveryRepository.findByOrderId(id).ifPresent(delivery -> {
+			deliveryRepository.delete(delivery);
+			recordChange("DELIVERY", delivery.getId(), "DELETED", deletedData(delivery.getId(), now), actor,
+					deviceId);
+		});
+		orderRepository.findById(id).ifPresent(order -> {
+			orderRepository.delete(order);
+			recordEvent("ORDER_DELETED", "ORDER", id, actor, deviceId, Map.of("orderId", id));
+			recordChange("ORDER", id, "DELETED", deletedData(id, now), actor, deviceId);
+		});
+	}
+
+	private void applyMovementUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("movement_id"), event.aggregateId()), "movement_id");
+		FinanceMovement movement = financeMovementRepository.findById(id)
+				.orElseThrow(() -> ApiException.notFound("MOVEMENT_NOT_FOUND", "Movimento não encontrado."));
+		BigDecimal amount = decimal(p.get("amount"), movement.getAmount());
+		if (amount.signum() <= 0) {
+			throw ApiException.badRequest("INVALID_AMOUNT", "O valor do movimento deve ser positivo.");
+		}
+		UUID categoryId = StringUtils.hasText(text(p.get("category")))
+				? category(text(p.get("category")), movement.getMovementType(), now, actor, deviceId).getId()
+				: movement.getCategoryId();
+		movement.update(amount, instant(p.get("occurred_at"), movement.getOccurredAt()), categoryId,
+				textOr(p.get("description"), movement.getDescription()),
+				p.get("payment_method") == null ? movement.getPaymentMethod() : paymentMethod(p.get("payment_method")),
+				p.containsKey("reference") ? text(p.get("reference")) : movement.getReference());
+		financeMovementRepository.save(movement);
+		recordEvent("FINANCE_MOVEMENT_UPDATED", "FINANCE", id, actor, deviceId, p);
+		recordChange("FINANCIAL_MOVEMENT", id, "UPDATED", FinanceMovementResponse.from(movement), actor, deviceId);
+	}
+
+	private void applyMovementDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("movement_id"), event.aggregateId()), "movement_id");
+		financeMovementRepository.findById(id).ifPresent(movement -> {
+			financeMovementRepository.delete(movement);
+			recordEvent("FINANCE_MOVEMENT_DELETED", "FINANCE", id, actor, deviceId, Map.of("movementId", id));
+			recordChange("FINANCIAL_MOVEMENT", id, "DELETED", deletedData(id, now), actor, deviceId);
+		});
+	}
+
+	/** Os movimentos antigos da categoria ficam; só a categoria sai das listas. */
+	private void applyCategoryDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("category_id"), event.aggregateId()), "category_id");
+		financeCategoryRepository.findById(id).ifPresent(category -> {
+			financeCategoryRepository.delete(category);
+			recordEvent("FINANCE_CATEGORY_DELETED", "FINANCE", id, actor, deviceId, Map.of("categoryId", id));
+			recordChange("FINANCE_CATEGORY", id, "DELETED", deletedData(id, now), actor, deviceId);
+		});
+	}
+
+	/** Nome, beneficiário, notas e o valor/prazo das ocorrências por pagar. */
+	private void applyPayableUpdated(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("payable_id"), event.aggregateId()), "payable_id");
+		Payable payable = payableRepository.findById(id)
+				.orElseThrow(() -> ApiException.notFound("PAYABLE_NOT_FOUND", "Conta a pagar não encontrada."));
+		String name = textOr(p.get("name"), payable.getName());
+		BigDecimal estimated = decimal(p.get("estimated_amount"), payable.getEstimatedAmount());
+		if (estimated.signum() < 0) {
+			throw ApiException.badRequest("INVALID_AMOUNT", "O valor não pode ser negativo.");
+		}
+		LocalDate due = p.get("due_date") == null ? null
+				: instant(p.get("due_date"), now).atZone(ZoneOffset.UTC).toLocalDate();
+		payable.update(name, textOr(p.get("payee"), payable.getPayee()), payable.getCategoryId(),
+				payable.getPayableType(), estimated,
+				payable.getFixedAmount() == null ? null : estimated,
+				due == null ? payable.getDueDay() : due.getDayOfMonth(), payable.getAlertDay(),
+				payable.getAlertDaysBefore(), payable.getRecurrence(), payable.getStartDate(), payable.getEndDate(),
+				payable.getResponsibleId(), p.containsKey("notes") ? text(p.get("notes")) : payable.getNotes(), now);
+		payableRepository.save(payable);
+		recordChange("PAYABLE", id, "UPDATED", PayableResponse.from(payable), actor, deviceId);
+		for (PayableOccurrence occurrence : payableOccurrenceRepository.findByPayableIdAndStatusInOrderByDueDateAsc(
+				id, List.of(PayableOccurrenceStatus.PENDENTE, PayableOccurrenceStatus.A_VENCER,
+						PayableOccurrenceStatus.VENCIDA))) {
+			LocalDate newDue = due == null ? occurrence.getDueDate() : due;
+			long before = java.time.temporal.ChronoUnit.DAYS.between(occurrence.getAlertDate(), occurrence.getDueDate());
+			occurrence.reschedule(newDue, newDue.minusDays(Math.max(0, before)), estimated, now);
+			payableOccurrenceRepository.save(occurrence);
+			recordChange("PAYABLE_OCCURRENCE", occurrence.getId(), "UPDATED",
+					PayableOccurrenceResponse.from(occurrence), actor, deviceId);
+			if (due != null) {
+				break;
+			}
+		}
+		recordEvent("PAYABLE_UPDATED", "FINANCE", id, actor, deviceId, p);
+	}
+
+	/** Apaga a conta e as ocorrências; os pagamentos já feitos ficam nos movimentos. */
+	private void applyPayableDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event,
+			Instant now) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("payable_id"), event.aggregateId()), "payable_id");
+		for (PayableOccurrence occurrence : payableOccurrenceRepository.findByPayableIdOrderByDueDateDesc(id)) {
+			payableOccurrenceRepository.delete(occurrence);
+			recordChange("PAYABLE_OCCURRENCE", occurrence.getId(), "DELETED", deletedData(occurrence.getId(), now),
+					actor, deviceId);
+		}
+		payableRepository.findById(id).ifPresent(payable -> {
+			payableRepository.delete(payable);
+			recordEvent("PAYABLE_DELETED", "FINANCE", id, actor, deviceId, Map.of("payableId", id));
+			recordChange("PAYABLE", id, "DELETED", deletedData(id, now), actor, deviceId);
+		});
+	}
+
+	/** Planos, promoções, produtos e subscrições: apaga e avisa as apps. Já apagado: nada a fazer. */
+	private void applySimpleDelete(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event, Instant now,
+			String field, String entityType, java.util.function.Function<UUID, Boolean> delete) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get(field), event.aggregateId()), field);
+		if (Boolean.TRUE.equals(delete.apply(id))) {
+			recordEvent(entityType + "_DELETED", entityType, id, actor, deviceId, Map.of("id", id));
+			recordChange(entityType, id, "DELETED", deletedData(id, now), actor, deviceId);
+		}
+	}
+
+	private static Map<String, Object> deletedData(UUID id, Instant when) {
+		return Map.of("id", id, "deletedAt", when);
+	}
+
+	/** Apaga a conta; os registos que fez ficam sem autor. Já apagada: nada a fazer. */
+	private void applyCourierDeleted(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
+		requireManager(actor);
+		Map<String, Object> p = payload(event);
+		UUID id = required(uuidOr(p.get("user_id"), event.aggregateId()), "user_id");
+		if (userRepository.existsById(id)) {
+			userAdminService.delete(id, actor, deviceId);
+		}
 	}
 
 	private void applyCourierPassword(String deviceId, AuthenticatedUser actor, SyncEventEnvelope event) {
@@ -1001,12 +1320,7 @@ public class SyncEventProcessor {
 		if (!StringUtils.hasText(code)) {
 			return fallback;
 		}
-		try {
-			return ClientStatus.valueOf(code.trim().toUpperCase());
-		}
-		catch (IllegalArgumentException exception) {
-			throw ApiException.badRequest("INVALID_PAYLOAD", "Estado de cliente inválido: " + code);
-		}
+		return ClientStatus.from(code);
 	}
 
 	private ClientSource clientSource(Object value) {

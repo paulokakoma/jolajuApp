@@ -181,7 +181,8 @@ class DashboardRepository {
       "ELSE -amount END), 0) AS balance FROM finance_movements",
     );
     final clientsFuture = db.rawQuery(
-      "SELECT COUNT(*) AS total FROM clients WHERE status = 'ATIVO'",
+      "SELECT COUNT(*) AS total FROM clients "
+      "WHERE status = 'ATIVO' AND deleted_at IS NULL",
     );
     final payablesFuture = finance.payables(onlyOpen: true);
     final warehouseFuture = bottles.totalsFor(HolderType.armazem);

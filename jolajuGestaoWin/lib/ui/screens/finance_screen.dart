@@ -8,6 +8,7 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/finance.dart';
 import '../../data/repositories/finance_repository.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/kpi_card.dart';
 import '../widgets/section_card.dart';
@@ -224,6 +225,61 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  Future<void> _afterChange(String message) async {
+    widget.onDataChanged();
+    await context.read<AppDependencies>().sync.refreshCounts();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _editMovement(FinanceMovement m) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AddMovementDialog(editing: m),
+    );
+    if (saved == true && mounted) await _afterChange('Movimento guardado.');
+  }
+
+  Future<void> _deleteMovement(FinanceMovement m) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar este movimento?',
+      message:
+          '${m.description} (${Formats.money(m.amount)}) deixa de contar no '
+          'saldo.',
+      confirmLabel: 'Apagar movimento',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await context.read<AppDependencies>().finance.deleteMovement(m);
+    if (mounted) await _afterChange('Movimento apagado.');
+  }
+
+  Future<void> _editPayable(Payable p) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _CreatePayableDialog(editing: p),
+    );
+    if (saved == true && mounted) await _afterChange('Conta a pagar guardada.');
+  }
+
+  Future<void> _deletePayable(Payable p) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar a conta ${p.name}?',
+      message:
+          'A conta e os vencimentos dela deixam de existir. Os pagamentos já '
+          'feitos ficam nos movimentos.',
+      confirmLabel: 'Apagar conta',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await context.read<AppDependencies>().finance.deletePayable(p);
+    if (mounted) await _afterChange('Conta a pagar apagada.');
+  }
+
   Future<void> _openPayDialog(Payable payable) async {
     final paid = await showPayPayableDialog(context, payable);
 
@@ -402,6 +458,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                       ),
                                       DataColumn(label: Text('RESPONSÁVEL')),
                                       DataColumn(label: Text('SINCRONIZAÇÃO')),
+                                      DataColumn(label: Text('AÇÕES')),
                                     ],
                                     rows: [
                                       for (final m in _movements)
@@ -460,6 +517,13 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                             DataCell(
                                               SyncStatusChip(
                                                 syncStatus: m.syncStatus,
+                                              ),
+                                            ),
+                                            DataCell(
+                                              _EditDeleteButtons(
+                                                onEdit: () => _editMovement(m),
+                                                onDelete: () =>
+                                                    _deleteMovement(m),
                                               ),
                                             ),
                                           ],
@@ -545,18 +609,29 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                               ),
                                             ),
                                             DataCell(
-                                              p.status == PayableStatus.paga ||
-                                                      p.status ==
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  if (p.status !=
+                                                          PayableStatus.paga &&
+                                                      p.status !=
                                                           PayableStatus
-                                                              .cancelada
-                                                  ? const Text('—')
-                                                  : TextButton(
+                                                              .cancelada)
+                                                    TextButton(
                                                       onPressed: () =>
                                                           _openPayDialog(p),
                                                       child: const Text(
                                                         'Pagar',
                                                       ),
                                                     ),
+                                                  _EditDeleteButtons(
+                                                    onEdit: () =>
+                                                        _editPayable(p),
+                                                    onDelete: () =>
+                                                        _deletePayable(p),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -570,6 +645,28 @@ class _FinanceScreenState extends State<FinanceScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EditDeleteButtons extends StatelessWidget {
+  const _EditDeleteButtons({required this.onEdit, required this.onDelete});
+
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextButton(onPressed: onEdit, child: const Text('Editar')),
+        TextButton(
+          onPressed: onDelete,
+          style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
+          child: const Text('Apagar'),
+        ),
+      ],
     );
   }
 }
@@ -602,7 +699,10 @@ class _PayableChip extends StatelessWidget {
 }
 
 class _AddMovementDialog extends StatefulWidget {
-  const _AddMovementDialog();
+  const _AddMovementDialog({this.editing});
+
+  /// Movimento a corrigir; `null` regista um novo.
+  final FinanceMovement? editing;
 
   @override
   State<_AddMovementDialog> createState() => _AddMovementDialogState();
@@ -618,6 +718,20 @@ class _AddMovementDialogState extends State<_AddMovementDialog> {
   final _referenceCtrl = TextEditingController();
   bool _saving = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.editing;
+    if (m != null) {
+      _type = m.type;
+      _method = m.paymentMethod;
+      _amountCtrl.text = m.amount.toStringAsFixed(0);
+      _categoryCtrl.text = m.category;
+      _descriptionCtrl.text = m.description;
+      _referenceCtrl.text = m.reference ?? '';
+    }
+  }
 
   @override
   void dispose() {
@@ -638,6 +752,20 @@ class _AddMovementDialogState extends State<_AddMovementDialog> {
       final deps = context.read<AppDependencies>();
       final amount =
           double.tryParse(_amountCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+      final editing = widget.editing;
+      if (editing != null) {
+        await deps.finance.updateMovement(
+          editing,
+          amount: amount,
+          category: _categoryCtrl.text,
+          description: _descriptionCtrl.text,
+          paymentMethod: _method,
+          occurredAt: editing.occurredAt,
+          reference: _referenceCtrl.text,
+        );
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
       await deps.finance.addMovement(
         type: _type,
         amount: amount,
@@ -663,7 +791,11 @@ class _AddMovementDialogState extends State<_AddMovementDialog> {
     return AlertDialog(
       // Em janelas baixas o formulário faz scroll em vez de transbordar.
       scrollable: true,
-      title: const Text('Registar movimento financeiro'),
+      title: Text(
+        widget.editing == null
+            ? 'Registar movimento financeiro'
+            : 'Editar movimento',
+      ),
       content: SizedBox(
         width: JolajuSizes.dialogMd,
         child: Form(
@@ -686,20 +818,22 @@ class _AddMovementDialogState extends State<_AddMovementDialog> {
                         for (final t in MovementType.values)
                           DropdownMenuItem(value: t, child: Text(t.label)),
                       ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() {
-                            _type = value;
-                            if (_type == MovementType.saida &&
-                                _categoryCtrl.text == 'Venda de água') {
-                              _categoryCtrl.text = 'Combustível';
-                            } else if (_type == MovementType.entrada &&
-                                _categoryCtrl.text == 'Combustível') {
-                              _categoryCtrl.text = 'Venda de água';
-                            }
-                          });
-                        }
-                      },
+                      onChanged: widget.editing != null
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() {
+                                  _type = value;
+                                  if (_type == MovementType.saida &&
+                                      _categoryCtrl.text == 'Venda de água') {
+                                    _categoryCtrl.text = 'Combustível';
+                                  } else if (_type == MovementType.entrada &&
+                                      _categoryCtrl.text == 'Combustível') {
+                                    _categoryCtrl.text = 'Venda de água';
+                                  }
+                                });
+                              }
+                            },
                     ),
                   ),
                   const SizedBox(width: JolajuSpacing.x3),
@@ -787,7 +921,10 @@ class _AddMovementDialogState extends State<_AddMovementDialog> {
 }
 
 class _CreatePayableDialog extends StatefulWidget {
-  const _CreatePayableDialog();
+  const _CreatePayableDialog({this.editing});
+
+  /// Conta a corrigir; `null` cria uma nova.
+  final Payable? editing;
 
   @override
   State<_CreatePayableDialog> createState() => _CreatePayableDialogState();
@@ -804,6 +941,21 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
   DateTime _dueDate = DateTime.now().add(const Duration(days: 7));
   bool _saving = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.editing;
+    if (p != null) {
+      _nameCtrl.text = p.name;
+      _payeeCtrl.text = p.payee;
+      _categoryCtrl.text = p.category;
+      _amountCtrl.text = p.estimatedAmount.toStringAsFixed(0);
+      _notesCtrl.text = p.notes ?? '';
+      _type = p.payableType;
+      _dueDate = p.dueDate.toLocal();
+    }
+  }
 
   @override
   void dispose() {
@@ -834,6 +986,19 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
     try {
       final amount =
           double.tryParse(_amountCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+      final editing = widget.editing;
+      if (editing != null) {
+        await context.read<AppDependencies>().finance.updatePayable(
+          editing,
+          name: _nameCtrl.text,
+          payee: _payeeCtrl.text,
+          estimatedAmount: amount,
+          dueDate: _dueDate,
+          notes: _notesCtrl.text,
+        );
+        if (mounted) Navigator.of(context).pop(true);
+        return;
+      }
       await context.read<AppDependencies>().finance.createPayable(
         name: _nameCtrl.text,
         payee: _payeeCtrl.text,
@@ -859,7 +1024,9 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
     return AlertDialog(
       // Em janelas baixas o formulário faz scroll em vez de transbordar.
       scrollable: true,
-      title: const Text('Nova conta a pagar'),
+      title: Text(
+        widget.editing == null ? 'Nova conta a pagar' : 'Editar conta a pagar',
+      ),
       content: SizedBox(
         width: JolajuSizes.dialogMd,
         child: Form(
@@ -900,6 +1067,7 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
                   Expanded(
                     child: TextFormField(
                       controller: _categoryCtrl,
+                      enabled: widget.editing == null,
                       decoration: const InputDecoration(labelText: 'Categoria'),
                     ),
                   ),
@@ -916,9 +1084,11 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
                         for (final t in PayableType.values)
                           DropdownMenuItem(value: t, child: Text(t.label)),
                       ],
-                      onChanged: (value) {
-                        if (value != null) setState(() => _type = value);
-                      },
+                      onChanged: widget.editing != null
+                          ? null
+                          : (value) {
+                              if (value != null) setState(() => _type = value);
+                            },
                     ),
                   ),
                   const SizedBox(width: JolajuSpacing.x3),
@@ -965,7 +1135,13 @@ class _CreatePayableDialogState extends State<_CreatePayableDialog> {
         ),
         FilledButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? 'A guardar...' : 'Criar conta'),
+          child: Text(
+            _saving
+                ? 'A guardar...'
+                : (widget.editing == null
+                      ? 'Criar conta'
+                      : 'Guardar alterações'),
+          ),
         ),
       ],
     );

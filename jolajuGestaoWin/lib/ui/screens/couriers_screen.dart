@@ -10,10 +10,10 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../data/models/managed_user.dart';
 import '../widgets/confirm_dialog.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
 import 'courier_details_screen.dart';
+import 'settings_screen.dart' show changeManagerPassword;
 import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/table_scroll.dart';
@@ -36,14 +36,6 @@ class CouriersScreen extends StatefulWidget {
 class _CouriersScreenState extends State<CouriersScreen> {
   List<ManagedUser> _couriers = const [];
 
-  /// Filtro da lista: todos, só entregadores ou só operadores.
-  UserRole? _filter;
-
-  bool _matches(ManagedUser u) => switch (_filter) {
-    UserRole.operator => u.isOperator,
-    UserRole.courier => u.isCourier,
-    _ => true,
-  };
   bool _loading = true;
 
   @override
@@ -103,15 +95,19 @@ class _CouriersScreenState extends State<CouriersScreen> {
     unawaited(deps.sync.syncNow());
   }
 
-  ManagedUser _with(ManagedUser c, {String? fullName, bool? active}) =>
-      ManagedUser(
-        id: c.id,
-        username: c.username,
-        fullName: fullName ?? c.fullName,
-        roles: c.roles,
-        active: active ?? c.active,
-        email: c.email,
-      );
+  ManagedUser _with(
+    ManagedUser c, {
+    String? fullName,
+    String? username,
+    bool? active,
+  }) => ManagedUser(
+    id: c.id,
+    username: username ?? c.username,
+    fullName: fullName ?? c.fullName,
+    roles: c.roles,
+    active: active ?? c.active,
+    email: c.email,
+  );
 
   Future<void> _run(Future<void> Function() action, String success) async {
     try {
@@ -130,10 +126,10 @@ class _CouriersScreenState extends State<CouriersScreen> {
     }
   }
 
-  Future<void> _create() async {
+  Future<void> _create(UserRole role) async {
     final result = await showDialog<_CourierForm>(
       context: context,
-      builder: (_) => const _CourierDialog(),
+      builder: (_) => _CourierDialog(role: role),
     );
     if (result == null || !mounted) return;
     final courier = ManagedUser(
@@ -174,13 +170,97 @@ class _CouriersScreenState extends State<CouriersScreen> {
       builder: (_) => _CourierDialog(courier: courier),
     );
     if (result == null || !mounted) return;
+    final username = result.username.trim().toLowerCase();
+    final taken = _couriers.any(
+      (c) => c.id != courier.id && c.username.toLowerCase() == username,
+    );
+    if (taken) {
+      showJolajuSnack(
+        context,
+        'Já existe uma conta com o nome de acesso "$username".',
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
     await _run(
       () => _queue(
-        _with(courier, fullName: result.fullName.trim()),
+        _with(courier, fullName: result.fullName.trim(), username: username),
         'COURIER_UPDATED',
-        {'full_name': result.fullName.trim()},
+        {
+          'full_name': result.fullName.trim(),
+          if (username != courier.username) 'username': username,
+        },
       ),
       'Conta de ${result.fullName} atualizada.',
+    );
+  }
+
+  Future<void> _delete(ManagedUser account) async {
+    final role = account.isOperator ? 'operador' : 'entregador';
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar a conta de ${account.fullName}?',
+      message:
+          'A conta deixa de existir e já não consegue entrar. O que o $role '
+          'registou (entregas, vendas, clientes) fica no histórico. Depois '
+          'pode criar outra conta de $role.',
+      confirmLabel: 'Apagar conta',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final deps = context.read<AppDependencies>();
+    await _run(() async {
+      await deps.database.db.transaction((txn) async {
+        await deps.outbox.enqueue(
+          txn,
+          eventType: 'COURIER_DELETED',
+          aggregateType: 'USER',
+          aggregateId: account.id,
+          payload: {'user_id': account.id},
+        );
+        await txn.delete('users', where: 'id = ?', whereArgs: [account.id]);
+      });
+      unawaited(deps.sync.syncNow());
+    }, 'Conta de ${account.fullName} apagada.');
+  }
+
+  Future<void> _editManager() async {
+    final auth = context.read<AuthController>();
+    final name = TextEditingController(text: auth.displayName);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Editar conta do gestor'),
+        content: SizedBox(
+          width: JolajuSizes.dialogSm,
+          child: TextField(
+            controller: name,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Nome completo *'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(name.text.trim()),
+            child: const Text('Guardar alterações'),
+          ),
+        ],
+      ),
+    );
+    name.dispose();
+    if (saved == null || saved.isEmpty || !mounted) return;
+    final error = await auth.changeName(saved);
+    if (!mounted) return;
+    showJolajuSnack(
+      context,
+      error ?? 'Nome do gestor atualizado.',
+      icon: error == null
+          ? Icons.check_circle_outline_rounded
+          : Icons.error_outline_rounded,
     );
   }
 
@@ -234,7 +314,71 @@ class _CouriersScreenState extends State<CouriersScreen> {
         onBack: () => setState(() => _opened = null),
       );
     }
-    final active = _couriers.where((c) => c.active).length;
+    final auth = context.watch<AuthController>();
+    final operators = _couriers.where((c) => c.isOperator).toList();
+    final couriers = _couriers
+        .where((c) => c.isCourier && !c.isOperator)
+        .toList();
+    final code = JolajuTypography.code(Theme.of(context).textTheme.bodyMedium);
+
+    DataRow accountRow(String profile, ManagedUser c) => DataRow(
+      onSelectChanged: c.isCourier ? (_) => setState(() => _opened = c) : null,
+      cells: [
+        DataCell(Text(profile)),
+        DataCell(Text(c.fullName)),
+        DataCell(Text(c.username, style: code)),
+        DataCell(
+          StatusChip(
+            label: c.active ? 'Ativo' : 'Desativado',
+            tone: c.active ? SemanticTone.success : SemanticTone.neutral,
+            icon: c.active ? Icons.check_circle_outline : Icons.block,
+          ),
+        ),
+        DataCell(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => _edit(c),
+                child: const Text('Editar'),
+              ),
+              TextButton(
+                onPressed: () => _resetPassword(c),
+                child: const Text('Mudar palavra-passe'),
+              ),
+              TextButton(
+                onPressed: () => _toggleActive(c),
+                child: Text(c.active ? 'Desativar' : 'Reativar'),
+              ),
+              TextButton(
+                onPressed: () => _delete(c),
+                style: TextButton.styleFrom(
+                  foregroundColor: JolajuColors.danger,
+                ),
+                child: const Text('Apagar'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    DataRow emptyRow(String profile, UserRole role) => DataRow(
+      cells: [
+        DataCell(Text(profile)),
+        const DataCell(Text('Sem conta')),
+        const DataCell(Text('—')),
+        const DataCell(Text('—')),
+        DataCell(
+          FilledButton.tonalIcon(
+            onPressed: _loading ? null : () => _create(role),
+            icon: const Icon(Icons.person_add_alt_outlined, size: 18),
+            label: Text('Criar conta de ${profile.toLowerCase()}'),
+          ),
+        ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.all(JolajuSpacing.x8),
       child: Column(
@@ -242,118 +386,64 @@ class _CouriersScreenState extends State<CouriersScreen> {
         children: [
           Expanded(
             child: SectionCard(
-              title: 'Entregadores e operadores',
-              subtitle: _couriers.isEmpty
-                  ? 'Contas para entrar na app Entregador ou na Gestão'
-                  : '$active ${active == 1 ? 'ativo' : 'ativos'} · '
-                        '${_couriers.length} no total',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SegmentedButton<UserRole?>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: null, label: Text('Todos')),
-                      ButtonSegment(
-                        value: UserRole.courier,
-                        label: Text('Entregadores'),
-                      ),
-                      ButtonSegment(
-                        value: UserRole.operator,
-                        label: Text('Operadores'),
-                      ),
-                    ],
-                    selected: {_filter},
-                    onSelectionChanged: (s) =>
-                        setState(() => _filter = s.first),
-                  ),
-                  const SizedBox(width: JolajuSpacing.x3),
-                  FilledButton.icon(
-                    onPressed: _loading ? null : _create,
-                    icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-                    label: const Text('Nova conta'),
-                  ),
-                ],
-              ),
+              title: 'Equipa',
+              subtitle: 'Um gestor, um operador e um entregador',
               padding: EdgeInsets.zero,
               child: _loading
                   ? const TableSkeleton(columns: 5)
-                  : _couriers.isEmpty
-                  ? EmptyState(
-                      icon: Icons.badge_outlined,
-                      title: 'Ainda não há entregadores',
-                      message:
-                          'Crie uma conta para cada entregador. É com ela que '
-                          'entra na app Entregador e recebe as entregas.',
-                      actionLabel: 'Novo entregador',
-                      onAction: _create,
-                    )
                   : TableScroll(
                       child: DataTable(
                         showCheckboxColumn: false,
                         columns: const [
+                          DataColumn(label: Text('PERFIL')),
                           DataColumn(label: Text('NOME')),
                           DataColumn(label: Text('NOME DE ACESSO')),
-                          DataColumn(label: Text('PERFIL')),
                           DataColumn(label: Text('ESTADO')),
                           DataColumn(label: Text('')),
                         ],
                         rows: [
-                          for (final c in _couriers.where(_matches))
-                            DataRow(
-                              onSelectChanged: (_) =>
-                                  setState(() => _opened = c),
-                              cells: [
-                                DataCell(Text(c.fullName)),
-                                DataCell(
-                                  Text(
-                                    c.username,
-                                    style: JolajuTypography.code(
-                                      Theme.of(context).textTheme.bodyMedium,
+                          DataRow(
+                            cells: [
+                              const DataCell(Text('Gestor')),
+                              DataCell(Text(auth.displayName)),
+                              DataCell(
+                                Text(auth.user?.username ?? '—', style: code),
+                              ),
+                              const DataCell(
+                                StatusChip(
+                                  label: 'Ativo',
+                                  tone: SemanticTone.success,
+                                  icon: Icons.check_circle_outline,
+                                ),
+                              ),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton(
+                                      onPressed: _editManager,
+                                      child: const Text('Editar'),
                                     ),
-                                  ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          changeManagerPassword(context),
+                                      child: const Text('Mudar palavra-passe'),
+                                    ),
+                                  ],
                                 ),
-                                DataCell(
-                                  Text(
-                                    c.isOperator ? 'Operador' : 'Entregador',
-                                  ),
-                                ),
-                                DataCell(
-                                  StatusChip(
-                                    label: c.active ? 'Ativo' : 'Desativado',
-                                    tone: c.active
-                                        ? SemanticTone.success
-                                        : SemanticTone.neutral,
-                                    icon: c.active
-                                        ? Icons.check_circle_outline
-                                        : Icons.block,
-                                  ),
-                                ),
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      TextButton(
-                                        onPressed: () => _edit(c),
-                                        child: const Text('Editar'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => _resetPassword(c),
-                                        child: const Text(
-                                          'Mudar palavra-passe',
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => _toggleActive(c),
-                                        child: Text(
-                                          c.active ? 'Desativar' : 'Reativar',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ),
+                          if (operators.isEmpty)
+                            emptyRow('Operador', UserRole.operator)
+                          else
+                            for (final c in operators)
+                              accountRow('Operador', c),
+                          if (couriers.isEmpty)
+                            emptyRow('Entregador', UserRole.courier)
+                          else
+                            for (final c in couriers)
+                              accountRow('Entregador', c),
                         ],
                       ),
                     ),
@@ -382,7 +472,10 @@ class _CourierForm {
 }
 
 class _CourierDialog extends StatefulWidget {
-  const _CourierDialog({this.courier});
+  const _CourierDialog({this.courier, this.role = UserRole.courier});
+
+  /// Perfil da conta nova (não se escolhe no diálogo).
+  final UserRole role;
 
   /// Entregador a editar; `null` cria um novo.
   final ManagedUser? courier;
@@ -401,7 +494,9 @@ class _CourierDialogState extends State<_CourierDialog> {
   );
   final _password = TextEditingController();
   final _email = TextEditingController();
-  UserRole _role = UserRole.courier;
+  late final UserRole _role = widget.courier == null
+      ? widget.role
+      : (widget.courier!.isOperator ? UserRole.operator : UserRole.courier);
 
   bool get _creating => widget.courier == null;
 
@@ -432,7 +527,11 @@ class _CourierDialogState extends State<_CourierDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text(
-        _creating ? 'Nova conta' : 'Editar ${widget.courier!.fullName}',
+        _creating
+            ? (_role == UserRole.operator
+                  ? 'Nova conta de operador'
+                  : 'Nova conta de entregador')
+            : 'Editar ${widget.courier!.fullName}',
       ),
       content: SizedBox(
         width: JolajuSizes.dialogSm,
@@ -442,23 +541,6 @@ class _CourierDialogState extends State<_CourierDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_creating) ...[
-                SegmentedButton<UserRole>(
-                  segments: const [
-                    ButtonSegment(
-                      value: UserRole.courier,
-                      label: Text('Entregador'),
-                    ),
-                    ButtonSegment(
-                      value: UserRole.operator,
-                      label: Text('Operador'),
-                    ),
-                  ],
-                  selected: {_role},
-                  onSelectionChanged: (s) => setState(() => _role = s.first),
-                ),
-                const SizedBox(height: JolajuSpacing.x3),
-              ],
               TextFormField(
                 controller: _name,
                 autofocus: true,
@@ -469,7 +551,6 @@ class _CourierDialogState extends State<_CourierDialog> {
               const SizedBox(height: JolajuSpacing.x3),
               TextFormField(
                 controller: _username,
-                enabled: _creating,
                 decoration: const InputDecoration(
                   labelText: 'Nome de acesso *',
                   hintText: 'ex.: joao.manuel',

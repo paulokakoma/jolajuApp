@@ -86,6 +86,7 @@ public class UserAdminService {
 		// Contas de entregador (por omissão) ou de operador.
 		boolean operator = request.roles() != null && request.roles().stream()
 				.anyMatch(r -> RoleCode.OPERATOR.name().equalsIgnoreCase(r));
+		requireRoleFree(operator ? RoleCode.OPERATOR : RoleCode.COURIER, null);
 		Set<Role> roles = new HashSet<>(Set.of(operator ? role(RoleCode.OPERATOR) : courierRole()));
 		User user = id == null
 				? User.create(username, blankToNull(request.email()),
@@ -107,9 +108,23 @@ public class UserAdminService {
 		if (request.email() != null) {
 			user.changeEmail(blankToNull(request.email()));
 		}
+		if (request.username() != null && !request.username().isBlank()) {
+			String username = request.username().trim().toLowerCase(Locale.ROOT);
+			if (!username.matches("^[a-z0-9._-]{3,60}$")) {
+				throw ApiException.badRequest("INVALID_USERNAME",
+						"Use apenas letras, números, ponto, hífen ou sublinhado (3 a 60).");
+			}
+			userRepository.findByUsernameIgnoreCase(username)
+					.filter(other -> !other.getId().equals(id))
+					.ifPresent(other -> {
+						throw ApiException.conflict("USERNAME_TAKEN", "Já existe um utilizador com este nome de acesso.");
+					});
+			user.changeUsername(username);
+		}
 		// Só se troca entre Entregador e Operador.
 		if (request.roles() != null && !request.roles().isEmpty()) {
 			boolean operator = request.roles().stream().anyMatch(r -> RoleCode.OPERATOR.name().equalsIgnoreCase(r));
+			requireRoleFree(operator ? RoleCode.OPERATOR : RoleCode.COURIER, id);
 			user.replaceRoles(new HashSet<>(Set.of(operator ? role(RoleCode.OPERATOR) : courierRole())));
 		}
 		if (request.status() != null) {
@@ -152,6 +167,17 @@ public class UserAdminService {
 		}
 		userRepository.delete(user);
 		userRepository.flush();
+	}
+
+	/** Só existe uma conta de entregador e uma de operador. */
+	private void requireRoleFree(RoleCode code, UUID except) {
+		boolean taken = userRepository.findByRole(code).stream()
+				.anyMatch(u -> !u.getId().equals(except) && !u.roleCodes().contains(RoleCode.ADMIN.name()));
+		if (taken) {
+			throw ApiException.conflict("ROLE_TAKEN", code == RoleCode.OPERATOR
+					? "Já existe uma conta de operador. Altere-a ou apague-a."
+					: "Já existe uma conta de entregador. Altere-a ou apague-a.");
+		}
 	}
 
 	private void publish(String eventType, String operation, User user, AuthenticatedUser actor,

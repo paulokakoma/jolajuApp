@@ -9,10 +9,11 @@ import '../../core/theme/app_theme.dart';
 import '../../data/remote/gestao_api.dart';
 import '../forms.dart';
 import '../widgets/common.dart';
+import 'settings_page.dart';
 
-/// Contas de entregadores e operadores: criar, editar, desativar e mudar a
-/// palavra-passe.
-/// Fica no telemóvel e segue pela fila de sincronização.
+/// Equipa: uma conta de Gestor, uma de Operador e uma de Entregador.
+/// Cada conta cria-se, altera-se e apaga-se aqui; fica no telemóvel e segue
+/// pela fila de sincronização.
 class CouriersPage extends StatefulWidget {
   const CouriersPage({super.key});
 
@@ -22,6 +23,9 @@ class CouriersPage extends StatefulWidget {
 
 class _CouriersPageState extends State<CouriersPage> {
   int _revision = 0;
+
+  static String _roleLabel(String role) =>
+      role == 'OPERATOR' ? 'operador' : 'entregador';
 
   Future<void> _run(Future<void> Function() action, String done) async {
     try {
@@ -38,13 +42,13 @@ class _CouriersPageState extends State<CouriersPage> {
     if (mounted) setState(() => _revision++);
   }
 
-  Future<void> _edit([Json? courier]) async {
-    final result = await showFormSheet<(String, String, String?, String)>(
+  Future<void> _edit(String role, [Json? courier]) async {
+    final result = await showFormSheet<(String, String, String?)>(
       context,
-      _CourierForm(courier: courier),
+      _CourierForm(courier: courier, role: role),
     );
     if (result == null || !mounted) return;
-    final (name, username, password, role) = result;
+    final (name, username, password) = result;
     final services = context.read<AppServices>();
     await _run(
       () async {
@@ -112,104 +116,127 @@ class _CouriersPageState extends State<CouriersPage> {
     );
   }
 
-  Future<void> _actions(Json courier) async {
+  Future<void> _delete(Json courier) async {
+    final name = courier.str('fullName', courier.str('username'));
+    final ok = await confirmDelete(
+      context,
+      'Apagar a conta de $name?',
+      'A conta deixa de entrar nas apps. As entregas e vendas que fez ficam.',
+      label: 'Apagar conta',
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppServices>().api;
+    await _run(
+      () => api.deleteCourier(courier.str('id')),
+      'Conta de $name apagada.',
+    );
+  }
+
+  Future<void> _actions(String role, Json courier) async {
     final active = courier.str('status', 'ACTIVE') == 'ACTIVE';
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Editar'),
-              onTap: () => Navigator.pop(context, 'edit'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.password_outlined),
-              title: const Text('Mudar palavra-passe'),
-              onTap: () => Navigator.pop(context, 'password'),
-            ),
-            ListTile(
-              leading: Icon(active ? Icons.block : Icons.check_circle_outline),
-              title: Text(active ? 'Desativar' : 'Reativar'),
-              onTap: () => Navigator.pop(context, 'toggle'),
-            ),
-          ],
+    final choice = await pickAction(
+      context,
+      courier.str('fullName', courier.str('username')),
+      [
+        ('edit', 'Editar', Icons.edit_outlined, false),
+        ('password', 'Mudar palavra-passe', Icons.password_outlined, false),
+        (
+          'toggle',
+          active ? 'Desativar' : 'Reativar',
+          active ? Icons.block : Icons.check_circle_outline,
+          false,
         ),
-      ),
+        ('delete', 'Apagar', Icons.delete_outline, true),
+      ],
     );
     if (!mounted) return;
     switch (choice) {
       case 'edit':
-        await _edit(courier);
+        await _edit(role, courier);
       case 'password':
         await _password(courier);
       case 'toggle':
         await _toggle(courier);
+      case 'delete':
+        await _delete(courier);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final api = context.read<AppServices>().api;
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Conta'),
-      ),
-      body: AsyncView<List<Json>>(
-        key: ValueKey(_revision),
-        load: api.allCouriers,
-        builder: (context, couriers, reload) {
-          if (couriers.isEmpty) {
-            return const MessageView(
-              icon: Icons.delivery_dining_outlined,
-              title: 'Ainda não há contas',
+    final manager = context.read<AppServices>().session.user;
+    return AsyncView<List<Json>>(
+      key: ValueKey(_revision),
+      load: api.allCouriers,
+      builder: (context, accounts, reload) {
+        Json? of(String role) => accounts
+            .where(
+              (u) => (u['roles'] as List? ?? const ['COURIER']).contains(role),
+            )
+            .firstOrNull;
+
+        Widget slot(String role, String title) {
+          final account = of(role);
+          if (account == null) {
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(title),
+              subtitle: const Text('Sem conta'),
+              trailing: FilledButton(
+                onPressed: () => _edit(role),
+                child: const Text('Criar conta'),
+              ),
             );
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            children: [
-              Panel(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Column(
-                  children: [
-                    for (final c in couriers)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(c.str('fullName', c.str('username'))),
-                        subtitle: Text(
-                          '${c.str('username')} · '
-                          '${GestaoApi.isCourier(c) ? 'Entregador' : 'Operador'}',
-                        ),
-                        trailing: StatusPill(
-                          c.str('status', 'ACTIVE') == 'ACTIVE'
-                              ? 'Ativo'
-                              : 'Inativo',
-                          tone: c.str('status', 'ACTIVE') == 'ACTIVE'
-                              ? Tone.success
-                              : Tone.neutral,
-                        ),
-                        onTap: () => _actions(c),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+          final active = account.str('status', 'ACTIVE') == 'ACTIVE';
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('$title · ${account.str('fullName')}'),
+            subtitle: Text(account.str('username')),
+            trailing: StatusPill(
+              active ? 'Ativo' : 'Inativo',
+              tone: active ? Tone.success : Tone.neutral,
+            ),
+            onTap: () => _actions(role, account),
           );
-        },
-      ),
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Panel(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Gestor · ${manager?.fullName ?? ''}'),
+                    subtitle: Text(manager?.username ?? ''),
+                    trailing: TextButton(
+                      onPressed: () => changeManagerPassword(context),
+                      child: const Text('Palavra-passe'),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  slot('OPERATOR', 'Operador'),
+                  const Divider(height: 1),
+                  slot('COURIER', 'Entregador'),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _CourierForm extends StatefulWidget {
-  const _CourierForm({this.courier});
+  const _CourierForm({this.courier, required this.role});
 
   final Json? courier;
+  final String role;
 
   @override
   State<_CourierForm> createState() => _CourierFormState();
@@ -223,7 +250,6 @@ class _CourierFormState extends State<_CourierForm> {
     text: widget.courier?.str('username') ?? '',
   );
   final _password = TextEditingController();
-  String _role = 'COURIER';
   String? _error;
 
   bool get _creating => widget.courier == null;
@@ -243,49 +269,32 @@ class _CourierFormState extends State<_CourierForm> {
       setState(() => _error = 'Indique o nome.');
       return;
     }
-    if (_creating) {
-      if (!RegExp(r'^[a-z0-9._-]{3,60}$').hasMatch(username)) {
-        setState(
-          () => _error = 'Utilizador: 3 ou mais letras, números, ponto, hífen ou sublinhado.',
-        );
-        return;
-      }
-      if (_password.text.length < 6) {
-        setState(
-          () => _error = 'A palavra-passe tem de ter pelo menos 6 caracteres.',
-        );
-        return;
-      }
+    if (!RegExp(r'^[a-z0-9._-]{3,60}$').hasMatch(username)) {
+      setState(
+        () => _error = 'Utilizador: 3 ou mais letras, números, ponto, hífen ou sublinhado.',
+      );
+      return;
     }
-    Navigator.pop(context, (
-      name,
-      username,
-      _creating ? _password.text : null,
-      _role,
-    ));
+    if (_creating && _password.text.length < 6) {
+      setState(
+        () => _error = 'A palavra-passe tem de ter pelo menos 6 caracteres.',
+      );
+      return;
+    }
+    Navigator.pop(context, (name, username, _creating ? _password.text : null));
   }
 
   @override
   Widget build(BuildContext context) {
+    final role = _CouriersPageState._roleLabel(widget.role);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          _creating ? 'Nova conta' : 'Editar conta',
+          _creating ? 'Conta de $role' : 'Editar conta de $role',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 16),
-        if (_creating) ...[
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'COURIER', label: Text('Entregador')),
-              ButtonSegment(value: 'OPERATOR', label: Text('Operador')),
-            ],
-            selected: {_role},
-            onSelectionChanged: (s) => setState(() => _role = s.first),
-          ),
-          const SizedBox(height: 12),
-        ],
         TextField(
           controller: _name,
           textCapitalization: TextCapitalization.words,
@@ -294,7 +303,6 @@ class _CourierFormState extends State<_CourierForm> {
         const SizedBox(height: 12),
         TextField(
           controller: _username,
-          enabled: _creating,
           autocorrect: false,
           decoration: const InputDecoration(
             labelText: 'Utilizador (para entrar na app)',

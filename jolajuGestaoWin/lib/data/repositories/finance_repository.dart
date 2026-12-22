@@ -157,6 +157,162 @@ class FinanceRepository {
     return movement;
   }
 
+  /// Corrige um movimento (valor, data, categoria, descrição, método, referência).
+  Future<void> updateMovement(
+    FinanceMovement movement, {
+    required double amount,
+    required String category,
+    required String description,
+    required PaymentMethod paymentMethod,
+    required DateTime occurredAt,
+    String? reference,
+  }) async {
+    if (amount <= 0) {
+      throw const AppException(
+        'O valor tem de ser maior do que zero.',
+        code: 'INVALID_AMOUNT',
+      );
+    }
+    if (description.trim().isEmpty) {
+      throw const AppException(
+        'Indique uma descrição.',
+        code: 'DESCRIPTION_REQUIRED',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    final values = {
+      'amount': amount,
+      'category': category.trim(),
+      'description': description.trim(),
+      'payment_method': paymentMethod.code,
+      'occurred_at': occurredAt.toUtc().toIso8601String(),
+      'reference': _nullIfEmpty(reference),
+    };
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'finance_movements',
+        {...values, 'sync_status': 'PENDENTE'},
+        where: 'id = ?',
+        whereArgs: [movement.id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.financeMovementUpdated,
+        aggregateType: 'FINANCE_MOVEMENT',
+        aggregateId: movement.id,
+        payload: {'movement_id': movement.id, ...values},
+        occurredAt: now,
+      );
+    });
+  }
+
+  Future<void> deleteMovement(FinanceMovement movement) async {
+    await database.db.transaction((txn) async {
+      await txn.delete(
+        'finance_movements',
+        where: 'id = ?',
+        whereArgs: [movement.id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.financeMovementDeleted,
+        aggregateType: 'FINANCE_MOVEMENT',
+        aggregateId: movement.id,
+        payload: {'movement_id': movement.id},
+        occurredAt: DateTime.now().toUtc(),
+      );
+    });
+  }
+
+  /// Corrige nome, beneficiário, valor, vencimento e notas da conta a pagar.
+  Future<void> updatePayable(
+    Payable payable, {
+    required String name,
+    required String payee,
+    required double estimatedAmount,
+    required DateTime dueDate,
+    String? notes,
+  }) async {
+    if (name.trim().isEmpty || payee.trim().isEmpty) {
+      throw const AppException(
+        'Indique o nome e o beneficiário da conta.',
+        code: 'NAME_REQUIRED',
+      );
+    }
+    if (estimatedAmount <= 0) {
+      throw const AppException(
+        'O valor previsto tem de ser positivo.',
+        code: 'INVALID_AMOUNT',
+      );
+    }
+    final payableId = payable.templateId ?? payable.id;
+    final keepAlert = payable.dueDate.difference(payable.alertDate);
+    final due = dueDate.toUtc();
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'payables',
+        {
+          'name': name.trim(),
+          'payee': payee.trim(),
+          'notes': _nullIfEmpty(notes),
+        },
+        where: 'id = ? OR payable_id = ?',
+        whereArgs: [payableId, payableId],
+      );
+      await txn.update(
+        'payables',
+        {
+          'estimated_amount': estimatedAmount,
+          'due_date': due.toIso8601String(),
+          'alert_date': due.subtract(keepAlert).toIso8601String(),
+          'sync_status': 'PENDENTE',
+        },
+        where: 'id = ?',
+        whereArgs: [payable.id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.payableUpdated,
+        aggregateType: 'PAYABLE',
+        aggregateId: payableId,
+        payload: {
+          'payable_id': payableId,
+          'name': name.trim(),
+          'payee': payee.trim(),
+          'estimated_amount': estimatedAmount,
+          'due_date': due.toIso8601String(),
+          'notes': _nullIfEmpty(notes),
+        },
+        occurredAt: DateTime.now().toUtc(),
+      );
+    });
+  }
+
+  /// Apaga a conta e todas as ocorrências. Os pagamentos ficam nos movimentos.
+  Future<void> deletePayable(Payable payable) async {
+    final payableId = payable.templateId ?? payable.id;
+    await database.db.transaction((txn) async {
+      await txn.delete(
+        'payables',
+        where: 'id = ? OR payable_id = ?',
+        whereArgs: [payableId, payableId],
+      );
+      await txn.delete(
+        'remote_payables',
+        where: 'id = ?',
+        whereArgs: [payableId],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.payableDeleted,
+        aggregateType: 'PAYABLE',
+        aggregateId: payableId,
+        payload: {'payable_id': payableId},
+        occurredAt: DateTime.now().toUtc(),
+      );
+    });
+  }
+
   Future<List<Payable>> payables({bool onlyOpen = false}) async {
     final rows = await database.db.query(
       'payables',

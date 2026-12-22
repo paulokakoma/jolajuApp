@@ -13,6 +13,7 @@ import com.jolaju.backend.bottle.dto.BottleMovementResponse;
 import com.jolaju.backend.bottle.dto.BottleOccurrenceResponse;
 import com.jolaju.backend.bottle.dto.BottleResponse;
 import com.jolaju.backend.bottle.dto.BottleTypeRequest;
+import com.jolaju.backend.bottle.dto.BottleUpdateRequest;
 import com.jolaju.backend.bottle.dto.BottleTypeResponse;
 import com.jolaju.backend.bottle.dto.CollectUnidentifiedRequest;
 import com.jolaju.backend.bottle.dto.ResolveOccurrenceRequest;
@@ -30,6 +31,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -85,6 +87,24 @@ public class BottleController {
 	@Operation(summary = "Obter garrafão")
 	public BottleResponse get(@PathVariable UUID id) {
 		return service.getBottle(id);
+	}
+
+	@PatchMapping("/{id}")
+	@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+	@Operation(summary = "Alterar garrafão (código, tipo, condição)")
+	public BottleResponse update(@PathVariable UUID id, @Valid @RequestBody BottleUpdateRequest request,
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+		return service.updateBottle(id, request, actor, device(deviceId));
+	}
+
+	@DeleteMapping("/{id}")
+	@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+	@Operation(summary = "Apagar garrafão (os movimentos ficam)")
+	public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+		service.deleteBottle(id, actor, device(deviceId));
+		return ResponseEntity.noContent().build();
 	}
 
 	@GetMapping("/{id}/movements")

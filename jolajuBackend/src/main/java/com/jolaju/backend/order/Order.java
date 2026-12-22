@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+/** Apagar marca deleted_at; a linha deixa de aparecer em todas as consultas. */
+@org.hibernate.annotations.SoftDelete(strategy = org.hibernate.annotations.SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
 @Entity
 @Table(name = "orders")
 public class Order {

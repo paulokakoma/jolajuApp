@@ -11,6 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+/** Apagar marca deleted_at; a linha deixa de aparecer em todas as consultas. */
+@org.hibernate.annotations.SoftDelete(strategy = org.hibernate.annotations.SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
 @Entity
 @Table(name = "deliveries")
 public class Delivery {
@@ -49,6 +51,8 @@ public class Delivery {
 	public Delivery(UUID id, String code, UUID orderId, UUID courierId, DeliveryStatus status, Instant scheduledFor, String notes, Instant now) {
 		this.id = id; this.code = code; this.orderId = orderId; this.courierId = courierId; this.status = status; this.scheduledFor = scheduledFor; this.notes = notes; this.createdAt = now; this.updatedAt = now;
 	}
+	/** Nova data marcada pela gestão (sem mudar o estado). */
+	public void schedule(Instant when, Instant now) { this.scheduledFor = when; this.rescheduledFor = null; this.updatedAt = now; }
 	public void assignCourier(UUID courierId, Instant now) { this.courierId = courierId; this.updatedAt = now; }
 	public void start(Instant now) { this.status = DeliveryStatus.EM_ROTA; this.startedAt = now; this.updatedAt = now; }
 	public void complete(DeliveryStatus status, Instant now) { this.status = status; this.completedAt = now; this.updatedAt = now; }

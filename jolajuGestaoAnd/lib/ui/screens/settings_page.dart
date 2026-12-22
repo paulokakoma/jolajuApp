@@ -6,6 +6,7 @@ import '../../core/api/api_error.dart';
 import '../../core/auth/session_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/remote/gestao_api.dart';
+import '../forms.dart';
 import '../widgets/common.dart';
 
 /// Categorias financeiras (entradas e saídas), editáveis sem rede.
@@ -85,6 +86,24 @@ class _CategoriesPageState extends State<CategoriesPage> {
     }
   }
 
+  Future<void> _delete(Json category) async {
+    final name = category.str('name');
+    final ok = await confirmDelete(
+      context,
+      'Apagar a categoria $name?',
+      'Deixa de aparecer nas listas. Os movimentos já registados com ela '
+          'ficam como estão.',
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppServices>().api;
+    final done = await runAndNotify(
+      context,
+      () => api.deleteCategory(category.str('id')),
+      'Categoria $name apagada.',
+    );
+    if (done) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _items;
@@ -124,7 +143,20 @@ class _CategoriesPageState extends State<CategoriesPage> {
             for (final c in list)
               ListTile(
                 title: Text(c.str('name')),
-                trailing: const Icon(Icons.edit_outlined, size: 20),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.edit_outlined, size: 20),
+                    IconButton(
+                      tooltip: 'Apagar categoria',
+                      onPressed: () => _delete(c),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: AppTheme.danger,
+                      ),
+                    ),
+                  ],
+                ),
                 onTap: () => _edit(category: c),
               ),
           ],

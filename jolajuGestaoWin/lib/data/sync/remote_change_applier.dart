@@ -35,6 +35,10 @@ class RemoteChangeApplier {
     if (_text(data['id']) == null) return false;
 
     final db = database.db;
+    final operation = (change['operation'] ?? '').toString().toUpperCase();
+    if (operation == 'DELETED' && type != 'CLIENT') {
+      return db.transaction((txn) => _applyDeleted(txn, type, data));
+    }
     return db.transaction((txn) async {
       switch (type) {
         case 'USER':
@@ -43,6 +47,7 @@ class RemoteChangeApplier {
           await _upsert(txn, 'clients', {
             ...Client.fromApiJson(data).toDbMap(),
             'customer_type': ?_text(data['customerType']),
+            'deleted_at': _text(data['deletedAt']),
           });
         case 'ORDER':
           await _applyOrder(txn, data);
@@ -63,6 +68,30 @@ class RemoteChangeApplier {
       }
       return true;
     });
+  }
+
+  /// Registo apagado noutro aparelho: sai também daqui.
+  Future<bool> _applyDeleted(
+    Transaction txn,
+    String type,
+    Map<String, dynamic> data,
+  ) async {
+    final id = _text(data['id'])!;
+    final table = switch (type) {
+      'ORDER' => 'orders',
+      'DELIVERY' => 'deliveries',
+      'FINANCIAL_MOVEMENT' => 'finance_movements',
+      'FINANCE_CATEGORY' => 'finance_categories',
+      'PAYABLE' => 'remote_payables',
+      'PAYABLE_OCCURRENCE' => 'payables',
+      _ => null,
+    };
+    if (table == null) return false;
+    await txn.delete(table, where: 'id = ?', whereArgs: [id]);
+    if (type == 'PAYABLE') {
+      await txn.delete('payables', where: 'payable_id = ?', whereArgs: [id]);
+    }
+    return true;
   }
 
   // ------------------------------------------------------------- Utilizadores

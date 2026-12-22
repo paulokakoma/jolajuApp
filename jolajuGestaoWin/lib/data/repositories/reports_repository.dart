@@ -536,7 +536,8 @@ class ReportsRepository {
     Future<int> count(String where, [List<Object?> args = const []]) async =>
         _int(
           (await db.rawQuery(
-            'SELECT COUNT(*) AS n FROM clients WHERE $where',
+            'SELECT COUNT(*) AS n FROM clients '
+            'WHERE deleted_at IS NULL AND ($where)',
             args,
           )).first['n'],
         );
@@ -552,11 +553,13 @@ class ReportsRepository {
       'SELECT block AS zone, COUNT(*) AS total, '
       "SUM(CASE WHEN status = 'ATIVO' THEN 1 ELSE 0 END) AS active, "
       'SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END) '
-      'AS fresh FROM clients GROUP BY block ORDER BY total DESC',
+      'AS fresh FROM clients WHERE deleted_at IS NULL '
+      'GROUP BY block ORDER BY total DESC',
       [_iso(r.start), _iso(r.end)],
     );
     final details = await db.rawQuery(
-      'SELECT * FROM clients WHERE created_at >= ? AND created_at < ? '
+      'SELECT * FROM clients WHERE deleted_at IS NULL '
+      'AND created_at >= ? AND created_at < ? '
       'ORDER BY created_at DESC LIMIT $_detailLimit',
       [_iso(r.start), _iso(r.end)],
     );

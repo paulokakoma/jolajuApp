@@ -130,6 +130,52 @@ class _ClientPageState extends State<ClientPage> {
     );
   }
 
+  Future<void> _edit() async {
+    final api = context.read<AppServices>().api;
+    final current = await api.client(_id);
+    if (!mounted) return;
+    final saved = await showFormSheet<bool>(
+      context,
+      NewClientForm(editing: current),
+    );
+    if (saved == true && mounted) setState(() => _revision++);
+  }
+
+  Future<void> _delete() async {
+    final name = widget.client.str('name');
+    final ok = await confirmDelete(
+      context,
+      'Apagar $name?',
+      'O cliente deixa de aparecer e a subscrição ativa termina. As '
+          'encomendas, entregas e pagamentos dele ficam (pode apagá-los um a um).',
+      label: 'Apagar cliente',
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppServices>().api;
+    final navigator = Navigator.of(context);
+    final done = await runAndNotify(
+      context,
+      () => api.deleteClient(_id),
+      '$name apagado.',
+    );
+    if (done) navigator.pop(true);
+  }
+
+  Future<void> _deleteSubscription(Json sub) async {
+    final ok = await confirmDelete(
+      context,
+      'Apagar a subscrição?',
+      'A subscrição termina (as entregas futuras são canceladas) e deixa de '
+          'aparecer. As entregas já feitas ficam.',
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppServices>().api;
+    await _run(
+      () => api.deleteSubscription(sub.str('id')),
+      'Subscrição apagada.',
+    );
+  }
+
   Future<void> _assignBottle(Json client) async {
     final done = await proposeFirstBottle(context, client);
     if (done && mounted) setState(() => _revision++);
@@ -174,6 +220,16 @@ class _ClientPageState extends State<ClientPage> {
             tooltip: 'Enviar SMS',
             onPressed: () => sendSmsToClient(context, widget.client),
             icon: const Icon(Icons.sms_outlined),
+          ),
+          IconButton(
+            tooltip: 'Editar cliente',
+            onPressed: _busy ? null : _edit,
+            icon: const Icon(Icons.edit_outlined),
+          ),
+          IconButton(
+            tooltip: 'Apagar cliente',
+            onPressed: _busy ? null : _delete,
+            icon: const Icon(Icons.delete_outline, color: AppTheme.danger),
           ),
         ],
       ),
@@ -292,6 +348,11 @@ class _ClientPageState extends State<ClientPage> {
               TextButton(
                 onPressed: _busy ? null : () => _end(sub),
                 child: const Text('Terminar'),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => _deleteSubscription(sub),
+                style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
+                child: const Text('Apagar'),
               ),
             ],
           ),

@@ -128,7 +128,53 @@ class OfflineCatalog {
     return list.take(size).toList();
   }
 
+  /// Todos os garrafões não apagados, por código.
+  Future<List<Map<String, dynamic>>> allBottles() async =>
+      (await _all(bottle)).where((b) => b['deletedAt'] == null).toList()
+        ..sort((a, b) => '${a['code']}'.compareTo('${b['code']}'));
+
   // ---------------------------------------------------------------- Escrita
+
+  /// Corrige a etiqueta e a condição de um garrafão.
+  Future<void> updateBottle(
+    Map<String, dynamic> current, {
+    required String code,
+    required String condition,
+  }) async {
+    final id = current['id'].toString();
+    final cleanCode = code.trim().toUpperCase();
+    final taken = (await allBottles()).any(
+      (b) => b['id'] != id && '${b['code']}'.toUpperCase() == cleanCode,
+    );
+    if (taken) {
+      throw const FormatException('Já existe outro garrafão com este código.');
+    }
+    await _write(
+      bottle,
+      id,
+      {...current, 'code': cleanCode, 'condition': condition},
+      'BOTTLE_UPDATED',
+      'BOTTLE',
+      {'bottle_id': id, 'code': cleanCode, 'condition': condition},
+    );
+  }
+
+  /// Apaga o garrafão: sai do stock; os movimentos antigos ficam.
+  Future<void> deleteBottle(Map<String, dynamic> current) async {
+    final id = current['id'].toString();
+    await _write(
+      bottle,
+      id,
+      {
+        ...current,
+        'active': false,
+        'deletedAt': DateTime.now().toUtc().toIso8601String(),
+      },
+      'BOTTLE_DELETED',
+      'BOTTLE',
+      {'bottle_id': id},
+    );
+  }
 
   /// Grava localmente e põe o evento na outbox, na mesma transação.
   Future<void> _write(
@@ -275,6 +321,45 @@ class OfflineCatalog {
     );
   }
 
+  /// Apaga o plano. As subscrições já feitas guardam os valores dele.
+  Future<void> deletePlan(String id) =>
+      _delete(plan, id, 'PLAN_DELETED', 'PLAN', 'plan_id');
+
+  Future<void> deletePromotion(String id) =>
+      _delete(promotion, id, 'PROMOTION_DELETED', 'PROMOTION', 'promotion_id');
+
+  /// Apaga a subscrição (o servidor termina-a antes, se estiver ativa).
+  Future<void> deleteSubscription(String id) => _delete(
+    subscription,
+    id,
+    'SUBSCRIPTION_DELETED',
+    'SUBSCRIPTION',
+    'subscription_id',
+  );
+
+  Future<void> _delete(
+    String type,
+    String id,
+    String eventType,
+    String aggregateType,
+    String field,
+  ) async {
+    await database.db.transaction((txn) async {
+      await txn.delete(
+        'entities',
+        where: 'type = ? AND id = ?',
+        whereArgs: [type, id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: eventType,
+        aggregateType: aggregateType,
+        aggregateId: id,
+        payload: {field: id},
+      );
+    });
+  }
+
   Future<void> extraDelivery(String id, DateTime date, int bottles) => _write(
     subscription,
     id,
@@ -333,10 +418,29 @@ class OfflineCatalog {
         bottle: await api.allBottles(),
       };
       await database.db.transaction((txn) async {
+        // O que este aparelho ainda não enviou mantém-se como está.
+        final pending = {
+          for (final r in await txn.query(
+            'outbox',
+            columns: ['aggregate_id'],
+            where: "status IN ('PENDENTE', 'ENVIADO')",
+          ))
+            r['aggregate_id'].toString(),
+        };
+        // O que foi apagado noutro aparelho deixa de vir do servidor.
+        final marks = pending.map((_) => '?').join(',');
+        await txn.delete(
+          'entities',
+          where:
+              'type IN (?, ?, ?, ?)${pending.isEmpty ? '' : ' AND id NOT IN ($marks)'}',
+          whereArgs: [plan, promotion, subscription, bottle, ...pending],
+        );
         for (final e in lists.entries) {
           for (final item in e.value) {
             final id = item['id']?.toString();
-            if (id != null && id.isNotEmpty) await _put(txn, e.key, id, item);
+            if (id == null || id.isEmpty) continue;
+            if (pending.contains(id)) continue;
+            await _put(txn, e.key, id, item);
           }
         }
       });

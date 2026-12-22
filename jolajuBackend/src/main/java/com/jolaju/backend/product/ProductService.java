@@ -37,6 +37,14 @@ public class ProductService {
 		return ProductResponse.from(repository.save(product));
 	}
 	@Transactional(readOnly = true)
+	@Transactional
+	public boolean delete(UUID id) {
+		return repository.findById(id).map(p -> {
+			repository.delete(p);
+			return true;
+		}).orElse(false);
+	}
+
 	public List<ProductResponse> list() { return repository.findAll().stream().map(ProductResponse::from).toList(); }
 	@Transactional(readOnly = true)
 	public ProductResponse get(UUID id) { return ProductResponse.from(repository.findById(id).orElseThrow(() -> ApiException.notFound("PRODUCT_NOT_FOUND", "Produto não encontrado."))); }

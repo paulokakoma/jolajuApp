@@ -1,6 +1,5 @@
+/// Um cliente está ativo ou inativo.
 enum ClientStatus {
-  prospecto('PROSPECTO', 'Prospecto'),
-  interessado('INTERESSADO', 'Interessado'),
   ativo('ATIVO', 'Ativo'),
   inativo('INATIVO', 'Inativo');
 
@@ -8,12 +7,9 @@ enum ClientStatus {
   final String code;
   final String label;
 
-  static ClientStatus fromCode(String? code) {
-    return ClientStatus.values.firstWhere(
-      (status) => status.code == code,
-      orElse: () => ClientStatus.prospecto,
-    );
-  }
+  /// Estados antigos (PROSPECTO, INTERESSADO) contam como ativo.
+  static ClientStatus fromCode(String? code) =>
+      code == inativo.code ? inativo : ativo;
 }
 
 enum ClientSource {

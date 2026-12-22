@@ -1,6 +1,8 @@
 package com.jolaju.backend.finance;
 import java.math.BigDecimal; import java.time.Instant; import java.time.LocalDate; import java.util.UUID;
 import jakarta.persistence.*;
+/** Apagar marca deleted_at; a linha deixa de aparecer em todas as consultas. */
+@org.hibernate.annotations.SoftDelete(strategy = org.hibernate.annotations.SoftDeleteType.TIMESTAMP, columnName = "deleted_at")
 @Entity @Table(name="payable_occurrences")
 public class PayableOccurrence {
 	@Id private UUID id;

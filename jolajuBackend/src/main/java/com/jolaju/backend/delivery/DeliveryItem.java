@@ -33,6 +33,7 @@ public class DeliveryItem {
 		this.id = id; this.delivery = delivery; this.orderItemId = orderItemId; this.productId = productId; this.description = description; this.quantityOrdered = quantityOrdered; this.quantityDelivered = 0;
 	}
 	public void deliver(int quantity) { this.quantityDelivered = quantity; }
+	public void reorder(String description, int quantity) { this.description = description; this.quantityOrdered = quantity; }
 	public UUID getId() { return id; }
 	public Delivery getDelivery() { return delivery; }
 	public UUID getOrderItemId() { return orderItemId; }

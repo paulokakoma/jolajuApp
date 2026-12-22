@@ -188,6 +188,24 @@ class _DeliveryCard extends StatelessWidget {
               ],
             ),
           ],
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => editOrder(context, delivery.str('orderId')),
+                child: const Text('Editar'),
+              ),
+              TextButton(
+                onPressed: () => deleteOrder(
+                  context,
+                  orderId: delivery.str('orderId'),
+                  code: delivery.str('code'),
+                ),
+                style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
+                child: const Text('Apagar'),
+              ),
+            ],
+          ),
         ],
       ),
     );

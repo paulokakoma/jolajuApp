@@ -181,6 +181,27 @@ class _AccountCardState extends State<_AccountCard> {
   }
 }
 
+/// Muda a palavra-passe do gestor (pede a atual). Usado também no ecrã Equipa.
+Future<void> changeManagerPassword(BuildContext context) async {
+  final result = await showDialog<(String, String)>(
+    context: context,
+    builder: (_) => const _PasswordDialog(),
+  );
+  if (result == null || !context.mounted) return;
+  final error = await context.read<AuthController>().changePassword(
+    currentPassword: result.$1,
+    newPassword: result.$2,
+  );
+  if (!context.mounted) return;
+  showJolajuSnack(
+    context,
+    error ?? 'Palavra-passe alterada.',
+    icon: error == null
+        ? Icons.check_circle_outline_rounded
+        : Icons.error_outline_rounded,
+  );
+}
+
 class _PasswordDialog extends StatefulWidget {
   const _PasswordDialog();
 
@@ -377,6 +398,39 @@ class _ProductsCardState extends State<_ProductsCard> {
     }
   }
 
+  Future<void> _delete(Map<String, dynamic> product) async {
+    final name = product['name']?.toString() ?? '';
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar o produto $name?',
+      message: 'Deixa de aparecer nas listas. As vendas já feitas ficam.',
+      confirmLabel: 'Apagar produto',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final deps = context.read<AppDependencies>();
+    final id = product['id'].toString();
+    await deps.settings.cacheProducts([
+      for (final p in _products)
+        if (p['id']?.toString() != id &&
+            !QuickProduct.all.any((q) => q.id == p['id']?.toString()))
+          p,
+    ]);
+    await deps.database.db.transaction((txn) async {
+      await deps.outbox.enqueue(
+        txn,
+        eventType: 'PRODUCT_DELETED',
+        aggregateType: 'PRODUCT',
+        aggregateId: id,
+        payload: {'product_id': id},
+      );
+    });
+    unawaited(deps.sync.refreshCounts());
+    await _load();
+    if (!mounted) return;
+    showJolajuSnack(context, 'Produto $name apagado.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -418,6 +472,13 @@ class _ProductsCardState extends State<_ProductsCard> {
                   _ProductRow(
                     product: _products[i],
                     onEdit: _online ? () => _edit(_products[i]) : null,
+                    // Os produtos da venda rápida são fixos: só se alteram.
+                    onDelete:
+                        QuickProduct.all.any(
+                          (q) => q.id == _products[i]['id']?.toString(),
+                        )
+                        ? null
+                        : () => _delete(_products[i]),
                   ),
                 ],
               ],
@@ -427,10 +488,15 @@ class _ProductsCardState extends State<_ProductsCard> {
 }
 
 class _ProductRow extends StatelessWidget {
-  const _ProductRow({required this.product, required this.onEdit});
+  const _ProductRow({
+    required this.product,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final Map<String, dynamic> product;
   final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -481,6 +547,12 @@ class _ProductRow extends StatelessWidget {
           ),
           const SizedBox(width: JolajuSpacing.x2),
           TextButton(onPressed: onEdit, child: const Text('Editar')),
+          if (onDelete != null)
+            TextButton(
+              onPressed: onDelete,
+              style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
+              child: const Text('Apagar'),
+            ),
         ],
       ),
     );
@@ -705,6 +777,37 @@ class _CategoriesCardState extends State<_CategoriesCard> {
     }
   }
 
+  Future<void> _delete(Map<String, Object?> category) async {
+    final name = category['name'] as String? ?? '';
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar a categoria $name?',
+      message:
+          'Deixa de aparecer nas listas. Os movimentos já registados com '
+          'ela ficam como estão.',
+      confirmLabel: 'Apagar categoria',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final deps = context.read<AppDependencies>();
+    final id = category['id'] as String;
+    await deps.database.db.transaction((txn) async {
+      await txn.delete('finance_categories', where: 'id = ?', whereArgs: [id]);
+      await deps.outbox.enqueue(
+        txn,
+        eventType: 'FINANCE_CATEGORY_DELETED',
+        aggregateType: 'FINANCE_CATEGORY',
+        aggregateId: id,
+        payload: {'category_id': id},
+      );
+    });
+    unawaited(deps.sync.refreshCounts());
+    widget.onDataChanged();
+    await _load();
+    if (!mounted) return;
+    showJolajuSnack(context, 'Categoria $name apagada.');
+  }
+
   @override
   Widget build(BuildContext context) {
     Widget column(String title, String type) {
@@ -716,6 +819,7 @@ class _CategoriesCardState extends State<_CategoriesCard> {
         items: items,
         onAdd: _online ? () => _edit(type: type) : null,
         onEdit: _online ? (c) => _edit(category: c) : null,
+        onDelete: _delete,
       );
     }
 
@@ -755,12 +859,14 @@ class _CategoryColumn extends StatelessWidget {
     required this.items,
     required this.onAdd,
     required this.onEdit,
+    required this.onDelete,
   });
 
   final String title;
   final List<Map<String, Object?>> items;
   final VoidCallback? onAdd;
   final ValueChanged<Map<String, Object?>>? onEdit;
+  final ValueChanged<Map<String, Object?>> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -819,6 +925,12 @@ class _CategoryColumn extends StatelessWidget {
                         size: 16,
                         color: tokens.textMuted,
                       ),
+                    IconButton(
+                      tooltip: 'Apagar categoria',
+                      onPressed: () => onDelete(c),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      color: JolajuColors.danger,
+                    ),
                   ],
                 ),
               ),

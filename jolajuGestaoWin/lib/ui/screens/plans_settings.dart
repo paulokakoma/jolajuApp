@@ -6,6 +6,7 @@ import '../../app/app_dependencies.dart';
 import '../../core/api/api_error.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
 import '../widgets/skeleton.dart';
@@ -65,6 +66,27 @@ class _PlansCardState extends State<PlansCard> {
       if (!mounted) return;
       showJolajuSnack(context, e.message, icon: Icons.error_outline_rounded);
     }
+  }
+
+  Future<void> _delete(
+    Map<String, dynamic> item,
+    String what,
+    String note,
+    Future<void> Function(String id) delete,
+  ) async {
+    final name = item['name']?.toString() ?? '';
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar $what $name?',
+      message: note,
+      confirmLabel: 'Apagar',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await _save(
+      () => delete(item['id'].toString()),
+      '${what[0].toUpperCase()}${what.substring(1)} $name foi apagad${what.startsWith('a ') ? 'a' : 'o'}.',
+    );
   }
 
   Future<void> _editPlan([Map<String, dynamic>? plan]) async {
@@ -156,6 +178,12 @@ class _PlansCardState extends State<PlansCard> {
               active: p['active'] != false,
               value: Formats.money((p['price'] as num?)?.toDouble() ?? 0),
               onEdit: _online ? () => _editPlan(p) : null,
+              onDelete: () => _delete(
+                p,
+                'o plano',
+                'As subscrições já feitas continuam com os valores dele.',
+                (id) => context.read<AppDependencies>().catalog.deletePlan(id),
+              ),
             ),
           ),
         ),
@@ -178,6 +206,13 @@ class _PlansCardState extends State<PlansCard> {
               active: p['active'] != false,
               value: _promoValue(p),
               onEdit: _online ? () => _editPromo(p) : null,
+              onDelete: () => _delete(
+                p,
+                'a promoção',
+                'Deixa de se aplicar a novas subscrições.',
+                (id) =>
+                    context.read<AppDependencies>().catalog.deletePromotion(id),
+              ),
             ),
           ),
         ),
@@ -211,6 +246,7 @@ class _Row extends StatelessWidget {
     required this.active,
     required this.value,
     required this.onEdit,
+    required this.onDelete,
   });
 
   final String title;
@@ -218,6 +254,7 @@ class _Row extends StatelessWidget {
   final bool active;
   final String value;
   final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +301,11 @@ class _Row extends StatelessWidget {
           ),
           const SizedBox(width: JolajuSpacing.x2),
           TextButton(onPressed: onEdit, child: const Text('Editar')),
+          TextButton(
+            onPressed: onDelete,
+            style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
+            child: const Text('Apagar'),
+          ),
         ],
       ),
     );

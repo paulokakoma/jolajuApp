@@ -58,6 +58,25 @@ class _PlansPageState extends State<PlansPage> {
     );
   }
 
+  Future<void> _delete(Json item, {required bool plan}) async {
+    final name = item.str('name');
+    final ok = await confirmDelete(
+      context,
+      plan ? 'Apagar o plano $name?' : 'Apagar a promoção $name?',
+      plan
+          ? 'As subscrições já feitas continuam com os valores dele.'
+          : 'Deixa de se aplicar a novas subscrições.',
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppServices>().api;
+    await _save(
+      () => plan
+          ? api.deletePlan(item.str('id'))
+          : api.deletePromotion(item.str('id')),
+      plan ? 'Plano $name apagado.' : 'Promoção $name apagada.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = context.read<AppServices>().api;
@@ -92,11 +111,9 @@ class _PlansPageState extends State<PlansPage> {
                               '${p['refillsPerCycle']} abastecimentos de ${p['intervalDays']} em '
                               '${p['intervalDays']} dias${p['active'] == false ? ' · inativo' : ''}',
                             ),
-                            trailing: Text(
+                            trailing: _Trailing(
                               Formatters.money(p.amount('price')),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              onDelete: () => _delete(p, plan: true),
                             ),
                             onTap: () => _editPlan(p),
                           ),
@@ -126,11 +143,9 @@ class _PlansPageState extends State<PlansPage> {
                             subtitle: Text(
                               '${_dates(p)}${p['active'] == false ? ' · inativa' : ''}',
                             ),
-                            trailing: Text(
+                            trailing: _Trailing(
                               _value(p),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              onDelete: () => _delete(p, plan: false),
                             ),
                             onTap: () => _editPromo(p),
                           ),
@@ -164,6 +179,28 @@ String _dates(Json p) {
 
 final _digits = [FilteringTextInputFormatter.digitsOnly];
 int _int(String v) => int.tryParse(v.trim()) ?? 0;
+
+class _Trailing extends StatelessWidget {
+  const _Trailing(this.value, {required this.onDelete});
+
+  final String value;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+        IconButton(
+          tooltip: 'Apagar',
+          onPressed: onDelete,
+          icon: const Icon(Icons.delete_outline, color: AppTheme.danger),
+        ),
+      ],
+    );
+  }
+}
 
 class _PlanForm extends StatefulWidget {
   const _PlanForm({this.plan});

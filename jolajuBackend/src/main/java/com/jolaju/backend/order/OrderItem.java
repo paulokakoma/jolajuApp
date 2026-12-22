@@ -38,6 +38,10 @@ public class OrderItem {
 	public Order getOrder() { return order; }
 	public UUID getProductId() { return productId; }
 	public String getDescription() { return description; }
+	public void update(String description, int quantity, BigDecimal unitPrice) {
+		this.description = description; this.quantity = quantity; this.unitPrice = unitPrice;
+		this.lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+	}
 	public int getQuantity() { return quantity; }
 	public BigDecimal getUnitPrice() { return unitPrice; }
 	public BigDecimal getLineTotal() { return lineTotal; }

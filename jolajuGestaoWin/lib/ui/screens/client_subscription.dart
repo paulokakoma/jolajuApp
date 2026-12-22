@@ -31,6 +31,7 @@ class ClientSubscriptionCard extends StatefulWidget {
 
 class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
   Map<String, dynamic>? _active;
+  List<Map<String, dynamic>> _ended = const [];
   bool _loaded = false;
   bool _online = false;
   bool _busy = false;
@@ -47,11 +48,16 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
     // Offline-first: lê sempre a cópia local.
     const online = true;
     Map<String, dynamic>? active;
+    final ended = <Map<String, dynamic>>[];
     if (online) {
       try {
         final subs = await api.subscriptionsOf(widget.client.id);
         for (final s in subs) {
-          if (s['status'] == 'ATIVA') active = s;
+          if (s['status'] == 'ATIVA') {
+            active = s;
+          } else {
+            ended.add(s);
+          }
         }
       } on ApiException {
         // Servidor indisponível.
@@ -60,6 +66,7 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
     if (!mounted) return;
     setState(() {
       _active = active;
+      _ended = ended;
       _online = online;
       _loaded = true;
     });
@@ -162,6 +169,27 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
     );
   }
 
+  Future<void> _delete(Map<String, dynamic> sub) async {
+    final active = sub['status'] == 'ATIVA';
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar a subscrição ${sub['planName'] ?? ''}?',
+      message: active
+          ? 'A subscrição termina (as entregas futuras são canceladas) e '
+                'deixa de aparecer. As entregas já feitas ficam.'
+          : 'Deixa de aparecer no histórico do cliente. As entregas já '
+                'feitas ficam.',
+      confirmLabel: 'Apagar subscrição',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final api = context.read<AppDependencies>().catalog;
+    await _run(
+      () => api.deleteSubscription(sub['id'].toString()),
+      'Subscrição apagada.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -239,6 +267,40 @@ class _ClientSubscriptionCardState extends State<ClientSubscriptionCard> {
             onPressed: _busy ? null : _end,
             child: const Text('Terminar'),
           ),
+          TextButton(
+            onPressed: _busy ? null : () => _delete(sub),
+            style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
+            child: const Text('Apagar'),
+          ),
+        ],
+      );
+    }
+    if (_loaded && _ended.isNotEmpty) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          body,
+          const SizedBox(height: JolajuSpacing.x4),
+          Text('Anteriores', style: strong),
+          for (final old in _ended)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${old['planName'] ?? ''} · terminada '
+                    '${Formats.date(DateTime.tryParse(old['endedAt']?.toString() ?? ''))}',
+                    style: muted,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => _delete(old),
+                  style: TextButton.styleFrom(
+                    foregroundColor: JolajuColors.danger,
+                  ),
+                  child: const Text('Apagar'),
+                ),
+              ],
+            ),
         ],
       );
     }

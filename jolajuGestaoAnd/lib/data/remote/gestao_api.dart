@@ -73,6 +73,7 @@ class GestaoApi {
     final q = (query ?? '').trim().toLowerCase();
     final list =
         (await local.all(client_)).where((c) {
+            if (c['deletedAt'] != null) return false;
             if (status != null && c.str('status') != status) return false;
             if (q.isEmpty) return true;
             return c.str('name').toLowerCase().contains(q) ||
@@ -214,12 +215,22 @@ class GestaoApi {
     id ??= _uuid.v4();
     final list = await allCouriers();
     final current = list.where((u) => u.str('id') == id).firstOrNull;
+    if (creating &&
+        list.any(
+          (u) => (u['roles'] as List? ?? const ['COURIER']).contains(role),
+        )) {
+      throw ApiException(
+        message:
+            'Já existe uma conta de ${role == 'OPERATOR' ? 'operador' : 'entregador'}. '
+            'Altere-a ou apague-a.',
+      );
+    }
     await _saveCourierLocally({
       ...?current,
       'id': id,
       'fullName': fullName,
+      'username': ?username,
       if (creating) ...{
-        'username': username,
         'status': 'ACTIVE',
         'roles': [role],
       },
@@ -227,11 +238,21 @@ class GestaoApi {
     await _event(creating ? 'COURIER_CREATED' : 'COURIER_UPDATED', 'USER', id, {
       'user_id': id,
       'full_name': fullName,
-      if (creating) 'username': username,
+      'username': ?username,
       if (creating) 'password': password,
       if (creating) 'role': role,
     });
     return id;
+  }
+
+  /// Apaga a conta. Os registos que fez ficam (sem autor).
+  Future<void> deleteCourier(String id) async {
+    final list = [
+      for (final u in await allCouriers())
+        if (u.str('id') != id) u,
+    ];
+    await local.saveSnapshot('couriers', list);
+    await _event('COURIER_DELETED', 'USER', id, {'user_id': id});
   }
 
   Future<void> setCourierActive(Json courier, bool active) async {
@@ -493,10 +514,12 @@ class GestaoApi {
 
   Future<List<Json>> plans() async {
     final saved = await local.all(plan_);
+    final hidden = await local.snapshot('deleted_plans') as List? ?? const [];
     return [
       ...saved,
       for (final d in defaultPlans)
-        if (!saved.any((p) => p.str('id') == d['id']))
+        if (!saved.any((p) => p.str('id') == d['id']) &&
+            !hidden.contains(d['id']))
           Map<String, dynamic>.from(d),
     ]..sort(
       (a, b) =>
@@ -636,7 +659,7 @@ class GestaoApi {
       'building': building,
       'apartment': apartment,
       'locationReference': reference,
-      'status': 'INTERESSADO',
+      'status': 'ATIVO',
       'source': source,
       'customerType': customerType,
       'createdAt': now,
@@ -654,10 +677,289 @@ class GestaoApi {
       'location_reference': reference,
       'consent_operational': true,
       'source': source,
-      'status': 'INTERESSADO',
+      'status': 'ATIVO',
       if (customerType != null) 'customer_type': customerType,
     });
     return id;
+  }
+
+  /// Corrige os dados do cliente. O nome e o telefone passam também para as
+  /// encomendas e entregas dele guardadas no telemóvel.
+  Future<void> updateClient(
+    String id, {
+    required String name,
+    required String phone,
+    required String phoneRaw,
+    required String block,
+    required String residenceType,
+    required String building,
+    String? apartment,
+    required String reference,
+    String? notes,
+    String? customerType,
+  }) async {
+    await local.merge(client_, id, {
+      'name': name,
+      'phone': phone,
+      'phoneRaw': phoneRaw,
+      'block': block,
+      'residenceType': residenceType,
+      'building': building,
+      'apartment': apartment,
+      'locationReference': reference,
+      'notes': notes,
+      'customerType': ?customerType,
+    });
+    for (final type in [order_, delivery_]) {
+      for (final item in await local.all(type)) {
+        if (item.str('clientId') == id) {
+          await local.merge(type, item.str('id'), {
+            'clientName': name,
+            'clientPhone': phone,
+          });
+        }
+      }
+    }
+    await _event('CLIENT_UPDATED', 'CLIENT', id, {
+      'client_id': id,
+      'name': name,
+      'phone': phone,
+      'phone_raw': phoneRaw,
+      'block': block,
+      'residence_type': residenceType,
+      'building': building,
+      'apartment': apartment,
+      'location_reference': reference,
+      'notes': notes,
+      'customer_type': ?customerType,
+    });
+  }
+
+  /// Apaga o cliente. As encomendas, entregas e pagamentos dele ficam (e
+  /// podem ser apagados um a um).
+  Future<void> deleteClient(String id) async {
+    await local.remove(client_, id);
+    await _event('CLIENT_DELETED', 'CLIENT', id, {'client_id': id});
+  }
+
+  // ----------------------------------------------- Encomendas: alterar/apagar
+
+  /// Corrige a encomenda; a data só muda se a entrega ainda estiver por fazer.
+  Future<void> updateOrder(
+    String orderId, {
+    required int bottlesFull,
+    required int bottlesEmpty,
+    required double totalAmount,
+    required String description,
+    String? notes,
+    DateTime? scheduledAt,
+  }) async {
+    final order = await local.get(order_, orderId) ?? <String, dynamic>{};
+    final items = [
+      for (final it in (order['items'] as List? ?? const []))
+        if (it is Map) Map<String, dynamic>.from(it),
+    ];
+    if (items.isNotEmpty) {
+      items[0] = {
+        ...items[0],
+        'quantity': bottlesFull,
+        'description': description,
+        'lineTotal': totalAmount,
+      };
+    }
+    await local.merge(order_, orderId, {
+      'totalAmount': totalAmount,
+      'notes': notes,
+      'items': items,
+    });
+    for (final d in await local.all(delivery_)) {
+      if (d.str('orderId') != orderId) continue;
+      final open = const {'PENDENTE', 'REMARCADA'}.contains(d.str('status'));
+      if (open && scheduledAt != null) {
+        await local.merge(delivery_, d.str('id'), {
+          'scheduledFor': scheduledAt.toUtc().toIso8601String(),
+          'rescheduledFor': null,
+        });
+      }
+    }
+    await _event('ORDER_UPDATED', 'ORDER', orderId, {
+      'order_id': orderId,
+      'bottles_full': bottlesFull,
+      'bottles_empty': bottlesEmpty,
+      'total_amount': totalAmount,
+      'description': description,
+      'notes': notes,
+      if (scheduledAt != null)
+        'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+    });
+  }
+
+  /// Apaga a encomenda e a entrega dela. Os pagamentos ficam nas finanças.
+  Future<void> deleteOrder(String orderId) async {
+    for (final d in await local.all(delivery_)) {
+      if (d.str('orderId') == orderId)
+        await local.remove(delivery_, d.str('id'));
+    }
+    await local.remove(order_, orderId);
+    await _event('ORDER_DELETED', 'ORDER', orderId, {'order_id': orderId});
+  }
+
+  // ------------------------------------------------ Finanças: alterar/apagar
+
+  Future<void> updateMovement(
+    String id, {
+    required double amount,
+    required String category,
+    required String description,
+    required String paymentMethod,
+    String? reference,
+  }) async {
+    await local.merge(movement_, id, {
+      'amount': amount,
+      'category': category,
+      'description': description,
+      'paymentMethod': paymentMethod,
+      'reference': reference,
+    });
+    await _event('FINANCE_MOVEMENT_UPDATED', 'FINANCE_MOVEMENT', id, {
+      'movement_id': id,
+      'amount': amount,
+      'category': category,
+      'description': description,
+      'payment_method': paymentMethod,
+      'reference': reference,
+    });
+  }
+
+  Future<void> deleteMovement(String id) async {
+    await local.remove(movement_, id);
+    await _event('FINANCE_MOVEMENT_DELETED', 'FINANCE_MOVEMENT', id, {
+      'movement_id': id,
+    });
+  }
+
+  /// Corrige a conta a pagar (nome, beneficiário, valor e vencimento da
+  /// prestação em aberto).
+  Future<void> updatePayable(
+    String payableId, {
+    required String name,
+    required String payee,
+    required double amount,
+    required DateTime dueDate,
+  }) async {
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final day =
+        '${due.year.toString().padLeft(4, '0')}-${due.month.toString().padLeft(2, '0')}-${due.day.toString().padLeft(2, '0')}';
+    final list = [
+      for (final o in await openOccurrences())
+        if (Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {})
+                .str('payableId') ==
+            payableId)
+          {
+            ...o,
+            'payableName': name,
+            'payee': payee,
+            'occurrence': {
+              ...Map<String, dynamic>.from(o['occurrence'] as Map),
+              'expectedAmount': amount,
+              'confirmedAmount': null,
+              'dueDate': day,
+            },
+          }
+        else
+          o,
+    ];
+    await local.saveSnapshot('occurrences', list);
+    await _event('PAYABLE_UPDATED', 'PAYABLE', payableId, {
+      'payable_id': payableId,
+      'name': name,
+      'payee': payee,
+      'estimated_amount': amount,
+      'due_date': DateTime.utc(due.year, due.month, due.day).toIso8601String(),
+    });
+  }
+
+  /// Apaga a conta a pagar. Os pagamentos já feitos ficam nos movimentos.
+  Future<void> deletePayable(String payableId) async {
+    final list = [
+      for (final o in await openOccurrences())
+        if (Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {})
+                .str('payableId') !=
+            payableId)
+          o,
+    ];
+    await local.saveSnapshot('occurrences', list);
+    await _event('PAYABLE_DELETED', 'PAYABLE', payableId, {
+      'payable_id': payableId,
+    });
+  }
+
+  Future<void> deleteCategory(String id) async {
+    final list = [...await categories()]..removeWhere((c) => c.str('id') == id);
+    await local.saveSnapshot('categories', list);
+    await _event('FINANCE_CATEGORY_DELETED', 'FINANCE_CATEGORY', id, {
+      'category_id': id,
+    });
+  }
+
+  // ---------------------------------------------- Garrafões: alterar/apagar
+
+  Future<void> updateBottle(
+    String id, {
+    required String code,
+    required String condition,
+  }) async {
+    final clean = code.trim().toUpperCase();
+    final taken = (await local.all(bottle_)).any(
+      (b) =>
+          b.str('id') != id &&
+          b['deletedAt'] == null &&
+          b.str('code').toUpperCase() == clean,
+    );
+    if (taken) {
+      throw ApiException(message: 'Já existe outro garrafão com este código.');
+    }
+    await local.merge(bottle_, id, {'code': clean, 'condition': condition});
+    await _event('BOTTLE_UPDATED', 'BOTTLE', id, {
+      'bottle_id': id,
+      'code': clean,
+      'condition': condition,
+    });
+  }
+
+  Future<void> deleteBottle(String id) async {
+    await local.remove(bottle_, id);
+    await _event('BOTTLE_DELETED', 'BOTTLE', id, {'bottle_id': id});
+  }
+
+  /// Todos os garrafões não apagados, por código.
+  Future<List<Json>> allBottles() async =>
+      (await local.all(bottle_)).where((b) => b['deletedAt'] == null).toList()
+        ..sort((a, b) => a.str('code').compareTo(b.str('code')));
+
+  // ------------------------------- Planos, promoções e subscrições: apagar
+
+  Future<void> deletePlan(String id) async {
+    await local.remove(plan_, id);
+    final hidden = [
+      ...(await local.snapshot('deleted_plans') as List? ?? []),
+      id,
+    ];
+    await local.saveSnapshot('deleted_plans', hidden);
+    await _event('PLAN_DELETED', 'PLAN', id, {'plan_id': id});
+  }
+
+  Future<void> deletePromotion(String id) async {
+    await local.remove(promotion_, id);
+    await _event('PROMOTION_DELETED', 'PROMOTION', id, {'promotion_id': id});
+  }
+
+  /// O servidor termina a subscrição antes de a apagar, se estiver ativa.
+  Future<void> deleteSubscription(String id) async {
+    await local.remove(subscription_, id);
+    await _event('SUBSCRIPTION_DELETED', 'SUBSCRIPTION', id, {
+      'subscription_id': id,
+    });
   }
 
   // --------------------------------------------------------------------- SMS

@@ -8,9 +8,12 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface ClientRepository extends JpaRepository<Client, UUID>, JpaSpecificationExecutor<Client> {
 
-	boolean existsByPhone(String phone);
+	/** Só clientes não apagados: o telefone de um cliente apagado fica livre. */
+	boolean existsByPhoneAndDeletedAtIsNull(String phone);
 
-	Optional<Client> findByPhone(String phone);
+	boolean existsByPhoneAndDeletedAtIsNullAndIdNot(String phone, UUID id);
+
+	Optional<Client> findFirstByPhoneAndDeletedAtIsNull(String phone);
 
 	Optional<Client> findByCode(String code);
 

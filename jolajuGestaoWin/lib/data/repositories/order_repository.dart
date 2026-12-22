@@ -236,6 +236,99 @@ class OrderRepository {
     return order;
   }
 
+  /// Corrige a encomenda. A data só muda se a entrega ainda estiver por fazer.
+  Future<void> updateLocal(
+    Order order, {
+    required int bottlesFull,
+    required int bottlesEmpty,
+    required double totalAmount,
+    required String description,
+    String? notes,
+    DateTime? scheduledAt,
+  }) async {
+    if (bottlesFull < 1) {
+      throw const AppException(
+        'Indique pelo menos um garrafão cheio.',
+        code: 'INVALID_QUANTITY',
+      );
+    }
+    if (totalAmount < 0) {
+      throw const AppException(
+        'O valor não pode ser negativo.',
+        code: 'INVALID_AMOUNT',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    final cleanNotes = notes == null || notes.trim().isEmpty
+        ? null
+        : notes.trim();
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'orders',
+        {
+          'bottles_full': bottlesFull,
+          'bottles_empty': bottlesEmpty,
+          'total_amount': totalAmount,
+          'description': description.trim(),
+          'notes': cleanNotes,
+          'updated_at': now.toIso8601String(),
+          'sync_status': 'PENDENTE',
+        },
+        where: 'id = ?',
+        whereArgs: [order.id],
+      );
+      if (scheduledAt != null) {
+        await txn.update(
+          'deliveries',
+          {
+            'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+          where: "order_id = ? AND status IN ('AGENDADA', 'REMARCADA')",
+          whereArgs: [order.id],
+        );
+      }
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.orderUpdated,
+        aggregateType: 'ORDER',
+        aggregateId: order.id,
+        payload: {
+          'order_id': order.id,
+          'bottles_full': bottlesFull,
+          'bottles_empty': bottlesEmpty,
+          'total_amount': totalAmount,
+          'description': description.trim(),
+          'notes': cleanNotes,
+          if (scheduledAt != null)
+            'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+        },
+        occurredAt: now,
+      );
+    });
+  }
+
+  /// Apaga a encomenda e a entrega dela. Os pagamentos ficam nas finanças.
+  Future<void> deleteLocal(String orderId) async {
+    final now = DateTime.now().toUtc();
+    await database.db.transaction((txn) async {
+      await txn.delete(
+        'deliveries',
+        where: 'order_id = ?',
+        whereArgs: [orderId],
+      );
+      await txn.delete('orders', where: 'id = ?', whereArgs: [orderId]);
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.orderDeleted,
+        aggregateType: 'ORDER',
+        aggregateId: orderId,
+        payload: {'order_id': orderId},
+        occurredAt: now,
+      );
+    });
+  }
+
   Future<Order> changeStatus(Order order, OrderStatus newStatus) async {
     if (order.status == OrderStatus.concluida ||
         order.status == OrderStatus.cancelada) {

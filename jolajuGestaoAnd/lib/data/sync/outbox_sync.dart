@@ -92,6 +92,12 @@ class OutboxSync extends ChangeNotifier {
           final type = c['entity_type']?.toString() ?? '';
           final id = c['entity_id']?.toString() ?? '';
           final data = c['data'];
+          // Apagado na gestão (aqui ou noutro aparelho): sai do telemóvel.
+          if (c['operation']?.toString() == 'DELETED' && id.isNotEmpty) {
+            await api.local.remove(type, id, txn: txn);
+            applied++;
+            continue;
+          }
           if (!GestaoApi.syncedTypes.contains(type) ||
               id.isEmpty ||
               data is! Map) {

@@ -22,6 +22,14 @@ Future<Client?> showCreateClientDialog(BuildContext context) {
   );
 }
 
+/// Diálogo para alterar os dados de [client]. Devolve o cliente alterado.
+Future<Client?> showEditClientDialog(BuildContext context, Client client) {
+  return showDialog<Client>(
+    context: context,
+    builder: (_) => _CreateClientDialog(editing: client),
+  );
+}
+
 class ClientsScreen extends StatefulWidget {
   const ClientsScreen({
     super.key,
@@ -326,8 +334,6 @@ class ClientStatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final (tone, icon) = switch (status) {
       ClientStatus.ativo => (SemanticTone.success, Icons.check_circle_outline),
-      ClientStatus.interessado => (SemanticTone.info, Icons.thumb_up_outlined),
-      ClientStatus.prospecto => (SemanticTone.neutral, Icons.person_outline),
       ClientStatus.inativo => (
         SemanticTone.neutral,
         Icons.pause_circle_outline,
@@ -338,7 +344,10 @@ class ClientStatusChip extends StatelessWidget {
 }
 
 class _CreateClientDialog extends StatefulWidget {
-  const _CreateClientDialog();
+  const _CreateClientDialog({this.editing});
+
+  /// Cliente a alterar; `null` para um cliente novo.
+  final Client? editing;
 
   @override
   State<_CreateClientDialog> createState() => _CreateClientDialogState();
@@ -355,12 +364,29 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
   final _notesController = TextEditingController();
 
   ResidenceType _residenceType = ResidenceType.casa;
-  ClientStatus _status = ClientStatus.ativo;
   bool _consentOperational = true;
   bool _consentMarketing = false;
   bool _saving = false;
   String? _error;
   PhoneCheckResult? _phoneCheck;
+
+  bool get _isEdit => widget.editing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.editing;
+    if (c != null) {
+      _nameController.text = c.name;
+      _phoneController.text = c.phoneRaw.isEmpty ? c.phone : c.phoneRaw;
+      _quadraController.text = c.block;
+      _buildingController.text = c.building ?? '';
+      _apartmentController.text = c.apartment ?? '';
+      _referenceController.text = c.locationReference;
+      _notesController.text = c.notes ?? '';
+      _residenceType = c.residenceType;
+    }
+  }
 
   @override
   void dispose() {
@@ -379,8 +405,12 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
       if (_phoneCheck != null) setState(() => _phoneCheck = null);
       return;
     }
-    final check = await context.read<AppDependencies>().clients.checkPhone(raw);
+    var check = await context.read<AppDependencies>().clients.checkPhone(raw);
     if (!mounted) return;
+    // O próprio cliente não conta como duplicado.
+    if (check.existing?.id == widget.editing?.id && check.existing != null) {
+      check = PhoneCheckResult(normalizedPhone: check.normalizedPhone);
+    }
     setState(() => _phoneCheck = check);
   }
 
@@ -392,6 +422,23 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
     });
     try {
       final deps = context.read<AppDependencies>();
+      final editing = widget.editing;
+      if (editing != null) {
+        final updated = await deps.clients.updateLocal(
+          editing,
+          name: _nameController.text,
+          phoneRaw: _phoneController.text,
+          block: _quadraController.text.trim(),
+          residenceType: _residenceType,
+          building: _buildingController.text,
+          apartment: _residenceType.isBuilding ? _apartmentController.text : '',
+          locationReference: _referenceController.text,
+          notes: _notesController.text,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop(updated);
+        return;
+      }
       final created = await deps.clients.createLocal(
         name: _nameController.text,
         phoneRaw: _phoneController.text,
@@ -401,7 +448,6 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
         apartment: _residenceType.isBuilding ? _apartmentController.text : '',
         locationReference: _referenceController.text,
         notes: _notesController.text,
-        status: _status,
         consentOperational: _consentOperational,
         consentMarketing: _consentMarketing,
         registeredBy: deps.auth.user?.id,
@@ -434,7 +480,7 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
         (v == null || v.trim().isEmpty) ? message : null;
 
     return AlertDialog(
-      title: const Text('Novo cliente'),
+      title: Text(_isEdit ? 'Editar cliente' : 'Novo cliente'),
       content: SizedBox(
         width: JolajuSizes.dialogMd,
         child: SingleChildScrollView(
@@ -524,33 +570,6 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                         },
                       ),
                     ),
-                    const SizedBox(width: JolajuSpacing.x3),
-                    Expanded(
-                      child: DropdownButtonFormField<ClientStatus>(
-                        initialValue: _status,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Estado inicial',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: ClientStatus.prospecto,
-                            child: Text('Prospecto'),
-                          ),
-                          DropdownMenuItem(
-                            value: ClientStatus.interessado,
-                            child: Text('Interessado'),
-                          ),
-                          DropdownMenuItem(
-                            value: ClientStatus.ativo,
-                            child: Text('Ativo'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _status = value);
-                        },
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: JolajuSpacing.x3),
@@ -625,29 +644,33 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                   maxLines: 2,
                   decoration: const InputDecoration(labelText: 'Observações'),
                 ),
-                const SizedBox(height: JolajuSpacing.x3),
-                CheckboxListTile(
-                  value: _consentOperational,
-                  onChanged: (value) {
-                    setState(() => _consentOperational = value ?? false);
-                  },
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Consentimento operacional (obrigatório)'),
-                  subtitle: const Text(
-                    'Autoriza contacto para entregas e gestão de garrafões.',
+                if (!_isEdit) ...[
+                  const SizedBox(height: JolajuSpacing.x3),
+                  CheckboxListTile(
+                    value: _consentOperational,
+                    onChanged: (value) {
+                      setState(() => _consentOperational = value ?? false);
+                    },
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Consentimento operacional (obrigatório)',
+                    ),
+                    subtitle: const Text(
+                      'Autoriza contacto para entregas e gestão de garrafões.',
+                    ),
                   ),
-                ),
-                CheckboxListTile(
-                  value: _consentMarketing,
-                  onChanged: (value) {
-                    setState(() => _consentMarketing = value ?? false);
-                  },
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Consentimento para campanhas'),
-                  subtitle: const Text(
-                    'Autoriza comunicações promocionais por SMS.',
+                  CheckboxListTile(
+                    value: _consentMarketing,
+                    onChanged: (value) {
+                      setState(() => _consentMarketing = value ?? false);
+                    },
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Consentimento para campanhas'),
+                    subtitle: const Text(
+                      'Autoriza comunicações promocionais por SMS.',
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -660,7 +683,13 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
         ),
         FilledButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? 'A guardar...' : 'Guardar cliente'),
+          child: Text(
+            _saving
+                ? 'A guardar...'
+                : _isEdit
+                ? 'Guardar alterações'
+                : 'Guardar cliente',
+          ),
         ),
       ],
     );

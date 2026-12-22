@@ -71,9 +71,14 @@ Future<Json?> pickCourier(BuildContext context, {String? currentId}) async {
   }
   if (!context.mounted) return null;
   if (couriers.isEmpty) {
-    notify(context, 'Ainda não há entregadores. Crie-os na gestão Windows.');
+    notify(
+      context,
+      'Ainda não há conta de entregador. Crie-a em Mais › Equipa.',
+    );
     return null;
   }
+  // Há um só entregador: fica logo esse.
+  if (couriers.length == 1) return couriers.first;
   return showModalBottomSheet<Json>(
     context: context,
     showDragHandle: true,
@@ -179,6 +184,70 @@ Future<void> cancelDelivery(BuildContext context, Json delivery) async {
   }
 }
 
+/// Pergunta antes de apagar. Devolve `true` se confirmou.
+Future<bool> confirmDelete(
+  BuildContext context,
+  String title,
+  String message, {
+  String label = 'Apagar',
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Voltar'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(label),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// Corre a ação e mostra o resultado (verde) ou o erro (vermelho).
+Future<bool> runAndNotify(
+  BuildContext context,
+  Future<void> Function() action,
+  String done,
+) async {
+  try {
+    await action();
+    if (context.mounted) notify(context, done);
+    return true;
+  } catch (error) {
+    if (context.mounted) notify(context, errorText(error), error: true);
+    return false;
+  }
+}
+
+/// Apaga a encomenda (e a entrega dela), depois de confirmar.
+Future<bool> deleteOrder(
+  BuildContext context, {
+  required String orderId,
+  required String code,
+}) async {
+  final ok = await confirmDelete(
+    context,
+    'Apagar $code?',
+    'A encomenda e a entrega dela deixam de existir. Os pagamentos já '
+        'registados ficam nas Finanças (pode apagá-los lá).',
+  );
+  if (!ok || !context.mounted) return false;
+  return runAndNotify(
+    context,
+    () => context.read<AppServices>().api.deleteOrder(orderId),
+    '$code apagada.',
+  );
+}
+
 /// Pede um motivo obrigatório (com explicação).
 Future<String?> askReason(BuildContext context, String title, String message) =>
     _askText(context, title, message);
@@ -218,10 +287,208 @@ Future<String?> _askText(
   return value;
 }
 
+// ------------------------------------------------- Encomenda: alterar
+
+/// Corrige a encomenda [order] (e a data da entrega, se ainda por fazer).
+class EditOrderForm extends StatefulWidget {
+  const EditOrderForm({super.key, required this.order, this.delivery});
+
+  final Json order;
+  final Json? delivery;
+
+  @override
+  State<EditOrderForm> createState() => _EditOrderFormState();
+}
+
+class _EditOrderFormState extends State<EditOrderForm> {
+  late final Map<String, dynamic>? _item = () {
+    final items = widget.order['items'] as List? ?? const [];
+    return items.isNotEmpty && items.first is Map
+        ? Map<String, dynamic>.from(items.first as Map)
+        : null;
+  }();
+  late final _full = TextEditingController(text: '${_item?['quantity'] ?? 1}');
+  late final _total = TextEditingController(
+    text: widget.order.amount('totalAmount').toStringAsFixed(0),
+  );
+  late final _description = TextEditingController(
+    text: _item?['description']?.toString() ?? 'Água purificada 20L',
+  );
+  late final _notes = TextEditingController(text: widget.order.str('notes'));
+  late DateTime? _when = _open ? widget.delivery!.date('scheduledFor') : null;
+  String? _error;
+  bool _saving = false;
+
+  bool get _open =>
+      widget.delivery != null &&
+      const {'PENDENTE', 'REMARCADA'}.contains(widget.delivery!.str('status'));
+
+  @override
+  void dispose() {
+    for (final c in [_full, _total, _description, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final current = _when ?? now;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current.isBefore(now) ? now : current,
+      firstDate: now.subtract(const Duration(days: 1)),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    setState(
+      () => _when = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        current.hour,
+        current.minute,
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final full = int.tryParse(_full.text.trim());
+    final total = double.tryParse(_total.text.trim().replaceAll(',', '.'));
+    if (full == null || full < 1 || total == null || total < 0) {
+      setState(() => _error = 'Indique os garrafões (mínimo 1) e o total.');
+      return;
+    }
+    if (_description.text.trim().isEmpty) {
+      setState(() => _error = 'Indique a descrição.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final api = context.read<AppServices>().api;
+    final code = widget.order.str('code');
+    try {
+      await api.updateOrder(
+        widget.order.str('id'),
+        bottlesFull: full,
+        bottlesEmpty: full,
+        totalAmount: total,
+        description: _description.text.trim(),
+        notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+        scheduledAt: _when,
+      );
+      if (!mounted) return;
+      notify(context, '$code guardada.');
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = errorText(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Editar ${widget.order.str('code')}',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _full,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Garrafões *'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _total,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Total (Kz) *'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _description,
+          decoration: const InputDecoration(labelText: 'Descrição *'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _notes,
+          decoration: const InputDecoration(labelText: 'Observações'),
+        ),
+        if (_when != null) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _pickDate,
+            icon: const Icon(Icons.event_outlined, size: 18),
+            label: Text('Entrega: ${Formatters.date(_when)}'),
+          ),
+        ],
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger),
+            ),
+          ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          child: Text(_saving ? 'A guardar…' : 'Guardar alterações'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Abre a edição da encomenda [orderId] (com a entrega dela).
+Future<void> editOrder(BuildContext context, String orderId) async {
+  final api = context.read<AppServices>().api;
+  final order = await api.local.get(GestaoApi.order_, orderId);
+  if (order == null || !context.mounted) {
+    if (context.mounted) {
+      notify(
+        context,
+        'Esta encomenda ainda não chegou ao telemóvel.',
+        error: true,
+      );
+    }
+    return;
+  }
+  Json? delivery;
+  for (final d in await api.local.all(GestaoApi.delivery_)) {
+    if (d.str('orderId') == orderId) delivery = d;
+  }
+  if (!context.mounted) return;
+  await showFormSheet<bool>(
+    context,
+    EditOrderForm(order: order, delivery: delivery),
+  );
+}
+
 // ------------------------------------------------------------------ Cliente
 
 class NewClientForm extends StatefulWidget {
-  const NewClientForm({super.key});
+  const NewClientForm({super.key, this.editing});
+
+  /// Cliente a corrigir; `null` regista um novo.
+  final Json? editing;
 
   @override
   State<NewClientForm> createState() => _NewClientFormState();
@@ -238,6 +505,24 @@ class _NewClientFormState extends State<NewClientForm> {
   bool _consent = true;
   String? _error;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.editing;
+    if (c != null) {
+      _name.text = c.str('name');
+      _phone.text = c.str('phoneRaw', c.str('phone'));
+      _block.text = c.str('block');
+      _building.text = c.str('building');
+      _apartment.text = c.str('apartment');
+      _reference.text = c.str('locationReference');
+      final residence = c.str('residenceType', 'CASA');
+      _residence = Labels.residenceChoices.containsKey(residence)
+          ? residence
+          : 'CASA';
+    }
+  }
 
   @override
   void dispose() {
@@ -281,6 +566,34 @@ class _NewClientFormState extends State<NewClientForm> {
       _saving = true;
       _error = null;
     });
+    final editing = widget.editing;
+    if (editing != null) {
+      final services = context.read<AppServices>();
+      try {
+        await services.api.updateClient(
+          editing.str('id'),
+          name: _name.text.trim(),
+          phone: phone,
+          phoneRaw: _phone.text.trim(),
+          block: _block.text.trim(),
+          residenceType: _residence,
+          building: building,
+          apartment: isBuilding ? _apartment.text.trim() : null,
+          reference: _reference.text.trim(),
+          notes: editing['notes']?.toString(),
+        );
+        if (!mounted) return;
+        notify(context, '${_name.text.trim()} guardado.');
+        Navigator.of(context).pop(true);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _error = errorText(error);
+        });
+      }
+      return;
+    }
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     final ok = await submitEvent(
@@ -296,7 +609,7 @@ class _NewClientFormState extends State<NewClientForm> {
         'building': _building.text.trim(),
         'apartment': isBuilding ? _apartment.text.trim() : null,
         'locationReference': _reference.text.trim(),
-        'status': 'INTERESSADO',
+        'status': 'ATIVO',
         'source': 'BALCAO',
         'createdAt': now,
         'updatedAt': now,
@@ -317,7 +630,7 @@ class _NewClientFormState extends State<NewClientForm> {
         'location_reference': _reference.text.trim(),
         'consent_operational': true,
         'source': 'BALCAO',
-        'status': 'INTERESSADO',
+        'status': 'ATIVO',
       },
       success: '${_name.text.trim()} registado.',
     );
@@ -331,7 +644,7 @@ class _NewClientFormState extends State<NewClientForm> {
         await proposeFirstBottle(root, {
           'id': id,
           'name': _name.text.trim(),
-          'status': 'INTERESSADO',
+          'status': 'ATIVO',
         });
       }
     } else {
@@ -345,7 +658,10 @@ class _NewClientFormState extends State<NewClientForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Novo cliente', style: Theme.of(context).textTheme.titleLarge),
+        Text(
+          widget.editing == null ? 'Novo cliente' : 'Editar cliente',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
         const SizedBox(height: 16),
         TextField(
           controller: _name,
@@ -407,12 +723,15 @@ class _NewClientFormState extends State<NewClientForm> {
             labelText: 'Referência de localização *',
           ),
         ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: _consent,
-          onChanged: (v) => setState(() => _consent = v ?? false),
-          title: const Text('Cliente aceita contacto para entregas'),
-        ),
+        if (widget.editing == null)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _consent,
+            onChanged: (v) => setState(() => _consent = v ?? false),
+            title: const Text('Cliente aceita contacto para entregas'),
+          )
+        else
+          const SizedBox(height: 16),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -424,7 +743,13 @@ class _NewClientFormState extends State<NewClientForm> {
         FilledButton(
           onPressed: _saving ? null : _save,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text(_saving ? 'A guardar…' : 'Registar cliente'),
+          child: Text(
+            _saving
+                ? 'A guardar…'
+                : (widget.editing == null
+                      ? 'Registar cliente'
+                      : 'Guardar alterações'),
+          ),
         ),
       ],
     );
@@ -813,7 +1138,10 @@ class _ClientPickerState extends State<_ClientPicker> {
 // --------------------------------------------------------------- Financeiro
 
 class NewMovementForm extends StatefulWidget {
-  const NewMovementForm({super.key});
+  const NewMovementForm({super.key, this.editing});
+
+  /// Movimento a corrigir; `null` regista um novo.
+  final Json? editing;
 
   @override
   State<NewMovementForm> createState() => _NewMovementFormState();
@@ -827,6 +1155,20 @@ class _NewMovementFormState extends State<NewMovementForm> {
   final _description = TextEditingController();
   String? _error;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.editing;
+    if (m != null) {
+      _type = m.str('movementType', 'ENTRADA');
+      final method = m.str('paymentMethod', 'DINHEIRO');
+      _method = Labels.paymentMethods.containsKey(method) ? method : 'DINHEIRO';
+      _amount.text = m.amount('amount').toStringAsFixed(0);
+      _category.text = m.str('category', m.str('categoryName'));
+      _description.text = m.str('description');
+    }
+  }
 
   @override
   void dispose() {
@@ -847,6 +1189,30 @@ class _NewMovementFormState extends State<NewMovementForm> {
       _saving = true;
       _error = null;
     });
+    final editing = widget.editing;
+    if (editing != null) {
+      final api = context.read<AppServices>().api;
+      try {
+        await api.updateMovement(
+          editing.str('id'),
+          amount: amount,
+          category: _category.text.trim(),
+          description: _description.text.trim(),
+          paymentMethod: _method,
+          reference: editing['reference']?.toString(),
+        );
+        if (!mounted) return;
+        notify(context, 'Movimento guardado.');
+        Navigator.pop(context, true);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _error = errorText(error);
+        });
+      }
+      return;
+    }
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     final ok = await submitEvent(
@@ -895,29 +1261,30 @@ class _NewMovementFormState extends State<NewMovementForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Registar movimento',
+          widget.editing == null ? 'Registar movimento' : 'Editar movimento',
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 16),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(
-              value: 'ENTRADA',
-              label: Text('Entrada'),
-              icon: Icon(Icons.south_west),
-            ),
-            ButtonSegment(
-              value: 'SAIDA',
-              label: Text('Saída'),
-              icon: Icon(Icons.north_east),
-            ),
-          ],
-          selected: {_type},
-          onSelectionChanged: (s) => setState(() {
-            _type = s.first;
-            _category.text = _type == 'ENTRADA' ? 'Venda de água' : '';
-          }),
-        ),
+        if (widget.editing == null)
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                value: 'ENTRADA',
+                label: Text('Entrada'),
+                icon: Icon(Icons.south_west),
+              ),
+              ButtonSegment(
+                value: 'SAIDA',
+                label: Text('Saída'),
+                icon: Icon(Icons.north_east),
+              ),
+            ],
+            selected: {_type},
+            onSelectionChanged: (s) => setState(() {
+              _type = s.first;
+              _category.text = _type == 'ENTRADA' ? 'Venda de água' : '';
+            }),
+          ),
         const SizedBox(height: 12),
         TextField(
           controller: _amount,
@@ -959,7 +1326,167 @@ class _NewMovementFormState extends State<NewMovementForm> {
         FilledButton(
           onPressed: _saving ? null : _save,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          child: Text(_saving ? 'A guardar…' : 'Registar'),
+          child: Text(
+            _saving
+                ? 'A guardar…'
+                : (widget.editing == null ? 'Registar' : 'Guardar alterações'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Escolha rápida numa folha de baixo: devolve o valor da opção tocada.
+Future<String?> pickAction(
+  BuildContext context,
+  String title,
+  List<(String, String, IconData, bool)> options,
+) => showModalBottomSheet<String>(
+  context: context,
+  builder: (context) => SafeArea(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(title: Text(title)),
+        for (final (value, label, icon, danger) in options)
+          ListTile(
+            leading: Icon(icon, color: danger ? AppTheme.danger : null),
+            title: Text(
+              label,
+              style: danger ? const TextStyle(color: AppTheme.danger) : null,
+            ),
+            onTap: () => Navigator.pop(context, value),
+          ),
+      ],
+    ),
+  ),
+);
+
+/// Corrige a conta a pagar [item] (uma prestação em aberto).
+class EditPayableForm extends StatefulWidget {
+  const EditPayableForm({super.key, required this.item});
+
+  final Json item;
+
+  @override
+  State<EditPayableForm> createState() => _EditPayableFormState();
+}
+
+class _EditPayableFormState extends State<EditPayableForm> {
+  late final Json _occ = Map<String, dynamic>.from(
+    widget.item['occurrence'] as Map? ?? const {},
+  );
+  late final _name = TextEditingController(
+    text: widget.item.str('payableName'),
+  );
+  late final _payee = TextEditingController(text: widget.item.str('payee'));
+  late final _amount = TextEditingController(
+    text:
+        (_occ.amount('confirmedAmount') > 0
+                ? _occ.amount('confirmedAmount')
+                : _occ.amount('expectedAmount'))
+            .toStringAsFixed(0),
+  );
+  late DateTime _due = DateTime.tryParse(_occ.str('dueDate')) ?? DateTime.now();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _payee, _amount]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final amount =
+        double.tryParse(_amount.text.trim().replaceAll(',', '.')) ?? 0;
+    if (_name.text.trim().isEmpty ||
+        _payee.text.trim().isEmpty ||
+        amount <= 0) {
+      setState(() => _error = 'Indique o nome, o beneficiário e um valor.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final api = context.read<AppServices>().api;
+    try {
+      await api.updatePayable(
+        _occ.str('payableId'),
+        name: _name.text.trim(),
+        payee: _payee.text.trim(),
+        amount: amount,
+        dueDate: _due,
+      );
+      if (!mounted) return;
+      notify(context, 'Conta ${_name.text.trim()} guardada.');
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = errorText(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Editar conta a pagar',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Nome da conta *'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _payee,
+          decoration: const InputDecoration(labelText: 'Beneficiário *'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _amount,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Valor (Kz) *'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final now = DateTime.now();
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: _due,
+              firstDate: now.subtract(const Duration(days: 365)),
+              lastDate: now.add(const Duration(days: 365 * 2)),
+            );
+            if (picked != null && mounted) setState(() => _due = picked);
+          },
+          icon: const Icon(Icons.event_outlined, size: 18),
+          label: Text('Vencimento: ${Formatters.date(_due)}'),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger),
+            ),
+          ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          child: Text(_saving ? 'A guardar…' : 'Guardar alterações'),
         ),
       ],
     );

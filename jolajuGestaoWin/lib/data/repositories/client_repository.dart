@@ -35,7 +35,7 @@ class ClientRepository {
     ClientStatus? status,
     int limit = 200,
   }) async {
-    final where = <String>[];
+    final where = <String>['deleted_at IS NULL'];
     final args = <Object?>[];
     if (status != null) {
       where.add('status = ?');
@@ -52,7 +52,7 @@ class ClientRepository {
     }
     final rows = await database.db.query(
       'clients',
-      where: where.isEmpty ? null : where.join(' AND '),
+      where: where.join(' AND '),
       whereArgs: args,
       orderBy: 'updated_at DESC',
       limit: limit,
@@ -75,7 +75,7 @@ class ClientRepository {
     if (normalized == null) return null;
     final rows = await database.db.query(
       'clients',
-      where: 'phone = ?',
+      where: 'phone = ? AND deleted_at IS NULL',
       whereArgs: [normalized],
       limit: 1,
     );
@@ -94,7 +94,8 @@ class ClientRepository {
 
   Future<int> countActive() async {
     final result = await database.db.rawQuery(
-      'SELECT COUNT(*) AS total FROM clients WHERE status = ?',
+      'SELECT COUNT(*) AS total FROM clients '
+      'WHERE status = ? AND deleted_at IS NULL',
       [ClientStatus.ativo.code],
     );
     return (result.first['total'] as int?) ?? 0;
@@ -102,7 +103,8 @@ class ClientRepository {
 
   Future<Map<ClientStatus, int>> countByStatus() async {
     final rows = await database.db.rawQuery(
-      'SELECT status, COUNT(*) AS total FROM clients GROUP BY status',
+      'SELECT status, COUNT(*) AS total FROM clients '
+      'WHERE deleted_at IS NULL GROUP BY status',
     );
     final result = <ClientStatus, int>{};
     for (final row in rows) {
@@ -123,7 +125,7 @@ class ClientRepository {
     String? building,
     String? apartment,
     String? notes,
-    ClientStatus status = ClientStatus.prospecto,
+    ClientStatus status = ClientStatus.ativo,
     ClientSource source = ClientSource.windows,
     String? campaignId,
     String? registeredBy,
@@ -131,41 +133,19 @@ class ClientRepository {
     String? customerType,
   }) async {
     final trimmedName = name.trim();
-    if (trimmedName.length < 2) {
-      throw const AppException(
-        'Indique o nome do cliente.',
-        code: 'INVALID_NAME',
-      );
-    }
+    _validateAddress(
+      name: trimmedName,
+      block: block,
+      residenceType: residenceType,
+      building: building,
+      apartment: apartment,
+    );
     if (!consentOperational) {
       throw const AppException(
         'O consentimento operacional é obrigatório.',
         code: 'CONSENT_REQUIRED',
       );
     }
-    // Moradas só na Centralidade da Caála: quadra + casa ou prédio + apt.
-    if (!Caala.isValidQuadra(block)) {
-      throw const AppException(
-        'Indique o número da quadra (Centralidade da Caála).',
-        code: 'INVALID_BLOCK',
-      );
-    }
-    if (building == null || building.trim().isEmpty) {
-      throw AppException(
-        residenceType.isBuilding
-            ? 'Indique o número do prédio.'
-            : 'Indique o número da casa.',
-        code: 'BUILDING_REQUIRED',
-      );
-    }
-    if (residenceType.isBuilding &&
-        (apartment == null || apartment.trim().isEmpty)) {
-      throw const AppException(
-        'Indique o apartamento.',
-        code: 'APARTMENT_REQUIRED',
-      );
-    }
-
     final phone = PhoneNormalizer.normalize(phoneRaw);
     final existing = await findByPhone(phone);
     if (existing != null) {
@@ -308,6 +288,152 @@ class ClientRepository {
       );
     });
     return updated;
+  }
+
+  /// Altera os dados do cliente (o código, a origem e o estado não mudam).
+  Future<Client> updateLocal(
+    Client client, {
+    required String name,
+    required String phoneRaw,
+    required String block,
+    required ResidenceType residenceType,
+    required String locationReference,
+    String? building,
+    String? apartment,
+    String? notes,
+    String? customerType,
+  }) async {
+    final trimmedName = name.trim();
+    _validateAddress(
+      name: trimmedName,
+      block: block,
+      residenceType: residenceType,
+      building: building,
+      apartment: apartment,
+    );
+    final phone = PhoneNormalizer.normalize(phoneRaw);
+    final other = await findByPhone(phone);
+    if (other != null && other.id != client.id) {
+      throw AppException(
+        'Já existe outro cliente com este telefone (${other.name}).',
+        code: 'DUPLICATE_PHONE',
+      );
+    }
+    final now = DateTime.now().toUtc();
+    final values = <String, Object?>{
+      'name': trimmedName,
+      'phone': phone,
+      'phone_raw': phoneRaw.trim(),
+      'block': block.trim(),
+      'residence_type': residenceType.code,
+      'building': _nullIfEmpty(building),
+      'apartment': residenceType.isBuilding ? _nullIfEmpty(apartment) : null,
+      'location_reference': locationReference.trim(),
+      'notes': _nullIfEmpty(notes),
+      'customer_type': ?customerType,
+      'updated_at': now.toIso8601String(),
+      'sync_status': 'PENDENTE',
+    };
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'clients',
+        values,
+        where: 'id = ?',
+        whereArgs: [client.id],
+      );
+      // O nome e o telefone guardados nas encomendas e entregas acompanham.
+      for (final table in const ['orders', 'deliveries']) {
+        await txn.update(
+          table,
+          {'client_name': trimmedName, 'client_phone': phone},
+          where: 'client_id = ?',
+          whereArgs: [client.id],
+        );
+      }
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.clientUpdated,
+        aggregateType: 'CLIENT',
+        aggregateId: client.id,
+        payload: {
+          'client_id': client.id,
+          'name': trimmedName,
+          'phone': phone,
+          'phone_raw': phoneRaw.trim(),
+          'block': block.trim(),
+          'residence_type': residenceType.code,
+          'building': values['building'],
+          'apartment': values['apartment'],
+          'location_reference': locationReference.trim(),
+          'notes': values['notes'],
+          'customer_type': ?customerType,
+        },
+        occurredAt: now,
+      );
+    });
+    return (await findById(client.id))!;
+  }
+
+  /// Apaga o cliente: sai das listas; encomendas, entregas e pagamentos ficam.
+  Future<void> deleteLocal(Client client) async {
+    final now = DateTime.now().toUtc();
+    await database.db.transaction((txn) async {
+      await txn.update(
+        'clients',
+        {
+          'deleted_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+          'sync_status': 'PENDENTE',
+        },
+        where: 'id = ?',
+        whereArgs: [client.id],
+      );
+      await outbox.enqueue(
+        txn,
+        eventType: OutboxEvents.clientDeleted,
+        aggregateType: 'CLIENT',
+        aggregateId: client.id,
+        payload: {'client_id': client.id},
+        occurredAt: now,
+      );
+    });
+  }
+
+  /// Nome e morada na Centralidade da Caála: quadra + casa ou prédio + apt.
+  void _validateAddress({
+    required String name,
+    required String block,
+    required ResidenceType residenceType,
+    String? building,
+    String? apartment,
+  }) {
+    if (name.length < 2) {
+      throw const AppException(
+        'Indique o nome do cliente.',
+        code: 'INVALID_NAME',
+      );
+    }
+    if (!Caala.isValidQuadra(block)) {
+      throw const AppException(
+        'Indique o número da quadra (Centralidade da Caála).',
+        code: 'INVALID_BLOCK',
+      );
+    }
+    if (building == null || building.trim().isEmpty) {
+      throw AppException(
+        residenceType.isBuilding
+            ? 'Indique o número do prédio.'
+            : 'Indique o número da casa.',
+        code: 'BUILDING_REQUIRED',
+      );
+    }
+    if (residenceType.isBuilding &&
+        (apartment == null || apartment.trim().isEmpty)) {
+      throw const AppException(
+        'Indique o apartamento.',
+        code: 'APARTMENT_REQUIRED',
+      );
+    }
   }
 
   /// Aplica um cliente vindo do servidor (pull de sincronização).

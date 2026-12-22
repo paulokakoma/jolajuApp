@@ -74,11 +74,10 @@ class MoreTab extends StatelessWidget {
                 onTap: () => open('Encomendas', const _OrdersView()),
               ),
               ListTile(
-                leading: const Icon(Icons.delivery_dining_outlined),
-                title: const Text('Entregadores e operadores'),
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('Equipa'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () =>
-                    open('Entregadores e operadores', const CouriersPage()),
+                onTap: () => open('Equipa', const CouriersPage()),
               ),
               ListTile(
                 leading: const Icon(Icons.insights_outlined),
@@ -243,6 +242,7 @@ class _OrdersView extends StatelessWidget {
                 ),
                 isThreeLine: true,
                 trailing: StatusPill(label, tone: tone),
+                onTap: () => _orderActions(context, o, reload),
               );
             },
           );
@@ -250,6 +250,51 @@ class _OrdersView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Editar ou apagar uma encomenda.
+Future<void> _orderActions(
+  BuildContext context,
+  Json order,
+  VoidCallback reload,
+) async {
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: Text(order.str('code')),
+            subtitle: Text(Formatters.money(order.amount('totalAmount'))),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Editar'),
+            onTap: () => Navigator.pop(context, 'edit'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: AppTheme.danger),
+            title: const Text(
+              'Apagar',
+              style: TextStyle(color: AppTheme.danger),
+            ),
+            onTap: () => Navigator.pop(context, 'delete'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (choice == 'edit') await editOrder(context, order.str('id'));
+  if (choice == 'delete' && context.mounted) {
+    await deleteOrder(
+      context,
+      orderId: order.str('id'),
+      code: order.str('code'),
+    );
+  }
+  reload();
 }
 
 class _BottlesView extends StatelessWidget {
@@ -372,9 +417,129 @@ class _BottlesView extends StatelessWidget {
                       ],
                     ),
             ),
+            const SizedBox(height: 12),
+            const _AllBottlesPanel(),
           ],
         );
       },
+    );
+  }
+}
+
+/// Todos os garrafões, com Editar (código e condição) e Apagar.
+class _AllBottlesPanel extends StatelessWidget {
+  const _AllBottlesPanel();
+
+  static const _conditions = {
+    'BOM': 'Bom',
+    'DANIFICADO': 'Danificado',
+    'INUTILIZAVEL': 'Inutilizável',
+  };
+
+  Future<void> _actions(BuildContext context, Json b) async {
+    final code = b.str('code');
+    final choice = await pickAction(context, code, const [
+      ('edit', 'Editar', Icons.edit_outlined, false),
+      ('delete', 'Apagar', Icons.delete_outline, true),
+    ]);
+    if (!context.mounted) return;
+    final api = context.read<AppServices>().api;
+    if (choice == 'delete') {
+      final ok = await confirmDelete(
+        context,
+        'Apagar o garrafão $code?',
+        'Sai do stock. Os movimentos antigos dele ficam.',
+      );
+      if (!ok || !context.mounted) return;
+      await runAndNotify(
+        context,
+        () => api.deleteBottle(b.str('id')),
+        'Garrafão $code apagado.',
+      );
+    } else if (choice == 'edit') {
+      final codeCtrl = TextEditingController(text: code);
+      var condition = _conditions.containsKey(b.str('condition'))
+          ? b.str('condition')
+          : 'BOM';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            title: Text('Editar $code'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: codeCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Código'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: condition,
+                  decoration: const InputDecoration(labelText: 'Condição'),
+                  items: [
+                    for (final e in _conditions.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (v) => setState(() => condition = v ?? condition),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Guardar'),
+              ),
+            ],
+          ),
+        ),
+      );
+      final newCode = codeCtrl.text.trim();
+      if (ok != true || newCode.isEmpty || !context.mounted) return;
+      await runAndNotify(
+        context,
+        () =>
+            api.updateBottle(b.str('id'), code: newCode, condition: condition),
+        'Garrafão ${newCode.toUpperCase()} guardado.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.read<AppServices>().api;
+    return AsyncView<List<Json>>(
+      load: api.allBottles,
+      builder: (context, bottles, reload) => Panel(
+        title: 'Garrafões (${bottles.length})',
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            for (final b in bottles.take(300))
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.water_drop_outlined),
+                title: Text(b.str('code')),
+                subtitle: Text(
+                  '${_conditions[b.str('condition')] ?? b.str('condition')} · '
+                  '${switch (b.str('holderType')) {
+                    'ARMAZEM' => 'Armazém',
+                    'CLIENTE' => 'Cliente',
+                    'ENTREGADOR' => 'Entregador',
+                    final o => o,
+                  }}',
+                ),
+                trailing: const Icon(Icons.more_vert),
+                onTap: () => _actions(context, b),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

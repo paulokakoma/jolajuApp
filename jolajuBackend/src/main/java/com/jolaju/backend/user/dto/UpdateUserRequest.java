@@ -12,5 +12,6 @@ public record UpdateUserRequest(
 		@Size(min = 1, max = 160) String fullName,
 		@Email @Size(max = 160) String email,
 		Set<String> roles,
-		UserStatus status) {
+		UserStatus status,
+		@Size(min = 3, max = 60) String username) {
 }

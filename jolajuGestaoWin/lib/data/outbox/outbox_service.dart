@@ -13,9 +13,13 @@ class OutboxEvents {
 
   static const String clientCreated = 'CLIENT_CREATED';
   static const String clientStatusChanged = 'CLIENT_STATUS_CHANGED';
+  static const String clientUpdated = 'CLIENT_UPDATED';
+  static const String clientDeleted = 'CLIENT_DELETED';
   static const String orderCreated = 'ORDER_CREATED';
   static const String orderStatusChanged = 'ORDER_STATUS_CHANGED';
   static const String orderCancelled = 'ORDER_CANCELLED';
+  static const String orderUpdated = 'ORDER_UPDATED';
+  static const String orderDeleted = 'ORDER_DELETED';
   static const String deliveryCreated = 'DELIVERY_CREATED';
   static const String deliveryStarted = 'DELIVERY_STARTED';
   static const String deliveryCompleted = 'DELIVERY_COMPLETED';
@@ -26,6 +30,11 @@ class OutboxEvents {
   static const String financeMovement = 'FINANCE_MOVEMENT_RECORDED';
   static const String payableCreated = 'PAYABLE_CREATED';
   static const String payablePaid = 'PAYABLE_PAID';
+  static const String financeMovementUpdated = 'FINANCE_MOVEMENT_UPDATED';
+  static const String financeMovementDeleted = 'FINANCE_MOVEMENT_DELETED';
+  static const String financeCategoryDeleted = 'FINANCE_CATEGORY_DELETED';
+  static const String payableUpdated = 'PAYABLE_UPDATED';
+  static const String payableDeleted = 'PAYABLE_DELETED';
   static const String smsQueued = 'SMS_QUEUED';
 }
 
