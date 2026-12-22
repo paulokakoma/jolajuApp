@@ -6,200 +6,160 @@
 <title>Jolaju: pagamento dos planos</title>
 <meta name="description" content="Pague o seu plano Jolaju por referência Multicaixa. Pagamento único.">
 <link rel="icon" href="icon.png" type="image/png">
-<meta name="theme-color" content="#f5f8fb">
+<meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://jolaju.shop/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500&family=Funnel+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --ink: #0a2540; --muted: #52657a; --line: #e2e8ef; --line-2: #cfd9e3;
-    --page: #f5f8fb; --card: #ffffff; --tint: #f2f7fc;
-    --blue: #0e4c86; --blue-2: #0b3f70; --ok: #11603a; --err: #b42318;
-    --r: 14px; --gap: clamp(16px, 3vw, 28px);
-  }
+  :root { --ink: #0a2540; --muted: #4a5d72; --line: #e3e9ef; --soft: #f5f8fb; --blue: #0e4c86; --ok: #11603a; --err: #b42318; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
-  body { background: var(--page); color: var(--ink); font: 400 16px/1.5 "Funnel Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  .wrap { width: min(100% - 2 * clamp(16px, 4vw, 40px), 1040px); margin: 0 auto; }
+  body { background: #fff; color: var(--ink); font: 400 16px/1.5 "Funnel Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { width: min(100% - 2 * clamp(16px, 5vw, 48px), 960px); margin: 0 auto; }
+  main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { height: 64px; display: flex; align-items: center; gap: 10px; font: 500 20px "Funnel Display", sans-serif; }
+  header img { width: 28px; height: 28px; border-radius: 6px; }
+  main { padding: 56px 0 80px; }
+  h1 { font: 400 clamp(32px, 5vw, 44px)/1.1 "Funnel Display", sans-serif; letter-spacing: -0.03em; margin: 0 0 12px; }
+  .lead { color: var(--muted); margin: 0 0 40px; max-width: 56ch; }
+  h2 { font: 500 14px/1 "Funnel Sans", sans-serif; color: var(--muted); margin: 0 0 16px; }
 
-  /* header */
-  header { background: var(--card); border-bottom: 1px solid var(--line); }
-  header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .brand { display: flex; align-items: center; gap: 10px; font: 500 20px "Funnel Display", sans-serif; }
-  .brand img { width: 30px; height: 30px; border-radius: 7px; }
-  .secure { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
-  .secure svg { width: 16px; height: 16px; flex: none; }
-
-  /* title */
-  .intro { padding: clamp(28px, 6vw, 56px) 0 clamp(20px, 4vw, 32px); }
-  h1 { font: 400 clamp(30px, 4.6vw, 44px)/1.1 "Funnel Display", sans-serif; letter-spacing: -0.03em; margin: 0 0 10px; }
-  .lead { color: var(--muted); margin: 0; max-width: 60ch; }
-
-  /* layout: the steps on the left, the summary on the right */
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--gap); align-items: start; padding-bottom: 64px; }
-  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: clamp(18px, 3vw, 28px); }
-  .steps { display: grid; gap: var(--gap); }
-  .step-head { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; }
-  .step-head span { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--tint); color: var(--blue); font: 600 14px "Funnel Sans", sans-serif; flex: none; }
-  .step-head h2 { margin: 0; font: 500 19px/1.2 "Funnel Display", sans-serif; letter-spacing: -0.01em; }
-
-  /* plans as rows */
-  .plans { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .plan { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: border-color .2s, background-color .2s, transform .15s; }
+  .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .plan { position: relative; display: grid; gap: 4px; align-content: start; padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 2px rgb(10 37 64 / .04); cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s, background-color .2s; }
+  .plan:hover { border-color: #b9c6d3; box-shadow: 0 8px 24px -12px rgb(10 37 64 / .18); }
+  @media (hover: hover) { .plan:hover { transform: translateY(-2px); } }
+  .plan:active { transform: scale(.98); }
   .plan input { position: absolute; opacity: 0; pointer-events: none; }
-  .plan .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-2); display: grid; place-items: center; transition: border-color .2s; }
+  .plan:has(input:checked) { border-color: var(--blue); background: #f5f9fd; box-shadow: inset 0 0 0 1px var(--blue), 0 8px 24px -14px rgb(14 76 134 / .35); }
+  .plan:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .plan .dot { position: absolute; top: 18px; right: 18px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #cfd9e3; display: grid; place-items: center; transition: border-color .2s; }
   .plan .dot::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); transform: scale(0); transition: transform .2s; }
-  .plan b { display: block; font-weight: 600; }
-  .plan small { display: block; color: var(--muted); font-size: 14px; }
-  .plan .price { font: 500 18px/1.2 "Funnel Display", sans-serif; white-space: nowrap; }
-  .plan:hover { border-color: var(--line-2); }
-  .plan:active { transform: scale(.99); }
-  .plan:has(input:checked) { border-color: var(--blue); background: var(--tint); box-shadow: inset 0 0 0 1px var(--blue); }
   .plan:has(input:checked) .dot { border-color: var(--blue); }
   .plan:has(input:checked) .dot::after { transform: scale(1); }
-  .plan:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .plan b { font-weight: 600; font-size: 15px; color: var(--muted); padding-right: 28px; }
+  .plan:has(input:checked) b { color: var(--blue); }
+  .plan .price { font: 500 clamp(19px, 2vw, 22px)/1.2 "Funnel Display", sans-serif; letter-spacing: -0.01em; white-space: nowrap; }
+  .plan ul { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; color: var(--ink); font-size: 14px; }
+  .plan li { display: flex; align-items: center; gap: 8px; }
+  .plan li::before { content: ""; width: 14px; height: 14px; flex: none; background: no-repeat center / 14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2311603a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.4 2.8 2.8 6.2-6.4'/%3E%3C/svg%3E"); }
+  #plan-err { margin: 8px 0 0; }
 
-  /* fields */
+  .pay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; margin-top: 40px; }
   .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .field { display: grid; gap: 6px; align-content: start; }
+  .full { grid-column: 1 / -1; }
   label { font-size: 14px; font-weight: 500; }
-  input[type=text], input[type=tel] { width: 100%; height: 50px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 10px; font: 400 16px "Funnel Sans", sans-serif; color: var(--ink); background: #fff; transition: border-color .2s, box-shadow .2s; }
-  input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgb(14 76 134 / .15); }
+  input[type=text], input[type=email], input[type=tel] { width: 100%; height: 48px; padding: 0 14px; border: 1px solid #cfd9e3; border-radius: 10px; font: 400 16px "Funnel Sans", sans-serif; color: var(--ink); background: #fff; }
+  input:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
   input[aria-invalid=true] { border-color: var(--err); }
   .err { color: var(--err); font-size: 14px; margin: 0; }
-  .hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
-
-  /* summary */
-  .summary { position: sticky; top: 24px; display: grid; gap: 18px; }
-  .summary h2 { margin: 0; font: 500 19px/1.2 "Funnel Display", sans-serif; }
-  .sum-plan { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .sum-plan b { font-weight: 600; }
-  .sum-apps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; color: var(--muted); font-size: 15px; }
-  .sum-apps li { display: flex; gap: 10px; align-items: center; }
-  .sum-apps li::before { content: ""; width: 16px; height: 16px; flex: none; background: no-repeat center / 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2311603a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.4 2.8 2.8 6.2-6.4'/%3E%3C/svg%3E"); }
-  .total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
-  .total span { color: var(--muted); font-size: 14px; line-height: 1.3; }
-  .total span small { display: block; font-size: 13px; }
-  .total strong { font: 500 26px/1.1 "Funnel Display", sans-serif; letter-spacing: -0.01em; white-space: nowrap; }
-  button.pay { width: 100%; height: 52px; border: 0; border-radius: 10px; background: var(--blue); color: #fff; font: 600 16px "Funnel Sans", sans-serif; cursor: pointer; transition: background-color .2s, transform .1s; }
-  button.pay:hover { background: var(--blue-2); }
-  button.pay:active { transform: scale(.98); }
-  button.pay:disabled { opacity: .65; cursor: default; }
-  button.pay[aria-busy=true]::after { content: ""; display: inline-block; width: 14px; height: 14px; margin-left: 10px; vertical-align: -2px; border: 2px solid rgb(255 255 255 / .4); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
-  .status { margin: 0; font-size: 14px; text-align: center; }
-  .status:empty { display: none; }
+  button { height: 48px; padding: 0 24px; border: 0; border-radius: 10px; background: var(--blue); color: #fff; font: 600 16px "Funnel Sans", sans-serif; cursor: pointer; }
+  button { transition: background-color .2s, transform .1s; }
+  button:hover { background: #0b3f70; }
+  button:active { transform: scale(.98); }
+  button[aria-busy=true]::after { content: ""; display: inline-block; width: 14px; height: 14px; margin-left: 10px; vertical-align: -2px; border: 2px solid rgb(255 255 255 / .4); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .err:not([hidden]), .status:not(:empty) { animation: fade .25s ease; }
+  .ref dd { transition: color .3s; }
+  .ref.is-new { animation: pop .5s ease; }
+  @keyframes pop { 0% { transform: scale(.98); box-shadow: 0 0 0 0 rgb(14 76 134 / .25); } 60% { box-shadow: 0 0 0 8px rgb(14 76 134 / 0); } 100% { transform: none; } }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  main > * { animation: rise .5s ease both; }
+  main > :nth-child(2) { animation-delay: .06s; } main > :nth-child(3) { animation-delay: .12s; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  button:disabled { opacity: .6; cursor: default; }
+  .status { margin: 0; min-height: 24px; font-size: 15px; }
   .status[data-tone=err] { color: var(--err); }
   .status[data-tone=ok] { color: var(--ok); }
 
-  /* the reference, inside the summary once it exists */
-  .ref { display: grid; gap: 14px; padding: 18px; border-radius: 12px; background: var(--tint); border: 1px solid #d6e4f2; }
-  .ref[hidden] { display: none; }
-  .ref .state { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
-  .ref .state i { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgb(56 189 248 / .2); }
-  .ref .state[data-s=PAGO] i { background: #22a35a; box-shadow: 0 0 0 4px rgb(34 163 90 / .2); }
-  .ref .state[data-s=FALHADO] i, .ref .state[data-s=EXPIRADO] i, .ref .state[data-s=CANCELADO] i { background: var(--err); box-shadow: none; }
-  .ref dl { margin: 0; display: grid; gap: 10px; }
-  .ref dl > div { display: grid; gap: 2px; }
+  .ref { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 16px; }
+  .ref dl { margin: 0; display: grid; gap: 14px; }
   .ref dt { font-size: 14px; color: var(--muted); }
-  .ref dd { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 500 22px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.02em; white-space: nowrap; }
-  .copy { height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; color: var(--ink); font: 500 13px "Funnel Sans", sans-serif; cursor: pointer; transition: background-color .2s; }
-  .copy:hover { background: var(--page); }
+  .ref dd { margin: 2px 0 0; font: 500 26px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.02em; }
+  .ref[data-empty] dd { color: #a9b6c3; }
+  .ref .state { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .ref .state i { width: 8px; height: 8px; border-radius: 50%; background: #9aa9b8; }
+  .ref .state[data-s=PENDENTE] i { background: #38bdf8; }
+  .ref .state[data-s=PAGO] i { background: #22a35a; }
   .ref p { margin: 0; color: var(--muted); font-size: 14px; }
-  .ref.is-new { animation: pop .5s ease; }
 
-  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; background: var(--card); }
-  footer .wrap { padding: 20px 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer .wrap { padding: 24px 0; }
 
-  /* simple motion */
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  @keyframes pop { 0% { transform: scale(.98); opacity: .4; } 100% { transform: none; opacity: 1; } }
-  .intro, .steps > *, .summary { animation: rise .5s ease both; }
-  .steps > :nth-child(2) { animation-delay: .06s; }
-  .summary { animation-delay: .1s; }
-  .err:not([hidden]), .status:not(:empty) { animation: fade .25s ease; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-
-  /* tablet: one column, the summary after the steps */
-  @media (max-width: 900px) {
-    .layout { grid-template-columns: 1fr; }
-    .summary { position: static; }
+  /* tablet: plans two by two, the form and the reference stacked */
+  @media (max-width: 860px) {
+    .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pay { grid-template-columns: 1fr; gap: 24px; }
+    .ref dd { font-size: 24px; }
   }
   /* phone */
-  @media (max-width: 560px) {
-    .secure span { display: none; }
-    .fields { grid-template-columns: 1fr; }
-    .plan { grid-template-columns: auto minmax(0, 1fr); padding: 14px; gap: 12px; }
-    .plan .price { grid-column: 2; font-size: 17px; }
-    .ref dd { font-size: 20px; }
-    .total strong { font-size: 22px; }
-    .total span small { white-space: nowrap; }
-    footer .wrap { flex-direction: column; }
+  @media (max-width: 520px) {
+    main { padding: 28px 0 56px; }
+    .lead { margin-bottom: 28px; }
+    .pay { margin-top: 28px; }
+    .fields { grid-template-columns: 1fr; gap: 14px; }
+    .plans { gap: 10px; }
+    .plan { padding: 16px; }
+    .plan .dot { top: 14px; right: 14px; }
+    .plan .price { font-size: 17px; }
+    .plan ul { font-size: 13px; }
+    button { width: 100%; }
+    .ref { padding: 20px; }
+    .ref dd { font-size: 22px; }
+  }
+  /* very narrow phones: one plan per row, the price beside the name */
+  @media (max-width: 359px) {
+    .plans { grid-template-columns: 1fr; }
+    .plan .price { font-size: 19px; }
   }
 </style>
 </head>
 <body>
-<header>
-  <div class="wrap">
-    <div class="brand"><img src="icon.png" alt="" width="30" height="30">Jolaju</div>
-    <div class="secure"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg><span>Pagamento por referência Multicaixa</span></div>
-  </div>
-</header>
+<header><div class="wrap"><img src="icon.png" alt="" width="28" height="28">Jolaju</div></header>
 
 <main class="wrap">
-  <div class="intro">
-    <h1>Pagamento do plano Jolaju</h1>
-    <p class="lead">Escolha o plano, indique o nome e o telefone e receba a entidade e a referência para pagar. Pagamento único; a referência vale 72 horas.</p>
-  </div>
+  <h1>Pagamento do plano Jolaju</h1>
+  <p class="lead">Escolha o plano, preencha os dados e receba a entidade e a referência Multicaixa. Pagamento único; a referência vale 72 horas.</p>
 
-  <form id="order" class="layout" novalidate>
-    <div class="steps">
-      <section class="panel" aria-labelledby="s1">
-        <div class="step-head"><span>1</span><h2 id="s1">Escolha o plano</h2></div>
-        <fieldset class="plans">
-          <legend class="sr">Plano</legend>
-          <label class="plan"><input type="radio" name="planCode" value="essencial" data-name="Essencial" data-price="5 000 000 Kz" data-apps="Gestão Windows"><span class="dot"></span><span><b>Essencial</b><small>Gestão Windows</small></span><span class="price">5 000 000 Kz</span></label>
-          <label class="plan"><input type="radio" name="planCode" value="pro" data-name="Pro" data-price="10 000 000 Kz" data-apps="Gestão Windows|Entregador"><span class="dot"></span><span><b>Pro</b><small>Gestão Windows · Entregador</small></span><span class="price">10 000 000 Kz</span></label>
-          <label class="plan"><input type="radio" name="planCode" value="completo" data-name="Completo" data-price="15 000 000 Kz" data-apps="Gestão Windows|Gestão Android|Entregador"><span class="dot"></span><span><b>Completo</b><small>Gestão Windows · Gestão Android · Entregador</small></span><span class="price">15 000 000 Kz</span></label>
-          <label class="plan"><input type="radio" name="planCode" value="premium" data-name="Premium" data-price="20 000 000 Kz" data-apps="Gestão Windows|Gestão Android|Entregador|Site da empresa"><span class="dot"></span><span><b>Premium</b><small>Gestão Windows · Gestão Android · Entregador · Site da empresa</small></span><span class="price">20 000 000 Kz</span></label>
-        </fieldset>
-      </section>
+  <form id="order" novalidate>
+    <fieldset class="plans">
+      <legend class="sr">Plano</legend>
+      <label class="plan"><input type="radio" name="planCode" value="essencial"><span class="dot"></span><b>Essencial</b><span class="price">5 000 000 Kz</span><ul><li>Gestão Windows</li></ul></label>
+      <label class="plan"><input type="radio" name="planCode" value="pro"><span class="dot"></span><b>Pro</b><span class="price">10 000 000 Kz</span><ul><li>Gestão Windows</li><li>Entregador</li></ul></label>
+      <label class="plan"><input type="radio" name="planCode" value="completo"><span class="dot"></span><b>Completo</b><span class="price">15 000 000 Kz</span><ul><li>Gestão Windows</li><li>Gestão Android</li><li>Entregador</li></ul></label>
+      <label class="plan"><input type="radio" name="planCode" value="premium"><span class="dot"></span><b>Premium</b><span class="price">20 000 000 Kz</span><ul><li>Gestão Windows</li><li>Gestão Android</li><li>Entregador</li><li>Site da empresa</li></ul></label>
+    </fieldset>
+    <p class="err" id="plan-err" hidden>Escolha um plano.</p>
 
-      <section class="panel" aria-labelledby="s2">
-        <div class="step-head"><span>2</span><h2 id="s2">Os seus dados</h2></div>
+    <div class="pay">
+      <div>
+        <h2>Os seus dados</h2>
         <div class="fields">
           <div class="field"><label for="f-name">Nome</label><input id="f-name" name="customerName" type="text" autocomplete="name" required minlength="3" maxlength="120"><p class="err" hidden>Escreva o seu nome.</p></div>
           <div class="field"><label for="f-phone">Telefone</label><input id="f-phone" name="customerPhone" type="tel" autocomplete="tel" inputmode="tel" required pattern="^(\+?244)?\s*9\d{2}\s*\d{3}\s*\d{3}$" placeholder="9XX XXX XXX"><p class="err" hidden>Escreva um número angolano de 9 dígitos que comece por 9.</p></div>
+          <div class="full"><button type="submit">Gerar referência</button></div>
+          <p class="status full" id="status" role="status"></p>
         </div>
-        <p class="hint">Depois do pagamento entramos em contacto por este telefone.</p>
-      </section>
-    </div>
-
-    <aside class="panel summary" aria-labelledby="s3">
-      <h2 id="s3">Resumo</h2>
-      <div class="sum-plan"><b id="sum-name">Completo</b><span id="sum-price">15 000 000 Kz</span></div>
-      <ul class="sum-apps" id="sum-apps"></ul>
-      <div class="total"><span>Total<small>Pagamento único</small></span><strong id="sum-total">15 000 000 Kz</strong></div>
-      <button class="pay" type="submit">Gerar referência</button>
-      <p class="status" id="status" role="status"></p>
-
-      <div class="ref" id="ref" hidden aria-live="polite">
-        <div class="state" id="state"><i></i><span id="state-text"></span></div>
-        <dl>
-          <div><dt>Entidade</dt><dd><span id="r-entity">—</span><button class="copy" type="button" data-copy="r-entity">Copiar</button></dd></div>
-          <div><dt>Referência</dt><dd><span id="r-number">—</span><button class="copy" type="button" data-copy="r-number">Copiar</button></dd></div>
-          <div><dt>Montante</dt><dd><span id="r-amount">—</span></dd></div>
-        </dl>
-        <p id="r-note"></p>
       </div>
-    </aside>
+
+      <div class="ref" id="ref" data-empty aria-live="polite">
+        <div class="state" id="state"><i></i><span id="state-text">A referência aparece aqui</span></div>
+        <dl>
+          <div><dt>Entidade</dt><dd id="r-entity">—</dd></div>
+          <div><dt>Referência</dt><dd id="r-number">—</dd></div>
+          <div><dt>Montante</dt><dd id="r-amount">—</dd></div>
+        </dl>
+        <p id="r-note">Pague em Pagamentos › Pagamento por referência, no Multicaixa Express, num ATM ou no banco.</p>
+      </div>
+    </div>
   </form>
 </main>
 
-<footer><div class="wrap"><span>© 2026 Jolaju</span><span>Pague no Multicaixa Express, num ATM ou no banco.</span></div></footer>
+<footer><div class="wrap">© 2026 Jolaju</div></footer>
 
 <script>
   const API = 'https://api-dev.jolaju.shop/api/v1/site';
@@ -209,21 +169,11 @@
   const kz = n => Number(n).toLocaleString('pt-PT').replace(/[  .]/g, ' ') + ' Kz';
   const STATES = { PENDENTE: 'À espera do pagamento', PAGO: 'Pagamento recebido', FALHADO: 'Pedido sem referência: gere uma nova', CANCELADO: 'Pedido cancelado', EXPIRADO: 'Referência expirada: gere uma nova' };
   const fields = [...form.querySelectorAll('.field input')];
-  const radios = [...form.querySelectorAll('input[name=planCode]')];
   let timer = null;
 
-  // the summary follows the chosen plan
-  function summary() {
-    const r = form.querySelector('input[name=planCode]:checked');
-    $('sum-name').textContent = r.dataset.name;
-    $('sum-price').textContent = r.dataset.price;
-    $('sum-total').textContent = r.dataset.price;
-    $('sum-apps').innerHTML = r.dataset.apps.split('|').map(a => `<li>${a}</li>`).join('');
-  }
   // the plan can come in the link: jolaju.shop/#pro
-  (radios.find(r => r.value === location.hash.slice(1)) || radios.find(r => r.value === 'completo')).checked = true;
-  summary();
-  radios.forEach(r => r.addEventListener('change', summary));
+  const pre = form.querySelector(`input[name=planCode][value="${location.hash.slice(1)}"]`) || form.querySelector('input[value=completo]');
+  pre.checked = true;
 
   function check(el) {
     const ok = el.checkValidity();
@@ -233,22 +183,18 @@
   }
   fields.forEach(el => el.addEventListener('input', () => { if (el.hasAttribute('aria-invalid')) check(el); }));
 
-  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-    const text = $(b.dataset.copy).textContent.replace(/\s/g, '');
-    try { await navigator.clipboard.writeText(text); b.textContent = 'Copiado'; } catch { b.textContent = 'Copie à mão'; }
-    setTimeout(() => { b.textContent = 'Copiar'; }, 1600);
-  }));
-
   function show(o) {
-    $('ref').hidden = false;
+    $('ref').removeAttribute('data-empty');
     $('r-entity').textContent = o.entity || '—';
     $('r-number').textContent = o.referenceNumber ? o.referenceNumber.replace(/(\d{3})(?=\d)/g, '$1 ') : '—';
     $('r-amount').textContent = kz(o.amount);
     $('state').dataset.s = o.status;
     $('state-text').textContent = (o.planName ? o.planName + ': ' : '') + (STATES[o.status] || o.status);
-    $('r-note').textContent = o.status === 'PENDENTE' && o.expiresAt
-      ? 'Pague até ' + new Date(o.expiresAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) + ' em Pagamentos › Pagamento por referência.'
-      : o.status === 'PAGO' ? 'Obrigado. Entramos em contacto pelo telefone indicado.' : '';
+    if (o.status === 'PENDENTE' && o.expiresAt) {
+      $('r-note').textContent = 'Pague até ' + new Date(o.expiresAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) + ', em Pagamentos › Pagamento por referência.';
+    } else if (o.status === 'PAGO') {
+      $('r-note').textContent = 'Obrigado. Entramos em contacto pelo telefone indicado.';
+    }
     if (o.status !== 'PENDENTE') clearInterval(timer);
   }
 
@@ -262,10 +208,12 @@
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+    const plan = form.querySelector('input[name=planCode]:checked');
+    $('plan-err').hidden = !!plan;
     const bad = fields.filter(el => !check(el));
-    if (bad.length) { status('Corrija os campos assinalados.', 'err'); bad[0].focus(); return; }
+    if (!plan || bad.length) { status('Corrija os campos assinalados.', 'err'); (bad[0] || pre).focus(); return; }
 
-    const button = form.querySelector('button.pay');
+    const button = form.querySelector('button');
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
     status('A gerar a referência…');
@@ -284,7 +232,7 @@
       $('ref').classList.remove('is-new'); void $('ref').offsetWidth; $('ref').classList.add('is-new');
       watch(data.id);
       status('Referência gerada.', 'ok');
-      $('ref').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (matchMedia('(max-width: 760px)').matches) $('ref').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch {
       status('Sem ligação à internet.', 'err');
     } finally {
