@@ -65,11 +65,6 @@ public class SiteOrderService {
 		}
 	}
 
-	/** Vista da gestão: inclui os dados do cliente. */
-	public record AdminOrderView(OrderView order, String customerName, String companyName,
-			String customerEmail, String customerPhone) {
-	}
-
 	public List<PlanView> plans() {
 		return properties.getPlans().entrySet().stream()
 				.filter(e -> !e.getValue().isHidden())
@@ -125,14 +120,6 @@ public class SiteOrderService {
 	public OrderView get(UUID id) {
 		return orders.findById(id).map(OrderView::from)
 				.orElseThrow(() -> ApiException.notFound("ORDER_NOT_FOUND", "Pedido não encontrado."));
-	}
-
-	public List<AdminOrderView> recent() {
-		return orders.findTop200ByOrderByCreatedAtDesc().stream()
-				.map(o -> new AdminOrderView(OrderView.from(o), o.getCustomerName(), o.getCompanyName(),
-						o.getCustomerEmail(),
-						o.getCustomerPhone()))
-				.toList();
 	}
 
 	/**

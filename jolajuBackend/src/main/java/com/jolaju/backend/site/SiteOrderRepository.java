@@ -13,7 +13,5 @@ public interface SiteOrderRepository extends JpaRepository<SiteOrder, UUID> {
 
 	List<SiteOrder> findTop100ByStatusOrderByCreatedAtAsc(String status);
 
-	List<SiteOrder> findTop200ByOrderByCreatedAtDesc();
-
 	long countByCreatedIpAndCreatedAtAfter(String createdIp, Instant after);
 }

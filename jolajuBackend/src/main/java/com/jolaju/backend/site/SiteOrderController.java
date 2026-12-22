@@ -8,7 +8,6 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,12 +46,6 @@ public class SiteOrderController {
 	@GetMapping("/api/v1/site/orders/{id}")
 	public SiteOrderService.OrderView get(@PathVariable UUID id) {
 		return service.get(id);
-	}
-
-	@GetMapping("/api/v1/site/admin/orders")
-	@PreAuthorize("hasAnyRole('ADMIN','MANAGER','FINANCE')")
-	public List<SiteOrderService.AdminOrderView> recent() {
-		return service.recent();
 	}
 
 	@PostMapping("/api/v1/webhooks/paygo")
