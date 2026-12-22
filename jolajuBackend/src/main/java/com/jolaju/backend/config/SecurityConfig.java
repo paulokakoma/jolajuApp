@@ -53,6 +53,9 @@ public class SecurityConfig {
 						.permitAll()
 						// Configuração inicial (só funciona enquanto o gestor tiver a senha inicial).
 						.requestMatchers("/api/v1/setup").permitAll()
+						// Site jolaju.shop: planos, pedidos com referência e aviso da PayGo.
+						.requestMatchers(HttpMethod.GET, "/api/v1/site/plans", "/api/v1/site/orders/*").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/v1/site/orders", "/api/v1/webhooks/paygo").permitAll()
 						.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
 						.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 						.anyRequest().authenticated())

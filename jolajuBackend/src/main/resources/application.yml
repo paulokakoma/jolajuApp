@@ -72,6 +72,18 @@ jolaju:
       base-url: ${JOLAJU_MIMO_BASE_URL:https://api.mimo.it.ao/mimosms/v1}
       token: ${JOLAJU_MIMO_TOKEN:}
       sender: ${JOLAJU_MIMO_SENDER:}
+  # PayGo: pagamento por referência Multicaixa dos planos do site (chave e
+  # segredo do webhook só em segredos do servidor).
+  paygo:
+    base-url: ${PAYGO_BASE_URL:https://rouxavcvorjiwhpjhsye.supabase.co/functions/v1/api-v1}
+    api-key: ${PAYGO_API_KEY:}
+    webhook-secret: ${PAYGO_WEBHOOK_SECRET:}
+    plans:
+      teste:
+        name: Plano de teste
+        product-id: e424dee6-bcf2-4d5b-9b3a-de957c50ee7d
+        amount: 100
+        hidden: true
   jwt:
     secret: ${JOLAJU_JWT_SECRET:dev-only-secret-change-me-please-32-chars-minimum}
     issuer: ${JOLAJU_JWT_ISSUER:jolaju}
