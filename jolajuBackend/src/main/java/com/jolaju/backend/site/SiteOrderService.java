@@ -66,8 +66,8 @@ public class SiteOrderService {
 	}
 
 	/** Vista da gestão: inclui os dados do cliente. */
-	public record AdminOrderView(OrderView order, String customerName, String customerEmail,
-			String customerPhone) {
+	public record AdminOrderView(OrderView order, String customerName, String companyName,
+			String customerEmail, String customerPhone) {
 	}
 
 	public List<PlanView> plans() {
@@ -92,7 +92,7 @@ public class SiteOrderService {
 			phone = phone.substring(3);
 		}
 		SiteOrder order = new SiteOrder(UUID.randomUUID(), request.planCode(), plan.getName(), plan.getAmount(),
-				request.customerName().trim(), request.customerEmail().trim().toLowerCase(Locale.ROOT), phone, ip,
+				request.customerName().trim(), request.companyName().trim(), request.customerEmail().trim().toLowerCase(Locale.ROOT), phone, ip,
 				now);
 		orders.save(order);
 
@@ -129,7 +129,8 @@ public class SiteOrderService {
 
 	public List<AdminOrderView> recent() {
 		return orders.findTop200ByOrderByCreatedAtDesc().stream()
-				.map(o -> new AdminOrderView(OrderView.from(o), o.getCustomerName(), o.getCustomerEmail(),
+				.map(o -> new AdminOrderView(OrderView.from(o), o.getCustomerName(), o.getCompanyName(),
+						o.getCustomerEmail(),
 						o.getCustomerPhone()))
 				.toList();
 	}

@@ -34,6 +34,8 @@ public class SiteOrder {
 	private BigDecimal amount;
 	@Column(name = "customer_name", nullable = false, length = 120)
 	private String customerName;
+	@Column(name = "company_name", length = 160)
+	private String companyName;
 	@Column(name = "customer_email", nullable = false, length = 160)
 	private String customerEmail;
 	@Column(name = "customer_phone", nullable = false, length = 20)
@@ -61,12 +63,13 @@ public class SiteOrder {
 	}
 
 	SiteOrder(UUID id, String planCode, String planName, BigDecimal amount, String customerName,
-			String customerEmail, String customerPhone, String createdIp, Instant now) {
+			String companyName, String customerEmail, String customerPhone, String createdIp, Instant now) {
 		this.id = id;
 		this.planCode = planCode;
 		this.planName = planName;
 		this.amount = amount;
 		this.customerName = customerName;
+		this.companyName = companyName;
 		this.customerEmail = customerEmail;
 		this.customerPhone = customerPhone;
 		this.status = PENDENTE;
@@ -101,6 +104,7 @@ public class SiteOrder {
 	public String getPlanName() { return planName; }
 	public BigDecimal getAmount() { return amount; }
 	public String getCustomerName() { return customerName; }
+	public String getCompanyName() { return companyName; }
 	public String getCustomerEmail() { return customerEmail; }
 	public String getCustomerPhone() { return customerPhone; }
 	public String getStatus() { return status; }

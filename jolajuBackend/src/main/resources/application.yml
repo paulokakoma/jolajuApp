@@ -79,6 +79,22 @@ jolaju:
     api-key: ${PAYGO_API_KEY:}
     webhook-secret: ${PAYGO_WEBHOOK_SECRET:}
     plans:
+      essencial:
+        name: Essencial
+        product-id: e8cd64f6-f069-4edc-8939-372b03839cd5
+        amount: 5000000
+      pro:
+        name: Pro
+        product-id: 3f258e1e-aeb3-40f3-850e-dfdebcf18511
+        amount: 10000000
+      completo:
+        name: Completo
+        product-id: e8c4968e-2f15-417e-bb49-f61d20ec1609
+        amount: 15000000
+      premium:
+        name: Premium
+        product-id: 26abf092-68d7-4232-889f-300318a4c355
+        amount: 20000000
       teste:
         name: Plano de teste
         product-id: e424dee6-bcf2-4d5b-9b3a-de957c50ee7d
