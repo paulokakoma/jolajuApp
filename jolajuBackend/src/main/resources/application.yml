@@ -95,11 +95,6 @@ jolaju:
         name: Premium
         product-id: 26abf092-68d7-4232-889f-300318a4c355
         amount: 20000000
-      teste:
-        name: Plano de teste
-        product-id: e424dee6-bcf2-4d5b-9b3a-de957c50ee7d
-        amount: 100
-        hidden: true
   jwt:
     secret: ${JOLAJU_JWT_SECRET:dev-only-secret-change-me-please-32-chars-minimum}
     issuer: ${JOLAJU_JWT_ISSUER:jolaju}
