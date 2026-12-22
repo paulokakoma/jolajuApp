@@ -78,6 +78,7 @@ jolaju:
     base-url: ${PAYGO_BASE_URL:https://rouxavcvorjiwhpjhsye.supabase.co/functions/v1/api-v1}
     api-key: ${PAYGO_API_KEY:}
     webhook-secret: ${PAYGO_WEBHOOK_SECRET:}
+    customer-email: ${PAYGO_CUSTOMER_EMAIL:pagamentos@jolaju.shop}
     plans:
       essencial:
         name: Essencial

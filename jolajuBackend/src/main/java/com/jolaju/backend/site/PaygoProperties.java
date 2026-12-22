@@ -18,6 +18,8 @@ public class PaygoProperties {
 	private String baseUrl = "https://rouxavcvorjiwhpjhsye.supabase.co/functions/v1/api-v1";
 	private String apiKey = "";
 	private String webhookSecret = "";
+	/** A PayGo exige um email em cada pagamento; o site só pede nome e telefone. */
+	private String customerEmail = "pagamentos@jolaju.shop";
 	private final Map<String, Plan> plans = new LinkedHashMap<>();
 
 	public String getBaseUrl() { return baseUrl; }
@@ -26,6 +28,8 @@ public class PaygoProperties {
 	public void setApiKey(String apiKey) { this.apiKey = apiKey; }
 	public String getWebhookSecret() { return webhookSecret; }
 	public void setWebhookSecret(String webhookSecret) { this.webhookSecret = webhookSecret; }
+	public String getCustomerEmail() { return customerEmail; }
+	public void setCustomerEmail(String customerEmail) { this.customerEmail = customerEmail; }
 	public Map<String, Plan> getPlans() { return plans; }
 
 	public static class Plan {

@@ -133,8 +133,6 @@
         <h2>Os seus dados</h2>
         <div class="fields">
           <div class="field"><label for="f-name">Nome</label><input id="f-name" name="customerName" type="text" autocomplete="name" required minlength="3" maxlength="120"><p class="err" hidden>Escreva o seu nome.</p></div>
-          <div class="field"><label for="f-company">Empresa</label><input id="f-company" name="companyName" type="text" autocomplete="organization" required minlength="2" maxlength="160"><p class="err" hidden>Escreva o nome da empresa.</p></div>
-          <div class="field"><label for="f-email">Email</label><input id="f-email" name="customerEmail" type="email" autocomplete="email" required maxlength="160"><p class="err" hidden>Escreva um email válido, como nome@empresa.ao.</p></div>
           <div class="field"><label for="f-phone">Telefone</label><input id="f-phone" name="customerPhone" type="tel" autocomplete="tel" inputmode="tel" required pattern="^(\+?244)?\s*9\d{2}\s*\d{3}\s*\d{3}$" placeholder="9XX XXX XXX"><p class="err" hidden>Escreva um número angolano de 9 dígitos que comece por 9.</p></div>
           <div class="full"><button type="submit">Gerar referência</button></div>
           <p class="status full" id="status" role="status"></p>
@@ -188,7 +186,7 @@
     if (o.status === 'PENDENTE' && o.expiresAt) {
       $('r-note').textContent = 'Pague até ' + new Date(o.expiresAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) + ', em Pagamentos › Pagamento por referência.';
     } else if (o.status === 'PAGO') {
-      $('r-note').textContent = 'Obrigado. Entramos em contacto pelo telefone e email indicados.';
+      $('r-note').textContent = 'Obrigado. Entramos em contacto pelo telefone indicado.';
     }
     if (o.status !== 'PENDENTE') clearInterval(timer);
   }

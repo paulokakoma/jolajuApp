@@ -36,7 +36,7 @@ public class SiteOrder {
 	private String customerName;
 	@Column(name = "company_name", length = 160)
 	private String companyName;
-	@Column(name = "customer_email", nullable = false, length = 160)
+	@Column(name = "customer_email", length = 160)
 	private String customerEmail;
 	@Column(name = "customer_phone", nullable = false, length = 20)
 	private String customerPhone;

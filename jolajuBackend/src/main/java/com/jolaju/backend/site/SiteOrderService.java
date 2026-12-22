@@ -87,14 +87,14 @@ public class SiteOrderService {
 			phone = phone.substring(3);
 		}
 		SiteOrder order = new SiteOrder(UUID.randomUUID(), request.planCode(), plan.getName(), plan.getAmount(),
-				request.customerName().trim(), request.companyName().trim(), request.customerEmail().trim().toLowerCase(Locale.ROOT), phone, ip,
+				request.customerName().trim(), null, null, phone, ip,
 				now);
 		orders.save(order);
 
 		PaygoClient.Reference reference;
 		try {
 			reference = paygo.createReference(plan.getProductId(), order.getCustomerName(),
-					order.getCustomerEmail(), phone);
+					properties.getCustomerEmail(), phone);
 		}
 		catch (ApiException exception) {
 			order.settle(SiteOrder.FALHADO, Instant.now());
