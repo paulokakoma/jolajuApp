@@ -69,6 +69,7 @@
   .status { margin: 0; min-height: 24px; font-size: 15px; }
   .status[data-tone=err] { color: var(--err); }
   .status[data-tone=ok] { color: var(--ok); }
+  .status[data-tone=warn] { color: #9a5b00; }
 
   .ref { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 16px; }
   .ref dl { margin: 0; display: grid; gap: 14px; }
@@ -224,7 +225,8 @@
       show(data);
       $('ref').classList.remove('is-new'); void $('ref').offsetWidth; $('ref').classList.add('is-new');
       watch(data.id);
-      status('Referência gerada.', 'ok');
+      if (data.existing) status('Já existe uma referência pendente para este telefone. Pague esta referência; não foi gerada outra.', 'warn');
+      else status('Referência gerada.', 'ok');
       if (matchMedia('(max-width: 760px)').matches) $('ref').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch {
       status('Sem ligação à internet.', 'err');

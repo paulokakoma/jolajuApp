@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -36,11 +35,12 @@ public class SiteOrderController {
 		return service.plans();
 	}
 
+	/** 201 com uma referência nova; 200 com a referência por pagar que o telefone já tinha. */
 	@PostMapping("/api/v1/site/orders")
-	@ResponseStatus(HttpStatus.CREATED)
-	public SiteOrderService.OrderView create(@Valid @RequestBody SiteOrderRequest request,
+	public ResponseEntity<SiteOrderService.OrderView> create(@Valid @RequestBody SiteOrderRequest request,
 			HttpServletRequest http) {
-		return service.create(request, clientIp(http));
+		SiteOrderService.OrderView order = service.create(request, clientIp(http));
+		return ResponseEntity.status(order.existing() ? HttpStatus.OK : HttpStatus.CREATED).body(order);
 	}
 
 	@GetMapping("/api/v1/site/orders/{id}")

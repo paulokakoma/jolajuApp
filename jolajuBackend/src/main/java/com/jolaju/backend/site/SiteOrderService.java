@@ -56,12 +56,19 @@ public class SiteOrderService {
 	public record PlanView(String code, String name, BigDecimal amount) {
 	}
 
+	/** {@code existing}: o telefone já tinha esta referência por pagar; nenhuma nova foi gerada. */
 	public record OrderView(UUID id, String planCode, String planName, BigDecimal amount, String status,
-			String entity, String referenceNumber, Instant expiresAt, Instant paidAt, Instant createdAt) {
+			String entity, String referenceNumber, Instant expiresAt, Instant paidAt, Instant createdAt,
+			boolean existing) {
 
 		static OrderView from(SiteOrder o) {
+			return from(o, false);
+		}
+
+		static OrderView from(SiteOrder o, boolean existing) {
 			return new OrderView(o.getId(), o.getPlanCode(), o.getPlanName(), o.getAmount(), o.getStatus(),
-					o.getEntity(), o.getReferenceNumber(), o.getExpiresAt(), o.getPaidAt(), o.getCreatedAt());
+					o.getEntity(), o.getReferenceNumber(), o.getExpiresAt(), o.getPaidAt(), o.getCreatedAt(),
+					existing);
 		}
 	}
 
@@ -78,13 +85,20 @@ public class SiteOrderService {
 			throw ApiException.badRequest("PLAN_NOT_FOUND", "Plano inexistente.");
 		}
 		Instant now = Instant.now();
-		if (orders.countByCreatedIpAndCreatedAtAfter(ip, now.minus(Duration.ofHours(1))) >= ORDERS_PER_IP_PER_HOUR) {
-			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ORDERS",
-					"Demasiados pedidos. Tente de novo mais tarde.");
-		}
 		String phone = request.customerPhone().replaceAll("\\D", "");
 		if (phone.startsWith("244") && phone.length() == 12) {
 			phone = phone.substring(3);
+		}
+		// Um telefone com uma referência por pagar e ainda válida recebe essa
+		// mesma referência; não se gera outra.
+		var pending = orders.findFirstByCustomerPhoneAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(phone,
+				SiteOrder.PENDENTE, now);
+		if (pending.isPresent()) {
+			return OrderView.from(pending.get(), true);
+		}
+		if (orders.countByCreatedIpAndCreatedAtAfter(ip, now.minus(Duration.ofHours(1))) >= ORDERS_PER_IP_PER_HOUR) {
+			throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ORDERS",
+					"Demasiados pedidos. Tente de novo mais tarde.");
 		}
 		SiteOrder order = new SiteOrder(UUID.randomUUID(), request.planCode(), plan.getName(), plan.getAmount(),
 				request.customerName().trim(), null, null, phone, ip,
