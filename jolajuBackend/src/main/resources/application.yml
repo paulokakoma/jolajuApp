@@ -71,7 +71,7 @@ jolaju:
     mimo:
       base-url: ${JOLAJU_MIMO_BASE_URL:https://api.mimo.it.ao/mimosms/v1}
       token: ${JOLAJU_MIMO_TOKEN:}
-      sender: ${JOLAJU_MIMO_SENDER:}
+      sender: ${JOLAJU_MIMO_SENDER:JOLAJU}
   # PayGo: pagamento por referência Multicaixa dos planos do site (chave e
   # segredo do webhook só em segredos do servidor).
   paygo:
@@ -117,8 +117,8 @@ jolaju:
     username: ${JOLAJU_OPERATOR_USERNAME:lando}
     password: ${JOLAJU_OPERATOR_PASSWORD:lando123}
     full-name: ${JOLAJU_OPERATOR_NAME:Lando Pedro}
-  # Atribuição diária: às 07:00 (Africa/Luanda) as entregas por atribuir e já
-  # devidas vão para o primeiro entregador ativo. Override opcional por nome.
+  # Atribuição automática: depois de cada sincronização e de minuto a minuto,
+  # as entregas sem entregador vão para o entregador ativo. Override por nome.
   assignment:
     cron: ${JOLAJU_ASSIGNMENT_CRON:0 0 7 * * *}
     zone: ${JOLAJU_ASSIGNMENT_ZONE:Africa/Luanda}

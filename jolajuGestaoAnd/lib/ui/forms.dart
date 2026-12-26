@@ -315,7 +315,10 @@ class _EditOrderFormState extends State<EditOrderForm> {
     text: _item?['description']?.toString() ?? 'Água purificada 20L',
   );
   late final _notes = TextEditingController(text: widget.order.str('notes'));
-  late DateTime? _when = _open ? widget.delivery!.date('scheduledFor') : null;
+  late DateTime? _when = _open
+      ? widget.delivery!.date('rescheduledFor') ??
+            widget.delivery!.date('scheduledFor')
+      : null;
   String? _error;
   bool _saving = false;
 
@@ -769,7 +772,6 @@ class NewOrderForm extends StatefulWidget {
 
 class _NewOrderFormState extends State<NewOrderForm> {
   Json? _client;
-  Json? _courier;
   // Recarga habitual: 1 garrafão a 1 000 Kz (900 da água + 100 da entrega).
   final _qty = TextEditingController(text: '1');
   final _price = TextEditingController(text: '1000');
@@ -833,7 +835,10 @@ class _NewOrderFormState extends State<NewOrderForm> {
     final paymentId = _anonymousClient ? _uuid.v4() : null;
     final now = DateTime.now().toUtc().toIso8601String();
     final client = _client!;
-    final courier = _courier;
+    // Há um só entregador: a entrega segue logo para ele.
+    final courier =
+        (await context.read<AppServices>().api.couriers()).firstOrNull;
+    if (!mounted) return;
     final paymentDescription = 'Pagamento da encomenda $orderId';
     final emptyBottles = _anonymousClient ? _quantity : 0;
     final ok = await submitEvent(
@@ -909,7 +914,7 @@ class _NewOrderFormState extends State<NewOrderForm> {
         'delivery': {
           'delivery_id': deliveryId,
           'scheduled_at': _date.toUtc().toIso8601String(),
-          if (_courier != null) 'courier_id': _courier!.str('id'),
+          if (courier != null) 'courier_id': courier.str('id'),
         },
       },
       success: 'Encomenda criada para ${_client!.str('name')}.',
@@ -1019,23 +1024,6 @@ class _NewOrderFormState extends State<NewOrderForm> {
                 t?.minute ?? 0,
               ),
             );
-          },
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.local_shipping_outlined),
-          title: Text(
-            _courier == null
-                ? 'Entregador: por atribuir (opcional)'
-                : 'Entregador: ${_courier!.str('fullName')}',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () async {
-            final c = await pickCourier(
-              context,
-              currentId: _courier?.str('id'),
-            );
-            if (c != null) setState(() => _courier = c);
           },
         ),
         TextField(
@@ -1417,6 +1405,7 @@ class _EditPayableFormState extends State<EditPayableForm> {
     try {
       await api.updatePayable(
         _occ.str('payableId'),
+        occurrenceId: _occ.str('id'),
         name: _name.text.trim(),
         payee: _payee.text.trim(),
         amount: amount,

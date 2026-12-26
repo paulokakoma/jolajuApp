@@ -17,10 +17,14 @@ class CourierDetailsScreen extends StatefulWidget {
     super.key,
     required this.courier,
     required this.onBack,
+    this.actions = const [],
   });
 
   final ManagedUser courier;
   final VoidCallback onBack;
+
+  /// Ações da conta (editar, palavra-passe, desativar, apagar).
+  final List<Widget> actions;
 
   @override
   State<CourierDetailsScreen> createState() => _CourierDetailsScreenState();
@@ -65,6 +69,7 @@ class _CourierDetailsScreenState extends State<CourierDetailsScreen> {
             onBack: widget.onBack,
             title: c.fullName,
             subtitle: 'Nome de acesso: ${c.username}',
+            actions: widget.actions,
             status: StatusChip(
               label: c.active ? 'Ativo' : 'Desativado',
               tone: c.active ? SemanticTone.success : SemanticTone.neutral,

@@ -9,6 +9,7 @@ import '../../core/api/api_error.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../data/models/managed_user.dart';
+import '../widgets/item_details.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
@@ -302,27 +303,113 @@ class _CouriersScreenState extends State<CouriersScreen> {
     }, 'Palavra-passe de ${courier.fullName} alterada.');
   }
 
-  /// Entregador aberto na página de detalhes (dentro deste ecrã).
-  ManagedUser? _opened;
+  /// Conta aberta nos detalhes (sobrevive à recriação do ecrã).
+  static String? _openedId;
+  static bool _managerOpen = false;
+
+  List<ItemAction> _accountActions(ManagedUser c) => [
+    ItemAction(
+      label: 'Editar',
+      icon: Icons.edit_outlined,
+      onPressed: () => _edit(c),
+    ),
+    ItemAction(
+      label: 'Mudar palavra-passe',
+      icon: Icons.key_outlined,
+      onPressed: () => _resetPassword(c),
+    ),
+    ItemAction(
+      label: c.active ? 'Desativar' : 'Reativar',
+      icon: c.active
+          ? Icons.block_outlined
+          : Icons.check_circle_outline_rounded,
+      onPressed: () => _toggleActive(c),
+    ),
+    ItemAction(
+      label: 'Apagar',
+      icon: Icons.delete_outline_rounded,
+      destructive: true,
+      onPressed: () async {
+        await _delete(c);
+        if (mounted && !_couriers.any((x) => x.id == c.id)) {
+          setState(() => _openedId = null);
+        }
+      },
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final opened = _opened;
+    final auth = context.watch<AuthController>();
+    final opened = _couriers.where((c) => c.id == _openedId).firstOrNull;
     if (opened != null) {
-      return CourierDetailsScreen(
-        courier: opened,
-        onBack: () => setState(() => _opened = null),
+      void back() => setState(() => _openedId = null);
+      if (opened.isCourier && !opened.isOperator) {
+        return CourierDetailsScreen(
+          courier: opened,
+          onBack: back,
+          actions: [
+            for (final a in _accountActions(opened)) itemActionButton(a),
+          ],
+        );
+      }
+      return ItemDetails(
+        backLabel: 'Equipa',
+        onBack: back,
+        title: opened.fullName,
+        subtitle: 'Operador · nome de acesso ${opened.username}',
+        status: StatusChip(
+          label: opened.active ? 'Ativo' : 'Desativado',
+          tone: opened.active ? SemanticTone.success : SemanticTone.neutral,
+        ),
+        actions: _accountActions(opened),
+        fields: [
+          ('Perfil', 'Operador'),
+          ('Nome de acesso', opened.username),
+          ('Email', opened.email ?? ''),
+        ],
       );
     }
-    final auth = context.watch<AuthController>();
+    if (_managerOpen) {
+      return ItemDetails(
+        backLabel: 'Equipa',
+        onBack: () => setState(() => _managerOpen = false),
+        title: auth.displayName,
+        subtitle: 'Gestor · nome de acesso ${auth.user?.username ?? '—'}',
+        status: const StatusChip(label: 'Ativo', tone: SemanticTone.success),
+        actions: [
+          ItemAction(
+            label: 'Editar',
+            icon: Icons.edit_outlined,
+            onPressed: _editManager,
+          ),
+          ItemAction(
+            label: 'Mudar palavra-passe',
+            icon: Icons.key_outlined,
+            onPressed: () => changeManagerPassword(context),
+          ),
+          // A conta do gestor não se apaga.
+          const ItemAction(
+            label: 'Apagar',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onPressed: null,
+          ),
+        ],
+        fields: [
+          ('Perfil', 'Gestor'),
+          ('Nome de acesso', auth.user?.username ?? ''),
+        ],
+      );
+    }
     final operators = _couriers.where((c) => c.isOperator).toList();
     final couriers = _couriers
         .where((c) => c.isCourier && !c.isOperator)
         .toList();
     final code = JolajuTypography.code(Theme.of(context).textTheme.bodyMedium);
 
-    DataRow accountRow(String profile, ManagedUser c) => DataRow(
-      onSelectChanged: c.isCourier ? (_) => setState(() => _opened = c) : null,
+    DataRow accountRow(String profile, ManagedUser c) => detailsRow(
+      onOpen: () => setState(() => _openedId = c.id),
       cells: [
         DataCell(Text(profile)),
         DataCell(Text(c.fullName)),
@@ -334,32 +421,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
             icon: c.active ? Icons.check_circle_outline : Icons.block,
           ),
         ),
-        DataCell(
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(
-                onPressed: () => _edit(c),
-                child: const Text('Editar'),
-              ),
-              TextButton(
-                onPressed: () => _resetPassword(c),
-                child: const Text('Mudar palavra-passe'),
-              ),
-              TextButton(
-                onPressed: () => _toggleActive(c),
-                child: Text(c.active ? 'Desativar' : 'Reativar'),
-              ),
-              TextButton(
-                onPressed: () => _delete(c),
-                style: TextButton.styleFrom(
-                  foregroundColor: JolajuColors.danger,
-                ),
-                child: const Text('Apagar'),
-              ),
-            ],
-          ),
-        ),
       ],
     );
 
@@ -367,7 +428,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
       cells: [
         DataCell(Text(profile)),
         const DataCell(Text('Sem conta')),
-        const DataCell(Text('—')),
         const DataCell(Text('—')),
         DataCell(
           FilledButton.tonalIcon(
@@ -399,10 +459,10 @@ class _CouriersScreenState extends State<CouriersScreen> {
                           DataColumn(label: Text('NOME')),
                           DataColumn(label: Text('NOME DE ACESSO')),
                           DataColumn(label: Text('ESTADO')),
-                          DataColumn(label: Text('')),
                         ],
                         rows: [
-                          DataRow(
+                          detailsRow(
+                            onOpen: () => setState(() => _managerOpen = true),
                             cells: [
                               const DataCell(Text('Gestor')),
                               DataCell(Text(auth.displayName)),
@@ -414,22 +474,6 @@ class _CouriersScreenState extends State<CouriersScreen> {
                                   label: 'Ativo',
                                   tone: SemanticTone.success,
                                   icon: Icons.check_circle_outline,
-                                ),
-                              ),
-                              DataCell(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TextButton(
-                                      onPressed: _editManager,
-                                      child: const Text('Editar'),
-                                    ),
-                                    TextButton(
-                                      onPressed: () =>
-                                          changeManagerPassword(context),
-                                      child: const Text('Mudar palavra-passe'),
-                                    ),
-                                  ],
                                 ),
                               ),
                             ],

@@ -19,12 +19,14 @@ import com.jolaju.backend.delivery.DeliveryService;
 import com.jolaju.backend.delivery.DeliveryStatus;
 import com.jolaju.backend.delivery.dto.DeliveryRequest;
 import com.jolaju.backend.delivery.dto.DeliveryResponse;
+import com.jolaju.backend.order.OrderRepository;
 import com.jolaju.backend.order.OrderService;
 import com.jolaju.backend.order.OrderSource;
 import com.jolaju.backend.order.dto.OrderItemRequest;
 import com.jolaju.backend.order.dto.OrderRequest;
 import com.jolaju.backend.order.dto.OrderResponse;
 import com.jolaju.backend.security.AuthenticatedUser;
+import com.jolaju.backend.sync.SyncChangeRecorder;
 import com.jolaju.backend.subscription.SubscriptionDtos.EndRequest;
 import com.jolaju.backend.subscription.SubscriptionDtos.ExtraRequest;
 import com.jolaju.backend.subscription.SubscriptionDtos.PlanRequest;
@@ -66,11 +68,15 @@ public class SubscriptionService {
 	private final OrderService orderService;
 	private final DeliveryService deliveryService;
 	private final TransactionTemplate tx;
+	private final OrderRepository orders;
+	private final SyncChangeRecorder changes;
 
 	public SubscriptionService(PlanRepository plans, PromotionRepository promotions,
 			SubscriptionRepository subscriptions, SubscriptionDeliveryRepository links, ClientRepository clients,
 			DeliveryRepository deliveries, OrderService orderService, DeliveryService deliveryService,
-			TransactionTemplate tx) {
+			TransactionTemplate tx, OrderRepository orders, SyncChangeRecorder changes) {
+		this.orders = orders;
+		this.changes = changes;
 		this.plans = plans;
 		this.promotions = promotions;
 		this.subscriptions = subscriptions;
@@ -199,20 +205,17 @@ public class SubscriptionService {
 		return toResponse(sub);
 	}
 
-	/** Termina a subscrição: cancela as entregas futuras ainda por fazer. */
+	/** Termina a subscrição: apaga as entregas ainda por fazer (não ficam canceladas a ocupar as listas). */
 	@Transactional
 	public SubscriptionResponse end(UUID id, EndRequest r, AuthenticatedUser actor, String deviceId) {
 		Subscription sub = find(id);
 		if (sub.getStatus() != SubscriptionStatus.ATIVA) {
 			throw ApiException.badRequest("SUBSCRIPTION_ENDED", "A subscrição já está terminada.");
 		}
-		LocalDate today = LocalDate.now(LUANDA);
 		for (SubscriptionDelivery link : links.findBySubscriptionIdOrderByScheduledOnAsc(id)) {
-			if (link.getScheduledOn().isBefore(today)) continue;
 			deliveries.findById(link.getDeliveryId())
-					.filter(d -> d.getStatus() == DeliveryStatus.PENDENTE || d.getStatus() == DeliveryStatus.REMARCADA)
-					.ifPresent(d -> deliveryService.cancel(d.getId(), "Subscrição terminada: " + r.reason().trim(),
-							actor, deviceId));
+					.filter(SubscriptionService::isOpen)
+					.ifPresent(d -> removeLinked(link, actor));
 		}
 		sub.end(r.reason().trim(), Instant.now());
 		return toResponse(subscriptions.save(sub));
@@ -235,6 +238,52 @@ public class SubscriptionService {
 	@EventListener(ApplicationReadyEvent.class)
 	public void onStartup() {
 		renewDue();
+		try {
+			tx.executeWithoutResult(status -> removeCancelledOfEnded());
+			tx.executeWithoutResult(status -> removeOpenWork(orders.findOpenOfDeletedClients(), null));
+		}
+		catch (RuntimeException exception) {
+			log.error("Falha a limpar entregas canceladas de subscrições terminadas.", exception);
+		}
+		advanceAll();
+	}
+
+	/**
+	 * Cliente apagado: as encomendas por concluir (com ou sem subscrição) e as suas
+	 * entregas por concluir saem; as concluídas ficam como histórico.
+	 */
+	@Transactional
+	public void removeOpenWorkOf(UUID clientId, AuthenticatedUser actor) {
+		removeOpenWork(orders.findByClientIdAndStatusNot(clientId, com.jolaju.backend.order.OrderStatus.CONCLUIDA),
+				actor);
+	}
+
+	private void removeOpenWork(List<com.jolaju.backend.order.Order> open, AuthenticatedUser actor) {
+		Instant now = Instant.now();
+		UUID actorId = actor == null ? null : actor.id();
+		for (var o : open) {
+			deliveries.findByOrderId(o.getId()).ifPresent(d -> {
+				if (d.getStatus() == DeliveryStatus.CONCLUIDA || d.getStatus() == DeliveryStatus.PARCIAL) return;
+				links.deleteAll(links.findByDeliveryId(d.getId()));
+				deliveries.delete(d);
+				changes.record("DELIVERY", d.getId(), "DELETED",
+						java.util.Map.of("id", d.getId(), "deletedAt", now), actorId, "sistema");
+			});
+			orders.delete(o);
+			changes.record("ORDER", o.getId(), "DELETED",
+					java.util.Map.of("id", o.getId(), "deletedAt", now), actorId, "sistema");
+		}
+	}
+
+	/** Entregas canceladas por a subscrição ter terminado: não ficam nas listas. */
+	private void removeCancelledOfEnded() {
+		for (Subscription ended : subscriptions.findByStatus(SubscriptionStatus.ENCERRADA)) {
+			for (SubscriptionDelivery link : links.findBySubscriptionIdOrderByScheduledOnAsc(ended.getId())) {
+				deliveries.findById(link.getDeliveryId())
+						.filter(d -> d.getStatus() == DeliveryStatus.CANCELADA)
+						.ifPresent(d -> removeLinked(link, null));
+			}
+		}
 	}
 
 	/** Gera o ciclo seguinte das subscrições ativas cujo ciclo está a acabar. */
@@ -246,8 +295,10 @@ public class SubscriptionService {
 			try {
 				tx.executeWithoutResult(status -> {
 					Subscription sub = find(due.getId());
-					while (sub.getStatus() == SubscriptionStatus.ATIVA && !sub.getCycleEndsOn().isAfter(limit)) {
-						generateCycle(sub, sub.getCycleEndsOn(), null, "sistema");
+					if (sub.getStatus() == SubscriptionStatus.ATIVA && !sub.getCycleEndsOn().isAfter(limit)
+							&& createdInCycle(sub) >= cycleSize(sub) && openInCycle(sub).isEmpty()) {
+						generateCycle(sub, LocalDate.now(LUANDA).isAfter(sub.getCycleEndsOn())
+								? LocalDate.now(LUANDA) : sub.getCycleEndsOn(), null, "sistema");
 					}
 				});
 			}
@@ -265,14 +316,110 @@ public class SubscriptionService {
 		int count = sub.getRefillsPerCycle() + free;
 		sub.startCycle(start, count, Instant.now());
 		subscriptions.save(sub);
-		for (int i = 0; i < count; i++) {
-			LocalDate day = start.plusDays((long) i * sub.getIntervalDays());
-			boolean gratis = i >= sub.getRefillsPerCycle();
-			String note = (gratis ? "Abastecimento grátis" : "Abastecimento " + (i + 1) + " de "
-					+ sub.getRefillsPerCycle()) + " · ciclo " + sub.getCycleNumber();
-			createDelivery(sub, day, gratis ? SubscriptionDelivery.GRATIS : SubscriptionDelivery.PLANO,
-					sub.getBottlesPerRefill(), note, actor, deviceId);
+		// Só a primeira: a seguinte nasce quando esta for entregue (advance).
+		createRefill(sub, 0, start, actor, deviceId);
+	}
+
+	private void createRefill(Subscription sub, int index, LocalDate day, AuthenticatedUser actor,
+			String deviceId) {
+		boolean gratis = index >= sub.getRefillsPerCycle();
+		String note = (gratis ? "Abastecimento grátis" : "Abastecimento " + (index + 1) + " de "
+				+ sub.getRefillsPerCycle()) + " · ciclo " + sub.getCycleNumber();
+		createDelivery(sub, day, gratis ? SubscriptionDelivery.GRATIS : SubscriptionDelivery.PLANO,
+				sub.getBottlesPerRefill(), note, actor, deviceId);
+	}
+
+	// ------------------------------------------------------- Uma de cada vez
+
+	/**
+	 * Cada subscrição ativa tem no máximo uma entrega do plano por fazer.
+	 * Quando a atual é entregue, cria a seguinte ({@code intervalDays} depois,
+	 * nunca antes de hoje). As que estavam planeadas a mais são apagadas.
+	 */
+	@Scheduled(fixedDelayString = "${jolaju.subscriptions.advance-ms:60000}", initialDelay = 45000)
+	public synchronized void advanceAll() {
+		for (Subscription active : subscriptions.findByStatus(SubscriptionStatus.ATIVA)) {
+			try {
+				tx.executeWithoutResult(status -> advance(find(active.getId())));
+			}
+			catch (RuntimeException exception) {
+				log.error("Falha ao avançar a subscrição {}.", active.getId(), exception);
+			}
 		}
+	}
+
+	private void advance(Subscription sub) {
+		if (sub.getStatus() != SubscriptionStatus.ATIVA) return;
+		List<SubscriptionDelivery> open = openInCycle(sub);
+		if (open.size() > 1) {
+			for (SubscriptionDelivery extra : open.subList(1, open.size())) {
+				removeLinked(extra, null);
+			}
+			return;
+		}
+		if (!open.isEmpty()) return;
+		int created = createdInCycle(sub);
+		if (created >= cycleSize(sub)) return;
+		// O intervalo (3 em 3, 5 em 5) conta a partir do dia em que a anterior
+		// foi mesmo feita; uma entrega feita com atraso empurra a seguinte, para
+		// nunca haver duas seguidas com menos dias do que o plano.
+		LocalDate last = links.findBySubscriptionIdAndCycleNumber(sub.getId(), sub.getCycleNumber()).stream()
+				.filter(l -> !SubscriptionDelivery.EXTRA.equals(l.getKind()))
+				.map(l -> deliveries.findById(l.getDeliveryId())
+						.map(d -> d.getCompletedAt() == null ? l.getScheduledOn()
+								: d.getCompletedAt().atZone(LUANDA).toLocalDate())
+						.orElse(l.getScheduledOn()))
+				.max(Comparator.naturalOrder())
+				.orElse(sub.getCycleStartsOn());
+		LocalDate next = created == 0 ? last : last.plusDays(sub.getIntervalDays());
+		LocalDate today = LocalDate.now(LUANDA);
+		createRefill(sub, created, next.isBefore(today) ? today : next, null, "sistema");
+	}
+
+	private int cycleSize(Subscription sub) {
+		return sub.getRefillsPerCycle() + (sub.getCycleNumber() == 1 ? sub.getFreeRefills() : 0);
+	}
+
+	/** Entregas do plano (sem extras) do ciclo atual que ainda existem. */
+	private int createdInCycle(Subscription sub) {
+		int n = 0;
+		for (SubscriptionDelivery l : links.findBySubscriptionIdAndCycleNumber(sub.getId(), sub.getCycleNumber())) {
+			if (!SubscriptionDelivery.EXTRA.equals(l.getKind()) && deliveries.findById(l.getDeliveryId()).isPresent()) {
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/** Entregas do plano por fazer no ciclo atual, da mais próxima para a mais distante. */
+	private List<SubscriptionDelivery> openInCycle(Subscription sub) {
+		return links.findBySubscriptionIdAndCycleNumber(sub.getId(), sub.getCycleNumber()).stream()
+				.filter(l -> !SubscriptionDelivery.EXTRA.equals(l.getKind()))
+				.filter(l -> deliveries.findById(l.getDeliveryId()).filter(SubscriptionService::isOpen).isPresent())
+				.sorted(Comparator.comparing(SubscriptionDelivery::getScheduledOn))
+				.toList();
+	}
+
+	private static boolean isOpen(Delivery d) {
+		return d.getStatus() != DeliveryStatus.CONCLUIDA && d.getStatus() != DeliveryStatus.PARCIAL
+				&& d.getStatus() != DeliveryStatus.CANCELADA;
+	}
+
+	/** Apaga (soft delete) a entrega e a encomenda da ligação, e a própria ligação. */
+	private void removeLinked(SubscriptionDelivery link, AuthenticatedUser actor) {
+		Instant now = Instant.now();
+		UUID actorId = actor == null ? null : actor.id();
+		deliveries.findById(link.getDeliveryId()).ifPresent(d -> {
+			deliveries.delete(d);
+			changes.record("DELIVERY", d.getId(), "DELETED",
+					java.util.Map.of("id", d.getId(), "deletedAt", now), actorId, "sistema");
+		});
+		orders.findById(link.getOrderId()).ifPresent(o -> {
+			orders.delete(o);
+			changes.record("ORDER", o.getId(), "DELETED",
+					java.util.Map.of("id", o.getId(), "deletedAt", now), actorId, "sistema");
+		});
+		links.delete(link);
 	}
 
 	private void createDelivery(Subscription sub, LocalDate day, String kind, int bottles, String note,

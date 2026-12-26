@@ -25,7 +25,7 @@ class ClientDetails {
   final int ordersTotal;
   final int ordersOpen;
 
-  /// Soma do recebido nas entregas concluídas.
+  /// Soma das entradas financeiras do cliente.
   final double spent;
   final int bottlesDelivered;
 
@@ -102,6 +102,12 @@ class DetailsRepository {
       'FROM deliveries WHERE client_id = ? AND status IN $_done',
       [clientId],
     )).first;
+    // Pago = entradas do cliente nas finanças (subscrições, vendas, pedidos).
+    final paid = (await db.rawQuery(
+      'SELECT COALESCE(SUM(amount), 0) AS paid FROM finance_movements '
+      "WHERE client_id = ? AND movement_type = 'ENTRADA'",
+      [clientId],
+    )).first;
     final balance = (await db.rawQuery(
       'SELECT COALESCE(SUM(full_count + empty_count), 0) AS held '
       "FROM bottle_balances WHERE holder_type = 'CLIENTE' AND holder_id = ?",
@@ -134,7 +140,7 @@ class DetailsRepository {
       client: Client.fromDbMap(rows.single),
       ordersTotal: (totals['total'] as num?)?.toInt() ?? 0,
       ordersOpen: (totals['open'] as num?)?.toInt() ?? 0,
-      spent: (delivered['spent'] as num?)?.toDouble() ?? 0,
+      spent: (paid['paid'] as num?)?.toDouble() ?? 0,
       bottlesDelivered: (delivered['bottles'] as num?)?.toInt() ?? 0,
       bottlesHeld: (balance['held'] as num?)?.toInt() ?? 0,
       lastDelivery: DateTime.tryParse(delivered['last']?.toString() ?? ''),

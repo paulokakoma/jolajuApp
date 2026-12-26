@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -36,7 +38,24 @@ class _Notice {
   final String title;
   final String subtitle;
   final GestaoSection section;
+
+  /// Identifica um aviso calculado no computador (para lembrar se foi visto).
+  String get key => '${section.name}|$title|$subtitle';
+
+  _Notice asRead() => _Notice(
+    tone: tone,
+    icon: icon,
+    title: title,
+    subtitle: subtitle,
+    section: section,
+    alertId: alertId,
+    read: true,
+    amount: amount,
+  );
 }
+
+/// Avisos locais já vistos (guardados nas definições deste computador).
+const _seenKey = 'notifications.seen';
 
 /// Sino de notificações da barra superior.
 ///
@@ -109,6 +128,12 @@ class _NotificationBellState extends State<NotificationBell> {
           // Servidor indisponível: mantém os alertas calculados localmente.
         }
       }
+      // Avisos locais já vistos contam como lidos.
+      final seen = await _seen();
+      notices = [
+        for (final n in notices)
+          n.alertId == null && seen.contains(n.key) ? n.asRead() : n,
+      ];
       if (!mounted) return;
       // Os por ler primeiro, mantendo a prioridade dentro de cada grupo.
       final unread = notices.where((n) => !n.read);
@@ -119,22 +144,51 @@ class _NotificationBellState extends State<NotificationBell> {
     }
   }
 
-  Future<void> _markRead(_Notice notice) async {
-    final api = context.read<AppDependencies>().api;
+  Future<Set<String>> _seen() async {
     try {
-      await api.readAlert(notice.alertId!);
-    } catch (_) {}
+      final raw = await context.read<AppDependencies>().settings.get(_seenKey);
+      if (raw == null) return {};
+      return {for (final k in jsonDecode(raw) as List) k.toString()};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Marca como lidos (servidor ou computador) sem recarregar.
+  Future<void> _remember(Iterable<_Notice> notices) async {
+    final deps = context.read<AppDependencies>();
+    final local = <String>{};
+    for (final n in notices) {
+      if (n.read) continue;
+      if (n.alertId != null) {
+        try {
+          await deps.api.readAlert(n.alertId!);
+        } catch (_) {}
+      } else {
+        local.add(n.key);
+      }
+    }
+    if (local.isEmpty) return;
+    // Só guarda os avisos que ainda existem (a lista não cresce sem fim).
+    final current = {for (final n in _notices) n.key};
+    final seen = (await _seen()).where(current.contains).toSet()..addAll(local);
+    await deps.settings.set(_seenKey, jsonEncode(seen.toList()));
+  }
+
+  Future<void> _markRead(_Notice notice) async {
+    await _remember([notice]);
     await _load();
   }
 
   Future<void> _markAllRead() async {
-    final api = context.read<AppDependencies>().api;
-    for (final n in _notices.where((n) => !n.read && n.alertId != null)) {
-      try {
-        await api.readAlert(n.alertId!);
-      } catch (_) {}
-    }
+    await _remember(_notices);
     await _load();
+  }
+
+  /// Fechar o sino: o que estava à vista fica lido.
+  Future<void> _onClosed() async {
+    await _remember(_notices);
+    if (mounted) await _load();
   }
 
   Future<void> _silence(_Notice notice) async {
@@ -161,12 +215,28 @@ class _NotificationBellState extends State<NotificationBell> {
 
   List<_Notice> _build(DashboardData data, int syncAttention) {
     final now = DateTime.now().toUtc();
-    final expired = data.todayDeliveries
-        .where((d) => d.deadlineAt(now) == DeliveryDeadline.expired)
-        .length;
-    final expiring = data.todayDeliveries
+    // Uma por cliente (só a próxima conta), da mais antiga para a mais recente.
+    final late =
+        data.todayDeliveries
+            .where((d) => d.deadlineAt(now) == DeliveryDeadline.expired)
+            .toList()
+          ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
+    final dueToday = data.todayDeliveries
         .where((d) => d.deadlineAt(now) == DeliveryDeadline.expiring)
-        .length;
+        .toList();
+    String ago(Delivery d) {
+      final days = DateTime(now.year, now.month, now.day)
+          .difference(
+            DateTime(
+              d.scheduledAt.toLocal().year,
+              d.scheduledAt.toLocal().month,
+              d.scheduledAt.toLocal().day,
+            ),
+          )
+          .inDays;
+      return days <= 1 ? 'ontem' : 'há $days dias';
+    }
+
     final today = Formats.isoDate(now);
     return [
       for (final p in data.openPayables)
@@ -205,24 +275,26 @@ class _NotificationBellState extends State<NotificationBell> {
             section: GestaoSection.deliveries,
           ),
       // Prazo das entregas: expira às 23:59 do dia agendado.
-      if (expired > 0)
+      for (final d in late)
         _Notice(
           tone: SemanticTone.danger,
           icon: Icons.event_busy_outlined,
-          title: expired == 1
-              ? '1 entrega expirada'
-              : '$expired entregas expiradas',
-          subtitle: 'Passaram das 23:59 do dia agendado sem serem feitas',
+          title: 'Entrega atrasada: ${d.clientName}',
+          subtitle:
+              'Era para ${Formats.date(d.scheduledAt)} (${ago(d)}) e ainda '
+              'não foi feita',
           section: GestaoSection.deliveries,
         ),
-      if (expiring > 0)
+      if (dueToday.isNotEmpty)
         _Notice(
           tone: SemanticTone.warning,
           icon: Icons.alarm_rounded,
-          title: expiring == 1
-              ? '1 entrega expira hoje'
-              : '$expiring entregas expiram hoje',
-          subtitle: 'Por fazer até às 23:59',
+          title: dueToday.length == 1
+              ? 'Entrega de hoje: ${dueToday.first.clientName}'
+              : '${dueToday.length} entregas para hoje',
+          subtitle: dueToday.length == 1
+              ? 'Por fazer até às 23:59'
+              : '${dueToday.map((d) => d.clientName).join(', ')} · até às 23:59',
           section: GestaoSection.deliveries,
         ),
       if (syncAttention > 0)
@@ -262,6 +334,7 @@ class _NotificationBellState extends State<NotificationBell> {
 
     return MenuAnchor(
       controller: _menu,
+      onClose: _onClosed,
       alignmentOffset: const Offset(-300, 8),
       style: MenuStyle(
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -361,7 +434,7 @@ class _Panel extends StatelessWidget {
                   ),
                 ],
                 const Spacer(),
-                if (notices.any((n) => !n.read && n.alertId != null))
+                if (notices.any((n) => !n.read))
                   TextButton(
                     onPressed: onReadAll,
                     child: const Text('Marcar como lidos'),

@@ -698,6 +698,15 @@ class GestaoApi {
     String? notes,
     String? customerType,
   }) async {
+    final taken = (await local.all(client_)).any(
+      (c) =>
+          c.str('id') != id &&
+          c['deletedAt'] == null &&
+          c.str('phone') == phone,
+    );
+    if (taken) {
+      throw ApiException(message: 'Já existe outro cliente com este telefone.');
+    }
     await local.merge(client_, id, {
       'name': name,
       'phone': phone,
@@ -842,6 +851,7 @@ class GestaoApi {
   /// prestação em aberto).
   Future<void> updatePayable(
     String payableId, {
+    String? occurrenceId,
     required String name,
     required String payee,
     required double amount,
@@ -850,28 +860,33 @@ class GestaoApi {
     final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
     final day =
         '${due.year.toString().padLeft(4, '0')}-${due.month.toString().padLeft(2, '0')}-${due.day.toString().padLeft(2, '0')}';
-    final list = [
-      for (final o in await openOccurrences())
-        if (Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {})
-                .str('payableId') ==
-            payableId)
-          {
-            ...o,
-            'payableName': name,
-            'payee': payee,
-            'occurrence': {
-              ...Map<String, dynamic>.from(o['occurrence'] as Map),
-              'expectedAmount': amount,
-              'confirmedAmount': null,
-              'dueDate': day,
-            },
-          }
-        else
-          o,
-    ];
+    final list = <Json>[];
+    for (final o in await openOccurrences()) {
+      final occ = Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {});
+      if (occ.str('payableId') != payableId) {
+        list.add(o);
+        continue;
+      }
+      // O nome muda em todos os vencimentos; valor e data só no editado.
+      final edited = occ.str('id') == occurrenceId;
+      list.add({
+        ...o,
+        'payableName': name,
+        'payee': payee,
+        'occurrence': edited
+            ? {
+                ...occ,
+                'expectedAmount': amount,
+                'confirmedAmount': null,
+                'dueDate': day,
+              }
+            : occ,
+      });
+    }
     await local.saveSnapshot('occurrences', list);
     await _event('PAYABLE_UPDATED', 'PAYABLE', payableId, {
       'payable_id': payableId,
+      'occurrence_id': ?occurrenceId,
       'name': name,
       'payee': payee,
       'estimated_amount': amount,

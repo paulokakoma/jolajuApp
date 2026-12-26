@@ -46,10 +46,16 @@ public class SyncService {
 	private final DeviceRegistryService deviceRegistry;
 	private final SyncDeviceLock deviceLock;
 	private final ObjectMapper objectMapper;
+	private final com.jolaju.backend.delivery.DeliveryAssignmentService assignment;
+	private final com.jolaju.backend.subscription.SubscriptionService subscriptionsAdvance;
 
 	public SyncService(SyncEventProcessor processor, SyncResultRecorder resultRecorder,
 			SyncChangeRepository changeRepository, SyncCursorRepository cursorRepository,
-			DeviceRegistryService deviceRegistry, SyncDeviceLock deviceLock, ObjectMapper objectMapper) {
+			DeviceRegistryService deviceRegistry, SyncDeviceLock deviceLock, ObjectMapper objectMapper,
+			com.jolaju.backend.delivery.DeliveryAssignmentService assignment,
+			com.jolaju.backend.subscription.SubscriptionService subscriptionsAdvance) {
+		this.assignment = assignment;
+		this.subscriptionsAdvance = subscriptionsAdvance;
 		this.processor = processor;
 		this.resultRecorder = resultRecorder;
 		this.changeRepository = changeRepository;
@@ -90,6 +96,19 @@ public class SyncService {
 		}
 		finally {
 			deviceLock.release(deviceId, lockHandle);
+		}
+		// Entregas novas (ou de um entregador apagado) seguem logo para o entregador.
+		try {
+			subscriptionsAdvance.advanceAll();
+		}
+		catch (RuntimeException exception) {
+			log.warn("Avanço das subscrições falhou: {}", exception.getMessage());
+		}
+		try {
+			assignment.assignPending();
+		}
+		catch (RuntimeException exception) {
+			log.warn("Atribuição automática falhou: {}", exception.getMessage());
 		}
 		return new SyncPushResponse(Instant.now(), results);
 	}

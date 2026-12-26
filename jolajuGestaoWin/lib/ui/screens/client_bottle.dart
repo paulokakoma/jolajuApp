@@ -10,62 +10,10 @@ import '../../data/models/client.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
+import 'orders_screen.dart';
 
-/// Garrafão em nome do cliente. O primeiro é atribuído pela gestão logo que
-/// o cliente é registado (com aprovação); pode ser retirado por rescisão do
-/// contrato. Fica na base local e segue para o servidor em segundo plano.
-
-/// Propõe a atribuição do primeiro garrafão a [client]. Devolve `true` se o
-/// gestor aprovou e a atribuição foi feita.
-Future<bool> proposeFirstBottle(BuildContext context, Client client) async {
-  final deps = context.read<AppDependencies>();
-  try {
-    final held = await deps.catalog.bottlesOf(
-      holderType: 'CLIENTE',
-      holderId: client.id,
-    );
-    if (held.isNotEmpty) return false;
-    final stock = await deps.catalog.bottlesOf(holderType: 'ARMAZEM', size: 100);
-    final next = stock.firstWhere(
-      (b) => b['physicalState'] == 'CHEIO',
-      orElse: () => const {},
-    );
-    if (next.isEmpty || !context.mounted) return false;
-
-    final approved = await showConfirmDialog(
-      context,
-      title: 'Atribuir o primeiro garrafão?',
-      message:
-          'O garrafão ${next['code']} fica em nome de ${client.name} e o '
-          'cliente passa a Ativo. A atribuição fica registada no histórico do '
-          'garrafão.',
-      confirmLabel: 'Aprovar atribuição',
-      cancelLabel: 'Mais tarde',
-    );
-    if (!approved || !context.mounted) return false;
-
-    await deps.catalog.adjustBottles(
-      bottleIds: [next['id'].toString()],
-      toState: 'CHEIO',
-      toHolderType: 'CLIENTE',
-      toHolderId: client.id,
-      reason: 'Primeiro garrafão (aprovado pela gestão)',
-    );
-    if (client.status != ClientStatus.ativo) {
-      await deps.clients.changeStatus(client, ClientStatus.ativo);
-      unawaited(deps.sync.refreshCounts());
-    }
-    if (context.mounted) {
-      showJolajuSnack(context, '${next['code']} atribuído a ${client.name}.');
-    }
-    return true;
-  } on ApiException catch (e) {
-    if (context.mounted) {
-      showJolajuSnack(context, e.message, icon: Icons.error_outline_rounded);
-    }
-    return false;
-  }
-}
+/// Garrafão em nome do cliente; pode ser retirado por rescisão do contrato.
+/// Daqui também se agenda uma entrega para o cliente.
 
 /// Cartão da página do cliente com os garrafões em seu nome.
 class ClientBottleCard extends StatefulWidget {
@@ -116,15 +64,12 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
     });
   }
 
-  Future<void> _assign() async {
-    setState(() => _busy = true);
-    final done = await proposeFirstBottle(context, widget.client);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (done) {
-      widget.onChanged();
-      await _load();
-    }
+  /// Nova encomenda (e entrega) para este cliente.
+  Future<void> _schedule() async {
+    final created = await showCreateOrderDialog(context, client: widget.client);
+    if (created == null || !mounted) return;
+    showJolajuSnack(context, 'Entrega ${created.code} agendada.');
+    widget.onChanged();
   }
 
   Future<void> _rescind() async {
@@ -212,13 +157,11 @@ class _ClientBottleCardState extends State<ClientBottleCard> {
     return SectionCard(
       title: 'Garrafão do cliente',
       subtitle: 'Em nome do cliente; sem garrafão não há entregas',
-      trailing: !_online || bottles == null
-          ? null
-          : bottles.isEmpty
+      trailing: bottles == null || !_online || bottles.isEmpty
           ? FilledButton.icon(
-              onPressed: _busy ? null : _assign,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Atribuir primeiro garrafão'),
+              onPressed: _busy ? null : _schedule,
+              icon: const Icon(Icons.event_available_rounded, size: 18),
+              label: const Text('Agendar entrega'),
             )
           : OutlinedButton.icon(
               onPressed: _busy ? null : _rescind,

@@ -94,11 +94,15 @@ class DetailStat extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
+    this.unit,
     this.detail,
   });
 
   final String label;
   final String value;
+
+  /// Unidade mostrada mais pequena a seguir ao valor (ex.: AOA).
+  final String? unit;
   final String? detail;
 
   @override
@@ -122,12 +126,29 @@ class DetailStat extends StatelessWidget {
             ),
           ),
           const SizedBox(height: JolajuSpacing.x2),
-          Text(
-            value,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              color: tokens.textStrong,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(
+                text: value,
+                children: [
+                  if (unit != null)
+                    TextSpan(
+                      text: ' $unit',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: tokens.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+              maxLines: 1,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: tokens.textStrong,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
           if (detail != null) ...[

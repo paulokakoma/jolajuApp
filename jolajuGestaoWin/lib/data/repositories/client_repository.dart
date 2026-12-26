@@ -388,6 +388,7 @@ class ClientRepository {
         where: 'id = ?',
         whereArgs: [client.id],
       );
+      await AppDatabase.purgeWorkOfDeletedClients(txn, clientId: client.id);
       await outbox.enqueue(
         txn,
         eventType: OutboxEvents.clientDeleted,

@@ -935,12 +935,16 @@ class _PeriodCards extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _CountUp(
-                        value: income,
-                        format: _short,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: tokens.textStrong,
-                          fontWeight: FontWeight.w700,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _CountUp(
+                          value: income,
+                          format: (v) => Formats.money(v, withSymbol: false),
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: tokens.textStrong,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       Text(
@@ -979,12 +983,16 @@ class _PeriodCards extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _CountUp(
-                        value: expense,
-                        format: _short,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _CountUp(
+                          value: expense,
+                          format: (v) => Formats.money(v, withSymbol: false),
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       Text(
@@ -1028,14 +1036,19 @@ class _PeriodCards extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _CountUp(
-                              value: result,
-                              format: _short,
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                color: result < 0
-                                    ? tokens.danger
-                                    : tokens.textStrong,
-                                fontWeight: FontWeight.w700,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: _CountUp(
+                                value: result,
+                                format: (v) =>
+                                    Formats.money(v, withSymbol: false),
+                                style: theme.textTheme.headlineMedium?.copyWith(
+                                  color: result < 0
+                                      ? tokens.danger
+                                      : tokens.textStrong,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                             Text(
@@ -2245,7 +2258,10 @@ class _DeliveryRow extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${delivery.code} · ${delivery.courierName.isEmpty ? 'Entregador por atribuir' : delivery.courierName}',
+                    [
+                      delivery.code,
+                      if (delivery.courierName.isNotEmpty) delivery.courierName,
+                    ].join(' · '),
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: delivery.courierName.isEmpty

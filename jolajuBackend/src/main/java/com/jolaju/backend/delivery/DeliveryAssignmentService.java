@@ -1,7 +1,5 @@
 package com.jolaju.backend.delivery;
 
-import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
@@ -19,7 +17,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * Atribui diariamente as entregas pendentes ao entregador padrão.
+ * Atribui logo ao entregador todas as entregas por fazer sem entregador
+ * (há um só entregador). Corre depois de cada sincronização e de minuto a
+ * minuto (entregas criadas pelas subscrições).
  *
  * <p>A seleção é estável mesmo quando a gestão altera o nome de acesso ou a
  * palavra-passe da conta: por omissão usa o primeiro entregador ativo (o
@@ -62,22 +62,19 @@ public class DeliveryAssignmentService {
 		}
 	}
 
-	@Scheduled(cron = "${jolaju.assignment.cron:0 0 7 * * *}",
-			zone = "${jolaju.assignment.zone:Africa/Luanda}")
-	public void assignPending() {
+	@Scheduled(fixedDelayString = "${jolaju.assignment.delay-ms:60000}", initialDelay = 60000)
+	public synchronized void assignPending() {
 		UUID courierId = defaultCourierId();
 		if (courierId == null) {
-			log.warn("Atribuição diária ignorada: não há entregador ativo configurado.");
+			log.debug("Atribuição ignorada: não há entregador ativo.");
 			return;
 		}
 
-		Instant endOfToday = LocalDate.now(zone())
-				.plusDays(1)
-				.atStartOfDay(zone())
-				.toInstant();
-		List<Delivery> due = deliveryRepository
-				.findByCourierIdIsNullAndStatusInAndScheduledForLessThanOrderByScheduledForAsc(
-						ASSIGNABLE_STATUSES, endOfToday);
+		List<Delivery> due = deliveryRepository.findByCourierIdIsNullAndStatusInOrderByScheduledForAsc(
+				ASSIGNABLE_STATUSES);
+		if (due.isEmpty()) {
+			return;
+		}
 
 		int assigned = 0;
 		int failed = 0;
@@ -93,7 +90,7 @@ public class DeliveryAssignmentService {
 			}
 		}
 		if (assigned > 0 || failed > 0) {
-			log.info("Atribuição diária: {} entrega(s) atribuídas, {} falha(s).", assigned, failed);
+			log.info("Atribuição automática: {} entrega(s) atribuídas, {} falha(s).", assigned, failed);
 		}
 	}
 

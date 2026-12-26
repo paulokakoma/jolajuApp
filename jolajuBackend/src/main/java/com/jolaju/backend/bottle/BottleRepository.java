@@ -12,6 +12,11 @@ public interface BottleRepository extends JpaRepository<Bottle, UUID>,
 		org.springframework.data.jpa.repository.JpaSpecificationExecutor<Bottle> {
 	/** Só garrafões não apagados: o código de um garrafão apagado fica livre. */
 	Optional<Bottle> findFirstByCodeAndDeletedAtIsNull(String code);
+
+	/** Códigos GAR- em uso (garrafões não apagados). */
+	@org.springframework.data.jpa.repository.Query(
+			"select b.code from Bottle b where b.deletedAt is null and b.code like 'GAR-%'")
+	java.util.List<String> findAliveGarCodes();
 	boolean existsByCodeIgnoreCaseAndDeletedAtIsNullAndIdNot(String code, UUID id);
 	List<Bottle> findByHolderTypeAndHolderId(HolderType holderType, UUID holderId);
 	List<Bottle> findByHolderType(HolderType holderType);

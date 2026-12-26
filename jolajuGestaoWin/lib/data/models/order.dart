@@ -1,6 +1,6 @@
 enum OrderStatus {
   nova('NOVA', 'Nova'),
-  confirmada('CONFIRMADA', 'Confirmada'),
+  confirmada('CONFIRMADA', 'Por entregar'),
   emPreparacao('EM_PREPARACAO', 'Em preparação'),
   emEntrega('EM_ENTREGA', 'Em entrega'),
   concluida('CONCLUIDA', 'Concluída'),

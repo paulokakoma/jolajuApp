@@ -8,12 +8,16 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/client.dart';
 import '../../data/repositories/sms_repository.dart';
+import '../widgets/section_card.dart';
+import '../widgets/skeleton.dart';
+import '../widgets/pager.dart';
+import '../widgets/item_details.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/status_chip.dart';
 
 /// Para quem vai o SMS.
-enum _Target { client, block, all }
+enum _Target { client, phone, block, all }
 
 /// Mensagens SMS aos clientes (MIMO), em vez do WhatsApp. Escreve-se aqui;
 /// fica na fila e o servidor envia quando se sincroniza. Os clientes não
@@ -28,7 +32,8 @@ class SmsScreen extends StatefulWidget {
 }
 
 class _SmsScreenState extends State<SmsScreen> {
-  static const _pageSize = 7;
+  /// Mensagem aberta nos detalhes.
+  static String? _opened;
 
   /// Um SMS tem até 160 caracteres (153 por parte quando é mais longo).
   static const _single = 160;
@@ -36,6 +41,7 @@ class _SmsScreenState extends State<SmsScreen> {
 
   final _text = TextEditingController();
   final _block = TextEditingController();
+  final _phones = TextEditingController();
   final _search = TextEditingController();
   _Target _target = _Target.client;
   Client? _client;
@@ -54,7 +60,7 @@ class _SmsScreenState extends State<SmsScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
-    for (final c in [_text, _block, _search]) {
+    for (final c in [_text, _block, _search, _phones]) {
       c.dispose();
     }
     super.dispose();
@@ -77,6 +83,20 @@ class _SmsScreenState extends State<SmsScreen> {
             );
       if (mounted) setState(() => _matches = found);
     });
+  }
+
+  /// Números angolanos (9 algarismos a começar por 9) escritos à mão,
+  /// separados por vírgula ou mudança de linha; repetidos contam uma vez.
+  static List<String> _numbers(String raw) {
+    final found = <String>{};
+    for (final part in raw.split(RegExp(r'[,;\n]+'))) {
+      var digits = part.replaceAll(RegExp(r'\D'), '');
+      if (digits.startsWith('244') && digits.length == 12) {
+        digits = digits.substring(3);
+      }
+      if (RegExp(r'^9\d{8}$').hasMatch(digits)) found.add(digits);
+    }
+    return found.toList();
   }
 
   int get _parts {
@@ -103,18 +123,20 @@ class _SmsScreenState extends State<SmsScreen> {
                   clientName: _client!.name,
                 ),
               ],
+      _Target.phone => [
+        for (final n in _numbers(_phones.text)) SmsRecipient(phone: n),
+      ],
       _Target.block => await deps.sms.clients(block: _block.text.trim()),
       _Target.all => await deps.sms.clients(),
     };
     if (!mounted) return;
     if (recipients.isEmpty) {
-      showJolajuSnack(
-        context,
-        _target == _Target.client
-            ? 'Escolha o cliente.'
-            : 'Não há clientes com telefone para este envio.',
-        icon: Icons.info_outline,
-      );
+      showJolajuSnack(context, switch (_target) {
+        _Target.client => 'Escolha o cliente.',
+        _Target.phone =>
+          'Escreva um número válido (9 algarismos a começar por 9).',
+        _ => 'Não há clientes com telefone para este envio.',
+      }, icon: Icons.info_outline);
       return;
     }
     if (recipients.length > 1) {
@@ -147,6 +169,7 @@ class _SmsScreenState extends State<SmsScreen> {
     setState(() {
       _sending = false;
       _text.clear();
+      _phones.clear();
       _page = 0;
     });
     widget.onDataChanged();
@@ -187,21 +210,10 @@ class _SmsScreenState extends State<SmsScreen> {
           SegmentedButton<_Target>(
             showSelectedIcon: false,
             segments: const [
-              ButtonSegment(
-                value: _Target.client,
-                icon: Icon(Icons.person_outline),
-                label: Text('Cliente'),
-              ),
-              ButtonSegment(
-                value: _Target.block,
-                icon: Icon(Icons.grid_view_rounded),
-                label: Text('Quadra'),
-              ),
-              ButtonSegment(
-                value: _Target.all,
-                icon: Icon(Icons.groups_outlined),
-                label: Text('Todos'),
-              ),
+              ButtonSegment(value: _Target.client, label: Text('Cliente')),
+              ButtonSegment(value: _Target.phone, label: Text('Número')),
+              ButtonSegment(value: _Target.block, label: Text('Quadra')),
+              ButtonSegment(value: _Target.all, label: Text('Todos')),
             ],
             selected: {_target},
             onSelectionChanged: (v) => setState(() => _target = v.first),
@@ -239,7 +251,23 @@ class _SmsScreenState extends State<SmsScreen> {
                   ),
                 ),
             ],
-          ] else if (_target == _Target.block)
+          ] else if (_target == _Target.phone)
+            TextField(
+              controller: _phones,
+              keyboardType: TextInputType.phone,
+              minLines: 1,
+              maxLines: 3,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Números de telefone',
+                hintText: '923 456 789, 912 345 678',
+                prefixIcon: const Icon(Icons.dialpad_rounded),
+                helperText: _phones.text.trim().isEmpty
+                    ? 'Para quem não está na lista de clientes. Separe com vírgulas.'
+                    : '${_numbers(_phones.text).length} número(s) válido(s)',
+              ),
+            )
+          else if (_target == _Target.block)
             TextField(
               controller: _block,
               keyboardType: TextInputType.number,
@@ -283,87 +311,137 @@ class _SmsScreenState extends State<SmsScreen> {
       ),
     );
 
-    final history = _history;
-    final pages = history == null ? 0 : (history.length / _pageSize).ceil();
-    final list = Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: JolajuRadius.allLg,
-        border: Border.all(color: tokens.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(JolajuSpacing.x5),
-            child: Text(
-              'Enviadas',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          Divider(height: 1, color: tokens.borderSubtle),
-          if (history == null)
-            const Padding(
+    final history = _history ?? const <SmsMessageRow>[];
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: tokens.textMuted);
+    final list = SectionCard(
+      title: 'Mensagens',
+      subtitle: '${history.length} no total',
+      padding: EdgeInsets.zero,
+      child: _history == null
+          ? const Padding(
               padding: EdgeInsets.all(JolajuSpacing.x6),
-              child: Center(child: CircularProgressIndicator()),
+              child: TableSkeleton(columns: 4),
             )
-          else if (history.isEmpty)
-            const Padding(
+          : history.isEmpty
+          ? const Padding(
               padding: EdgeInsets.all(JolajuSpacing.x6),
               child: EmptyState(
                 icon: Icons.sms_outlined,
-                title: 'Ainda sem SMS',
-                message: 'As mensagens enviadas aos clientes aparecem aqui.',
+                title: 'Ainda sem mensagens',
+                message: 'As mensagens que escrever aparecem aqui.',
               ),
             )
-          else ...[
-            for (final m in history.skip(_page * _pageSize).take(_pageSize))
-              Material(
-                type: MaterialType.transparency,
-                child: ListTile(
-                  title: Text(m.clientName ?? m.phone),
-                  subtitle: Text(
-                    '${Formats.dateTime(m.createdAt)} · ${m.text}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+          : PagedTable(
+              total: history.length,
+              page: _page,
+              onPage: (p) => setState(() => _page = p),
+              table: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: box.maxWidth),
+                    child: DataTable(
+                      showCheckboxColumn: false,
+                      headingRowHeight: 48,
+                      dataRowMinHeight: 56,
+                      dataRowMaxHeight: 56,
+                      columns: const [
+                        DataColumn(label: Text('PARA')),
+                        DataColumn(label: Text('MENSAGEM')),
+                        DataColumn(label: Text('QUANDO')),
+                        DataColumn(label: Text('ESTADO')),
+                      ],
+                      rows: [
+                        for (final m in pageOf(history, _page))
+                          detailsRow(
+                            onOpen: () => setState(() => _opened = m.id),
+                            cells: [
+                              DataCell(
+                                Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      m.clientName ?? m.phone,
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(color: tokens.textStrong),
+                                    ),
+                                    if (m.clientName != null)
+                                      Text(m.phone, style: muted),
+                                  ],
+                                ),
+                              ),
+                              DataCell(
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 320,
+                                  ),
+                                  child: Text(
+                                    m.text,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  Formats.dateTime(m.createdAt),
+                                  style: muted,
+                                ),
+                              ),
+                              DataCell(_statusChip(m)),
+                            ],
+                          ),
+                      ],
+                    ),
                   ),
-                  trailing: _statusChip(m),
                 ),
               ),
-            if (pages > 1)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text('Página ${_page + 1} de $pages'),
-                  IconButton(
-                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  IconButton(
-                    onPressed: _page + 1 < pages
-                        ? () => setState(() => _page++)
-                        : null,
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                ],
-              ),
-          ],
-        ],
-      ),
+            ),
     );
+
+    final opened = history.where((m) => m.id == _opened).firstOrNull;
+    if (opened != null) {
+      return ItemDetails(
+        backLabel: 'Mensagens',
+        onBack: () => setState(() => _opened = null),
+        title: opened.clientName ?? opened.phone,
+        subtitle: opened.clientName == null
+            ? 'Número fora da lista de clientes'
+            : opened.phone,
+        status: _statusChip(opened),
+        actions: [
+          ItemAction(
+            label: 'Enviar outra vez',
+            icon: Icons.send_rounded,
+            primary: true,
+            onPressed: () => _resend(opened),
+          ),
+        ],
+        fields: [
+          ('Mensagem', opened.text),
+          ('Escrita em', Formats.dateTime(opened.createdAt)),
+          (
+            'Enviada em',
+            opened.sentAt == null
+                ? 'Ainda não'
+                : Formats.dateTime(opened.sentAt),
+          ),
+          if (opened.error != null) ('Motivo', opened.error!),
+        ],
+      );
+    }
 
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= 980;
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(JolajuSpacing.x6),
+          padding: const EdgeInsets.all(JolajuSpacing.x8),
           child: wide
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 420, child: compose),
+                    SizedBox(width: 460, child: compose),
                     const SizedBox(width: JolajuSpacing.x5),
                     Expanded(child: list),
                   ],
@@ -381,6 +459,28 @@ class _SmsScreenState extends State<SmsScreen> {
     );
   }
 
+  /// Volta a pôr a mesma mensagem na fila, para o mesmo número.
+  Future<void> _resend(SmsMessageRow m) async {
+    final deps = context.read<AppDependencies>();
+    await deps.sms.queue([
+      SmsRecipient(
+        phone: m.phone,
+        clientId: m.clientId,
+        clientName: m.clientName,
+      ),
+    ], m.text);
+    unawaited(deps.sync.refreshCounts());
+    widget.onDataChanged();
+    await _load();
+    if (!mounted) return;
+    setState(() => _opened = null);
+    showJolajuSnack(
+      context,
+      'SMS na fila. Segue ao sincronizar.',
+      icon: Icons.sms_outlined,
+    );
+  }
+
   static Widget _statusChip(SmsMessageRow m) => switch (m.status) {
     'ENVIADA' => const StatusChip(
       label: 'Enviada',
@@ -391,6 +491,15 @@ class _SmsScreenState extends State<SmsScreen> {
       message: m.error ?? 'Falhou',
       child: const StatusChip(
         label: 'Falhou',
+        tone: SemanticTone.danger,
+        icon: Icons.error_outline,
+      ),
+    ),
+    // Na fila com erro: o servidor tentou e a MIMO recusou.
+    _ when m.error != null => Tooltip(
+      message: m.error!,
+      child: const StatusChip(
+        label: 'Não enviada',
         tone: SemanticTone.danger,
         icon: Icons.error_outline,
       ),

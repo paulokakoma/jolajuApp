@@ -6,10 +6,12 @@ import '../../core/errors/app_exception.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/client.dart';
+import '../../data/models/finance.dart';
 import '../../data/repositories/client_repository.dart';
+import '../widgets/pager.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/section_card.dart';
-import 'client_bottle.dart';
 import 'client_details_screen.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/status_chip.dart';
@@ -45,6 +47,47 @@ class ClientsScreen extends StatefulWidget {
 }
 
 class _ClientsScreenState extends State<ClientsScreen> {
+  int _page = 0;
+
+  /// Seleção para apagar vários clientes de uma vez.
+  bool _selecting = false;
+  Set<String> _selected = {};
+
+  Future<void> _deleteSelected() async {
+    final chosen = [
+      for (final c in _clients)
+        if (_selected.contains(c.id)) c,
+    ];
+    if (chosen.isEmpty) return;
+    final ok = await showConfirmDialog(
+      context,
+      title: 'Apagar ${chosen.length} clientes?',
+      message:
+          'Os clientes saem da lista e as encomendas e entregas por fazer '
+          'deles também. As entregas feitas e os pagamentos ficam no '
+          'histórico.',
+      confirmLabel: 'Apagar ${chosen.length} clientes',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final deps = context.read<AppDependencies>();
+    for (final c in chosen) {
+      await deps.clients.deleteLocal(c);
+    }
+    if (!mounted) return;
+    setState(() {
+      _selecting = false;
+      _selected = {};
+    });
+    widget.onDataChanged();
+    await _load();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${chosen.length} clientes apagados.')),
+      );
+    }
+  }
+
   late final TextEditingController _searchController;
   ClientStatus? _statusFilter;
   List<Client> _clients = const [];
@@ -107,15 +150,6 @@ class _ClientsScreenState extends State<ClientsScreen> {
     widget.onDataChanged();
     await context.read<AppDependencies>().sync.refreshCounts();
     await _load();
-    if (!mounted) return;
-    // Logo após o registo, a gestão aprova a atribuição do primeiro
-    // garrafão. Sem ligação, fica para depois (na página do cliente).
-    final assigned = await proposeFirstBottle(context, created);
-    if (!mounted) return;
-    if (assigned) {
-      widget.onDataChanged();
-      await _load();
-    }
   }
 
   /// Cliente aberto na página de detalhes (dentro deste ecrã).
@@ -199,6 +233,35 @@ class _ClientsScreenState extends State<ClientsScreen> {
                 ),
               ),
               const SizedBox(width: JolajuSpacing.x4),
+              if (_selecting) ...[
+                FilledButton.tonalIcon(
+                  onPressed: _selected.isEmpty ? null : _deleteSelected,
+                  style: FilledButton.styleFrom(
+                    foregroundColor: JolajuColors.danger,
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text(
+                    _selected.isEmpty
+                        ? 'Apagar selecionados'
+                        : 'Apagar ${_selected.length}',
+                  ),
+                ),
+                const SizedBox(width: JolajuSpacing.x2),
+              ],
+              OutlinedButton.icon(
+                onPressed: _clients.isEmpty
+                    ? null
+                    : () => setState(() {
+                        _selecting = !_selecting;
+                        _selected = {};
+                      }),
+                icon: Icon(
+                  _selecting ? Icons.check_rounded : Icons.checklist_rounded,
+                  size: 18,
+                ),
+                label: Text(_selecting ? 'Concluído' : 'Selecionar'),
+              ),
+              const SizedBox(width: JolajuSpacing.x2),
               FilledButton.icon(
                 onPressed: _openCreateDialog,
                 icon: const Icon(Icons.add_rounded, size: 18),
@@ -214,7 +277,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
               subtitle: '${_clients.length} registo(s) na base local',
               padding: EdgeInsets.zero,
               child: _loading
-                  ? const TableSkeleton(columns: 8)
+                  ? const TableSkeleton(columns: 6)
                   : _error != null
                   ? EmptyState(
                       icon: Icons.error_outline,
@@ -232,90 +295,160 @@ class _ClientsScreenState extends State<ClientsScreen> {
                       actionLabel: 'Novo cliente',
                       onAction: _openCreateDialog,
                     )
-                  : SingleChildScrollView(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          showCheckboxColumn: false,
-                          columns: const [
-                            DataColumn(label: Text('CÓDIGO')),
-                            DataColumn(label: Text('NOME')),
-                            DataColumn(label: Text('TELEFONE')),
-                            DataColumn(label: Text('MORADA')),
-                            DataColumn(label: Text('ESTADO')),
-                            DataColumn(label: Text('ORIGEM')),
-                            DataColumn(label: Text('SINCRONIZAÇÃO')),
-                            DataColumn(label: Text('ATUALIZADO')),
-                          ],
-                          rows: [
-                            for (final client in _clients)
-                              DataRow(
-                                onSelectChanged: (_) => _openDetails(client),
-                                cells: [
-                                  DataCell(
-                                    Text(
-                                      client.code,
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(
-                                            color: tokens.textMuted,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
+                  : LayoutBuilder(
+                      builder: (context, box) {
+                        final body = theme.textTheme.bodyLarge?.copyWith(
+                          color: tokens.textStrong,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        );
+                        return SingleChildScrollView(
+                          child: PagedTable(
+                            total: _clients.length,
+                            page: _page,
+                            onPage: (p) => setState(() => _page = p),
+                            table: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: ConstrainedBox(
+                                // A tabela ocupa toda a largura do cartão.
+                                constraints: BoxConstraints(
+                                  minWidth: box.maxWidth,
+                                ),
+                                child: DataTable(
+                                  showCheckboxColumn: _selecting,
+                                  onSelectAll: (all) => setState(() {
+                                    _selected = all == true
+                                        ? {for (final c in _clients) c.id}
+                                        : {};
+                                  }),
+                                  headingRowHeight: 52,
+                                  dataRowMinHeight: 68,
+                                  dataRowMaxHeight: 68,
+                                  horizontalMargin: JolajuSpacing.x6,
+                                  columnSpacing: JolajuSpacing.x8,
+                                  dividerThickness: 0.6,
+                                  headingTextStyle: theme.textTheme.labelLarge
+                                      ?.copyWith(
+                                        color: tokens.textMuted,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.6,
+                                      ),
+                                  dataTextStyle: body,
+                                  columns: const [
+                                    DataColumn(label: Text('CLIENTE')),
+                                    DataColumn(label: Text('CÓDIGO')),
+                                    DataColumn(label: Text('TELEFONE')),
+                                    DataColumn(label: Text('MORADA')),
+                                    DataColumn(label: Text('ESTADO')),
+                                    DataColumn(label: Text('ATUALIZADO')),
+                                  ],
+                                  rows: [
+                                    for (final client in pageOf(
+                                      _clients,
+                                      _page,
+                                    ))
+                                      DataRow(
+                                        selected:
+                                            _selecting &&
+                                            _selected.contains(client.id),
+                                        onSelectChanged: (_) {
+                                          if (!_selecting) {
+                                            _openDetails(client);
+                                            return;
+                                          }
+                                          setState(() {
+                                            if (!_selected.remove(client.id)) {
+                                              _selected.add(client.id);
+                                            }
+                                          });
+                                        },
+                                        cells: [
+                                          DataCell(
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 18,
+                                                  backgroundColor: theme
+                                                      .colorScheme
+                                                      .primaryContainer,
+                                                  foregroundColor: theme
+                                                      .colorScheme
+                                                      .onPrimaryContainer,
+                                                  child: Text(
+                                                    client.name.trim().isEmpty
+                                                        ? '?'
+                                                        : client.name
+                                                              .trim()[0]
+                                                              .toUpperCase(),
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(
+                                                  width: JolajuSpacing.x3,
+                                                ),
+                                                Text(
+                                                  client.name,
+                                                  style: theme
+                                                      .textTheme
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            tokens.textStrong,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Text(
-                                      client.name,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(color: tokens.textStrong),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Text(
-                                      client.phone,
-                                      style: const TextStyle(
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures(),
+                                          DataCell(
+                                            Text(
+                                              client.code,
+                                              style: body?.copyWith(
+                                                color: tokens.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(Text(client.phone)),
+                                          DataCell(
+                                            ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 300,
+                                              ),
+                                              child: Text(
+                                                client.addressLine,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: body?.copyWith(
+                                                  color: tokens.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(
+                                            ClientStatusChip(
+                                              status: client.status,
+                                            ),
+                                          ),
+                                          DataCell(
+                                            Text(
+                                              Formats.date(client.updatedAt),
+                                              style: body?.copyWith(
+                                                color: tokens.textMuted,
+                                              ),
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 260,
-                                      ),
-                                      child: Text(
-                                        client.addressLine,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    ClientStatusChip(status: client.status),
-                                  ),
-                                  DataCell(Text(client.source.label)),
-                                  DataCell(
-                                    SyncStatusChip(
-                                      syncStatus: client.syncStatus,
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Text(
-                                      Formats.date(client.updatedAt),
-                                      style: const TextStyle(
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                          ],
-                        ),
-                      ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
             ),
           ),
@@ -370,6 +503,11 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
   String? _error;
   PhoneCheckResult? _phoneCheck;
 
+  /// Planos ativos; o novo cliente começa logo subscrito ao escolhido
+  /// (`null` = sem plano, cliente independente).
+  List<Map<String, dynamic>> _plans = const [];
+  String? _planId;
+
   bool get _isEdit => widget.editing != null;
 
   @override
@@ -385,6 +523,18 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
       _referenceController.text = c.locationReference;
       _notesController.text = c.notes ?? '';
       _residenceType = c.residenceType;
+    } else {
+      context.read<AppDependencies>().catalog.listPlans().then((plans) {
+        if (!mounted) return;
+        final active = [
+          for (final p in plans)
+            if (p['active'] != false) p,
+        ];
+        setState(() {
+          _plans = active;
+          _planId = active.isEmpty ? null : active.first['id']?.toString();
+        });
+      });
     }
   }
 
@@ -451,7 +601,33 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
         consentOperational: _consentOperational,
         consentMarketing: _consentMarketing,
         registeredBy: deps.auth.user?.id,
+        customerType: _planId == null ? 'ANONIMO' : 'SUBSCRITO',
       );
+      final planId = _planId;
+      if (planId != null) {
+        await deps.catalog.subscribe(
+          clientId: created.id,
+          planId: planId,
+          startsOn: DateTime.now(),
+        );
+        // Pagamento do plano, como no registo feito pelo operador.
+        final plan = _plans.firstWhere(
+          (p) => p['id']?.toString() == planId,
+          orElse: () => const {},
+        );
+        final price = (plan['price'] as num?)?.toDouble() ?? 0;
+        if (price > 0) {
+          await deps.finance.addMovement(
+            type: MovementType.entrada,
+            amount: price,
+            category: 'Subscrição',
+            description: 'Subscrição · ${created.name}',
+            paymentMethod: PaymentMethod.dinheiro,
+            responsible: deps.auth.user?.fullName ?? 'Gestão',
+            clientId: created.id,
+          );
+        }
+      }
       if (!mounted) return;
       Navigator.of(context).pop(created);
     } on AppException catch (exception) {
@@ -625,24 +801,34 @@ class _CreateClientDialogState extends State<_CreateClientDialog> {
                   ],
                 ),
                 const SizedBox(height: JolajuSpacing.x3),
-                TextFormField(
-                  controller: _referenceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Referência de localização *',
-                    hintText: 'Ex.: Portão azul, ao lado da escola',
+                if (!_isEdit) ...[
+                  DropdownButtonFormField<String?>(
+                    initialValue: _planId,
+                    key: ValueKey('plan-${_plans.length}'),
+                    decoration: const InputDecoration(labelText: 'Plano *'),
+                    items: [
+                      for (final p in _plans)
+                        DropdownMenuItem<String?>(
+                          value: p['id']?.toString(),
+                          child: Text(
+                            '${p['name']} · ${Formats.money((p['price'] as num?) ?? 0)}',
+                          ),
+                        ),
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Sem plano (independente)'),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => _planId = v),
                   ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Indique uma referência de localização.';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: JolajuSpacing.x3),
+                  const SizedBox(height: JolajuSpacing.x3),
+                ],
                 TextFormField(
                   controller: _notesController,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Observações'),
+                  decoration: const InputDecoration(
+                    labelText: 'Observações (opcional)',
+                  ),
                 ),
                 if (!_isEdit) ...[
                   const SizedBox(height: JolajuSpacing.x3),

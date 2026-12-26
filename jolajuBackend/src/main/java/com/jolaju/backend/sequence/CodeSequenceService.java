@@ -13,9 +13,12 @@ public class CodeSequenceService {
 	public static final String DELIVERY = "delivery";
 
 	private final CodeSequenceRepository repository;
+	private final com.jolaju.backend.bottle.BottleRepository bottles;
 
-	public CodeSequenceService(CodeSequenceRepository repository) {
+	public CodeSequenceService(CodeSequenceRepository repository,
+			com.jolaju.backend.bottle.BottleRepository bottles) {
 		this.repository = repository;
+		this.bottles = bottles;
 	}
 
 	@Transactional
@@ -25,7 +28,20 @@ public class CodeSequenceService {
 
 	@Transactional
 	public String nextBottleCode() {
-		return nextCode(BOTTLE, "GAR-%06d");
+		// O bloqueio da sequência serializa as entradas; o número segue o maior
+		// em uso, para os códigos não ficarem com buracos (1, 3, 6, 140...).
+		repository.findForUpdate(BOTTLE)
+				.orElseThrow(() -> new IllegalStateException("Sequência não inicializada: " + BOTTLE));
+		long max = 0;
+		for (String code : bottles.findAliveGarCodes()) {
+			try {
+				max = Math.max(max, Long.parseLong(code.substring(4)));
+			}
+			catch (NumberFormatException ignored) {
+				// Código escrito à mão fora do formato: não conta.
+			}
+		}
+		return "GAR-%06d".formatted(max + 1);
 	}
 
 	@Transactional

@@ -8,6 +8,9 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/finance.dart';
 import '../../data/repositories/finance_repository.dart';
+import '../widgets/pager.dart';
+import '../widgets/item_details.dart';
+import 'detail_parts.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/kpi_card.dart';
@@ -154,6 +157,12 @@ class _FinanceScreenState extends State<FinanceScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Detalhes abertos (sobrevivem à recriação do ecrã na sincronização).
+  static String? _openMovement;
+  static String? _openPayable;
+  int _pMov = 0;
+  int _pPay = 0;
+
   @override
   void initState() {
     super.initState();
@@ -296,10 +305,105 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  Widget? _details() {
+    final m = _movements.where((m) => m.id == _openMovement).firstOrNull;
+    if (m != null) {
+      void back() => setState(() => _openMovement = null);
+      return ItemDetails(
+        backLabel: 'Movimentos',
+        onBack: back,
+        title: '${m.isEntrada ? '+' : '−'}${Formats.money(m.amount)}',
+        subtitle: m.description,
+        status: StatusChip(
+          label: m.type.label,
+          tone: m.isEntrada ? SemanticTone.success : SemanticTone.danger,
+        ),
+        actions: [
+          ItemAction(
+            label: 'Editar',
+            icon: Icons.edit_outlined,
+            onPressed: () => _editMovement(m),
+          ),
+          ItemAction(
+            label: 'Apagar',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onPressed: () async {
+              await _deleteMovement(m);
+              if (mounted && !_movements.any((x) => x.id == m.id)) back();
+            },
+          ),
+        ],
+        fields: [
+          ('Data e hora', Formats.dateTime(m.occurredAt)),
+          ('Categoria', m.category),
+          ('Método', m.paymentMethod.label),
+          ('Responsável', m.responsible),
+          ('Descrição', m.description),
+        ],
+      );
+    }
+    final p = _payables.where((p) => p.id == _openPayable).firstOrNull;
+    if (p != null) {
+      void back() => setState(() => _openPayable = null);
+      final open =
+          p.status != PayableStatus.paga && p.status != PayableStatus.cancelada;
+      return ItemDetails(
+        backLabel: 'Contas a pagar',
+        onBack: back,
+        title: p.name,
+        subtitle: '${p.payee} · vence a ${Formats.date(p.dueDate)}',
+        status: _PayableChip(status: p.effectiveStatus),
+        actions: [
+          ItemAction(
+            label: 'Pagar',
+            icon: Icons.payments_outlined,
+            primary: true,
+            onPressed: open ? () => _openPayDialog(p) : null,
+          ),
+          ItemAction(
+            label: 'Editar',
+            icon: Icons.edit_outlined,
+            onPressed: () => _editPayable(p),
+          ),
+          ItemAction(
+            label: 'Apagar',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onPressed: () async {
+              await _deletePayable(p);
+              if (mounted && !_payables.any((x) => x.id == p.id)) back();
+            },
+          ),
+        ],
+        stats: [
+          DetailStat(
+            label: 'Previsto',
+            value: Formats.money(p.estimatedAmount, withSymbol: false),
+            unit: 'AOA',
+          ),
+          DetailStat(
+            label: 'Em falta',
+            value: Formats.money(p.outstanding, withSymbol: false),
+            unit: 'AOA',
+          ),
+        ],
+        fields: [
+          ('Beneficiário', p.payee),
+          ('Tipo', p.payableType.label),
+          ('Vencimento', Formats.date(p.dueDate)),
+        ],
+      );
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
+    final details = _loading ? null : _details();
+    if (details != null) return details;
 
     return DefaultTabController(
       length: 2,
@@ -444,91 +548,99 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                   actionLabel: 'Registar movimento',
                                   onAction: _openAddMovementDialog,
                                 )
-                              : TableScroll(
-                                  child: DataTable(
-                                    columns: const [
-                                      DataColumn(label: Text('DATA/HORA')),
-                                      DataColumn(label: Text('TIPO')),
-                                      DataColumn(label: Text('CATEGORIA')),
-                                      DataColumn(label: Text('DESCRIÇÃO')),
-                                      DataColumn(label: Text('MÉTODO')),
-                                      DataColumn(
-                                        numeric: true,
-                                        label: Text('VALOR (AOA)'),
-                                      ),
-                                      DataColumn(label: Text('RESPONSÁVEL')),
-                                      DataColumn(label: Text('SINCRONIZAÇÃO')),
-                                      DataColumn(label: Text('AÇÕES')),
-                                    ],
-                                    rows: [
-                                      for (final m in _movements)
-                                        DataRow(
-                                          cells: [
-                                            DataCell(
-                                              Text(
-                                                Formats.dateTime(m.occurredAt),
-                                              ),
+                              : PagedTable(
+                                  total: _movements.length,
+                                  page: _pMov,
+                                  onPage: (p) => setState(() => _pMov = p),
+                                  table: TableScroll(
+                                    child: DataTable(
+                                      showCheckboxColumn: false,
+                                      columns: const [
+                                        DataColumn(label: Text('DATA/HORA')),
+                                        DataColumn(label: Text('TIPO')),
+                                        DataColumn(label: Text('CATEGORIA')),
+                                        DataColumn(label: Text('DESCRIÇÃO')),
+                                        DataColumn(label: Text('MÉTODO')),
+                                        DataColumn(
+                                          numeric: true,
+                                          label: Text('VALOR (AOA)'),
+                                        ),
+                                        DataColumn(label: Text('RESPONSÁVEL')),
+                                        DataColumn(
+                                          label: Text('SINCRONIZAÇÃO'),
+                                        ),
+                                      ],
+                                      rows: [
+                                        for (final m in pageOf(
+                                          _movements,
+                                          _pMov,
+                                        ))
+                                          detailsRow(
+                                            onOpen: () => setState(
+                                              () => _openMovement = m.id,
                                             ),
-                                            DataCell(
-                                              StatusChip(
-                                                label: m.type.label,
-                                                tone: m.isEntrada
-                                                    ? SemanticTone.success
-                                                    : SemanticTone.danger,
-                                                icon: m.isEntrada
-                                                    ? Icons.arrow_downward
-                                                    : Icons.arrow_upward,
-                                              ),
-                                            ),
-                                            DataCell(Text(m.category)),
-                                            DataCell(
-                                              ConstrainedBox(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      maxWidth: 240,
-                                                    ),
-                                                child: Text(
-                                                  m.description,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
+                                            cells: [
+                                              DataCell(
+                                                Text(
+                                                  Formats.dateTime(
+                                                    m.occurredAt,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            DataCell(
-                                              Text(m.paymentMethod.label),
-                                            ),
-                                            DataCell(
-                                              Text(
-                                                '${m.isEntrada ? '+' : '−'}${Formats.money(m.amount, withSymbol: false)}',
-                                                style: theme
-                                                    .textTheme
-                                                    .titleSmall
-                                                    ?.copyWith(
-                                                      color: m.isEntrada
-                                                          ? tokens.success
-                                                          : tokens.danger,
-                                                      fontFeatures: const [
-                                                        FontFeature.tabularFigures(),
-                                                      ],
-                                                    ),
+                                              DataCell(
+                                                StatusChip(
+                                                  label: m.type.label,
+                                                  tone: m.isEntrada
+                                                      ? SemanticTone.success
+                                                      : SemanticTone.danger,
+                                                  icon: m.isEntrada
+                                                      ? Icons.arrow_downward
+                                                      : Icons.arrow_upward,
+                                                ),
                                               ),
-                                            ),
-                                            DataCell(Text(m.responsible)),
-                                            DataCell(
-                                              SyncStatusChip(
-                                                syncStatus: m.syncStatus,
+                                              DataCell(Text(m.category)),
+                                              DataCell(
+                                                ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                        maxWidth: 240,
+                                                      ),
+                                                  child: Text(
+                                                    m.description,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                            DataCell(
-                                              _EditDeleteButtons(
-                                                onEdit: () => _editMovement(m),
-                                                onDelete: () =>
-                                                    _deleteMovement(m),
+                                              DataCell(
+                                                Text(m.paymentMethod.label),
                                               ),
-                                            ),
-                                          ],
-                                        ),
-                                    ],
+                                              DataCell(
+                                                Text(
+                                                  '${m.isEntrada ? '+' : '−'}${Formats.money(m.amount, withSymbol: false)}',
+                                                  style: theme
+                                                      .textTheme
+                                                      .titleSmall
+                                                      ?.copyWith(
+                                                        color: m.isEntrada
+                                                            ? tokens.success
+                                                            : tokens.danger,
+                                                        fontFeatures: const [
+                                                          FontFeature.tabularFigures(),
+                                                        ],
+                                                      ),
+                                                ),
+                                              ),
+                                              DataCell(Text(m.responsible)),
+                                              DataCell(
+                                                SyncStatusChip(
+                                                  syncStatus: m.syncStatus,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                         ),
@@ -553,89 +665,78 @@ class _FinanceScreenState extends State<FinanceScreen> {
                                   actionLabel: 'Nova conta a pagar',
                                   onAction: _openAddPayableDialog,
                                 )
-                              : TableScroll(
-                                  child: DataTable(
-                                    columns: const [
-                                      DataColumn(label: Text('CONTA')),
-                                      DataColumn(label: Text('BENEFICIÁRIO')),
-                                      DataColumn(label: Text('TIPO')),
-                                      DataColumn(label: Text('VENCIMENTO')),
-                                      DataColumn(
-                                        numeric: true,
-                                        label: Text('PREVISTO (AOA)'),
-                                      ),
-                                      DataColumn(
-                                        numeric: true,
-                                        label: Text('EM FALTA (AOA)'),
-                                      ),
-                                      DataColumn(label: Text('ESTADO')),
-                                      DataColumn(label: Text('AÇÕES')),
-                                    ],
-                                    rows: [
-                                      for (final p in _payables)
-                                        DataRow(
-                                          cells: [
-                                            DataCell(
-                                              Text(
-                                                p.name,
-                                                style:
-                                                    theme.textTheme.titleSmall,
-                                              ),
-                                            ),
-                                            DataCell(Text(p.payee)),
-                                            DataCell(Text(p.payableType.label)),
-                                            DataCell(
-                                              Text(Formats.date(p.dueDate)),
-                                            ),
-                                            DataCell(
-                                              Text(
-                                                Formats.money(
-                                                  p.estimatedAmount,
-                                                  withSymbol: false,
-                                                ),
-                                              ),
-                                            ),
-                                            DataCell(
-                                              Text(
-                                                Formats.money(
-                                                  p.outstanding,
-                                                  withSymbol: false,
-                                                ),
-                                              ),
-                                            ),
-                                            DataCell(
-                                              _PayableChip(
-                                                status: p.effectiveStatus,
-                                              ),
-                                            ),
-                                            DataCell(
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  if (p.status !=
-                                                          PayableStatus.paga &&
-                                                      p.status !=
-                                                          PayableStatus
-                                                              .cancelada)
-                                                    TextButton(
-                                                      onPressed: () =>
-                                                          _openPayDialog(p),
-                                                      child: const Text(
-                                                        'Pagar',
-                                                      ),
-                                                    ),
-                                                  _EditDeleteButtons(
-                                                    onEdit: () =>
-                                                        _editPayable(p),
-                                                    onDelete: () =>
-                                                        _deletePayable(p),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
+                              : PagedTable(
+                                  total: _payables.length,
+                                  page: _pPay,
+                                  onPage: (p) => setState(() => _pPay = p),
+                                  table: TableScroll(
+                                    child: DataTable(
+                                      showCheckboxColumn: false,
+                                      columns: const [
+                                        DataColumn(label: Text('CONTA')),
+                                        DataColumn(label: Text('BENEFICIÁRIO')),
+                                        DataColumn(label: Text('TIPO')),
+                                        DataColumn(label: Text('VENCIMENTO')),
+                                        DataColumn(
+                                          numeric: true,
+                                          label: Text('PREVISTO (AOA)'),
                                         ),
-                                    ],
+                                        DataColumn(
+                                          numeric: true,
+                                          label: Text('EM FALTA (AOA)'),
+                                        ),
+                                        DataColumn(label: Text('ESTADO')),
+                                      ],
+                                      rows: [
+                                        for (final p in pageOf(
+                                          _payables,
+                                          _pPay,
+                                        ))
+                                          detailsRow(
+                                            onOpen: () => setState(
+                                              () => _openPayable = p.id,
+                                            ),
+                                            cells: [
+                                              DataCell(
+                                                Text(
+                                                  p.name,
+                                                  style: theme
+                                                      .textTheme
+                                                      .titleSmall,
+                                                ),
+                                              ),
+                                              DataCell(Text(p.payee)),
+                                              DataCell(
+                                                Text(p.payableType.label),
+                                              ),
+                                              DataCell(
+                                                Text(Formats.date(p.dueDate)),
+                                              ),
+                                              DataCell(
+                                                Text(
+                                                  Formats.money(
+                                                    p.estimatedAmount,
+                                                    withSymbol: false,
+                                                  ),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                Text(
+                                                  Formats.money(
+                                                    p.outstanding,
+                                                    withSymbol: false,
+                                                  ),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                _PayableChip(
+                                                  status: p.effectiveStatus,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                         ),
@@ -645,28 +746,6 @@ class _FinanceScreenState extends State<FinanceScreen> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _EditDeleteButtons extends StatelessWidget {
-  const _EditDeleteButtons({required this.onEdit, required this.onDelete});
-
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextButton(onPressed: onEdit, child: const Text('Editar')),
-        TextButton(
-          onPressed: onDelete,
-          style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
-          child: const Text('Apagar'),
-        ),
-      ],
     );
   }
 }

@@ -12,6 +12,8 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
 	List<Delivery> findByCourierIdAndStatusInOrderByScheduledForAsc(UUID courierId, List<DeliveryStatus> statuses);
 
 	/** Entregas ainda sem entregador que já deviam ter sido feitas (dia atual ou anteriores). */
+	List<Delivery> findByCourierIdIsNullAndStatusInOrderByScheduledForAsc(Collection<DeliveryStatus> statuses);
+
 	List<Delivery> findByCourierIdIsNullAndStatusInAndScheduledForLessThanOrderByScheduledForAsc(
 			Collection<DeliveryStatus> statuses, Instant scheduledBefore);
 }

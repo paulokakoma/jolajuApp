@@ -9,4 +9,6 @@ public interface SubscriptionDeliveryRepository extends JpaRepository<Subscripti
 	List<SubscriptionDelivery> findBySubscriptionIdOrderByScheduledOnAsc(UUID subscriptionId);
 
 	List<SubscriptionDelivery> findBySubscriptionIdAndCycleNumber(UUID subscriptionId, int cycleNumber);
+
+	List<SubscriptionDelivery> findByDeliveryId(UUID deliveryId);
 }

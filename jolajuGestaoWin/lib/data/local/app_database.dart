@@ -106,7 +106,30 @@ class AppDatabase {
       ),
     );
     await _ensureIndexes(database);
+    await purgeWorkOfDeletedClients(database);
     return AppDatabase._(database);
+  }
+
+  /// Cliente apagado: as encomendas e entregas por concluir (com ou sem
+  /// subscrição) saem; as concluídas ficam como histórico.
+  static Future<void> purgeWorkOfDeletedClients(
+    DatabaseExecutor db, {
+    String? clientId,
+  }) async {
+    final gone = clientId == null
+        ? 'SELECT id FROM clients WHERE deleted_at IS NOT NULL'
+        : '?';
+    final args = [?clientId];
+    await db.rawDelete(
+      "DELETE FROM deliveries WHERE status NOT IN ('CONCLUIDA', 'PARCIAL') "
+      'AND client_id IN ($gone)',
+      args,
+    );
+    await db.rawDelete(
+      "DELETE FROM orders WHERE status != 'CONCLUIDA' "
+      'AND client_id IN ($gone)',
+      args,
+    );
   }
 
   /// Índices nas datas usadas pelo painel, listas e relatórios.

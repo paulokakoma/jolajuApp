@@ -380,6 +380,7 @@ public class SyncEventProcessor {
 		client.delete(now);
 		clientRepository.save(client);
 		subscriptionService.endActiveFor(client.getId(), actor, deviceId);
+		subscriptionService.removeOpenWorkOf(client.getId(), actor);
 		recordEvent("CLIENT_DELETED", "CLIENT", client.getId(), actor, deviceId,
 				Map.of("clientId", client.getId(), "name", client.getName()));
 		recordChange("CLIENT", client.getId(), "DELETED", ClientResponse.from(client), actor, deviceId);
@@ -1142,9 +1143,16 @@ public class SyncEventProcessor {
 				payable.getResponsibleId(), p.containsKey("notes") ? text(p.get("notes")) : payable.getNotes(), now);
 		payableRepository.save(payable);
 		recordChange("PAYABLE", id, "UPDATED", PayableResponse.from(payable), actor, deviceId);
-		for (PayableOccurrence occurrence : payableOccurrenceRepository.findByPayableIdAndStatusInOrderByDueDateAsc(
+		// A data muda só no vencimento editado (ou no primeiro em aberto).
+		UUID occurrenceId = uuid(p.get("occurrence_id"));
+		List<PayableOccurrence> open = payableOccurrenceRepository.findByPayableIdAndStatusInOrderByDueDateAsc(
 				id, List.of(PayableOccurrenceStatus.PENDENTE, PayableOccurrenceStatus.A_VENCER,
-						PayableOccurrenceStatus.VENCIDA))) {
+						PayableOccurrenceStatus.VENCIDA));
+		if (due != null && occurrenceId != null) {
+			open = open.stream().sorted((a, b) -> Boolean.compare(!a.getId().equals(occurrenceId),
+					!b.getId().equals(occurrenceId))).toList();
+		}
+		for (PayableOccurrence occurrence : open) {
 			LocalDate newDue = due == null ? occurrence.getDueDate() : due;
 			long before = java.time.temporal.ChronoUnit.DAYS.between(occurrence.getAlertDate(), occurrence.getDueDate());
 			occurrence.reschedule(newDue, newDue.minusDays(Math.max(0, before)), estimated, now);

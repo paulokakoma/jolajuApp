@@ -125,6 +125,21 @@ class OrderRepository {
         code: 'INVALID_AMOUNT',
       );
     }
+    // Há um só entregador: a entrega segue logo para ele.
+    if (courierId == null) {
+      final rows = await database.db.query(
+        'users',
+        columns: ['id', 'full_name', 'roles_json'],
+        where: "status = 'ACTIVE'",
+      );
+      for (final row in rows) {
+        if ((row['roles_json'] as String? ?? '').contains('COURIER')) {
+          courierId = row['id'] as String;
+          courierName = row['full_name'] as String? ?? '';
+          break;
+        }
+      }
+    }
     final now = DateTime.now().toUtc();
     final orderId = _uuid.v4();
     final deliveryId = _uuid.v4();

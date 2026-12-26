@@ -6,6 +6,7 @@ import '../../app/app_dependencies.dart';
 import '../../core/api/api_error.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
+import '../widgets/item_details.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
@@ -21,6 +22,71 @@ class PlansCard extends StatefulWidget {
 }
 
 class _PlansCardState extends State<PlansCard> {
+  /// Plano ou promoção aberta nos detalhes: (tipo, id).
+  static (String, String)? _opened;
+
+  Widget? _details() {
+    final opened = _opened;
+    if (opened == null) return null;
+    final plan = opened.$1 == 'PLAN';
+    final p = (plan ? _plans : _promos)
+        .where((x) => '${x['id']}' == opened.$2)
+        .firstOrNull;
+    if (p == null) return null;
+    void back() => setState(() => _opened = null);
+    final active = p['active'] != false;
+    return ItemDetails(
+      inline: true,
+      backLabel: plan ? 'Planos' : 'Promoções',
+      onBack: back,
+      title: p['name']?.toString() ?? '',
+      subtitle: plan
+          ? '${p['refillsPerCycle']} abastecimentos de ${p['intervalDays']} em '
+                '${p['intervalDays']} dias'
+          : _promoDates(p),
+      status: StatusChip(
+        label: active ? 'Ativo' : 'Inativo',
+        tone: active ? SemanticTone.success : SemanticTone.neutral,
+      ),
+      actions: [
+        ItemAction(
+          label: 'Editar',
+          icon: Icons.edit_outlined,
+          onPressed: _online ? () => plan ? _editPlan(p) : _editPromo(p) : null,
+        ),
+        ItemAction(
+          label: 'Apagar',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+          onPressed: () async {
+            await _delete(
+              p,
+              plan ? 'o plano' : 'a promoção',
+              plan
+                  ? 'As subscrições já feitas continuam com os valores dele.'
+                  : 'Deixa de se aplicar a novas subscrições.',
+              (id) => plan
+                  ? context.read<AppDependencies>().catalog.deletePlan(id)
+                  : context.read<AppDependencies>().catalog.deletePromotion(id),
+            );
+            final still = (plan ? _plans : _promos).any(
+              (x) => x['id'] == p['id'],
+            );
+            if (mounted && !still) back();
+          },
+        ),
+      ],
+      fields: plan
+          ? [
+              ('Preço', Formats.money((p['price'] as num?)?.toDouble() ?? 0)),
+              ('Abastecimentos por ciclo', '${p['refillsPerCycle']}'),
+              ('De quantos em quantos dias', '${p['intervalDays']}'),
+              ('Garrafões por abastecimento', '${p['bottlesPerRefill']}'),
+            ]
+          : [('Desconto', _promoValue(p)), ('Datas', _promoDates(p))],
+    );
+  }
+
   List<Map<String, dynamic>> _plans = const [];
   List<Map<String, dynamic>> _promos = const [];
   bool _online = false;
@@ -155,6 +221,8 @@ class _PlansCardState extends State<PlansCard> {
       );
     }
 
+    final details = _details();
+    if (details != null) return details;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -177,13 +245,7 @@ class _PlansCardState extends State<PlansCard> {
                   '${p['intervalDays']} dias · ${p['bottlesPerRefill']} garrafão(ões) cada',
               active: p['active'] != false,
               value: Formats.money((p['price'] as num?)?.toDouble() ?? 0),
-              onEdit: _online ? () => _editPlan(p) : null,
-              onDelete: () => _delete(
-                p,
-                'o plano',
-                'As subscrições já feitas continuam com os valores dele.',
-                (id) => context.read<AppDependencies>().catalog.deletePlan(id),
-              ),
+              onOpen: () => setState(() => _opened = ('PLAN', '${p['id']}')),
             ),
           ),
         ),
@@ -205,14 +267,7 @@ class _PlansCardState extends State<PlansCard> {
               detail: _promoDates(p),
               active: p['active'] != false,
               value: _promoValue(p),
-              onEdit: _online ? () => _editPromo(p) : null,
-              onDelete: () => _delete(
-                p,
-                'a promoção',
-                'Deixa de se aplicar a novas subscrições.',
-                (id) =>
-                    context.read<AppDependencies>().catalog.deletePromotion(id),
-              ),
+              onOpen: () => setState(() => _opened = ('PROMO', '${p['id']}')),
             ),
           ),
         ),
@@ -245,68 +300,62 @@ class _Row extends StatelessWidget {
     required this.detail,
     required this.active,
     required this.value,
-    required this.onEdit,
-    required this.onDelete,
+    required this.onOpen,
   });
 
   final String title;
   final String detail;
   final bool active;
   final String value;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: tokens.textStrong,
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: tokens.textStrong,
+                    ),
                   ),
-                ),
-                Text(
-                  detail,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textMuted,
+                  Text(
+                    detail,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          StatusChip(
-            label: active ? 'Ativo' : 'Inativo',
-            tone: active ? SemanticTone.success : SemanticTone.neutral,
-          ),
-          const SizedBox(width: JolajuSpacing.x4),
-          SizedBox(
-            width: 140,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: tokens.textStrong,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: JolajuSpacing.x2),
-          TextButton(onPressed: onEdit, child: const Text('Editar')),
-          TextButton(
-            onPressed: onDelete,
-            style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
-            child: const Text('Apagar'),
-          ),
-        ],
+            StatusChip(
+              label: active ? 'Ativo' : 'Inativo',
+              tone: active ? SemanticTone.success : SemanticTone.neutral,
+            ),
+            const SizedBox(width: JolajuSpacing.x4),
+            SizedBox(
+              width: 140,
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: tokens.textStrong,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

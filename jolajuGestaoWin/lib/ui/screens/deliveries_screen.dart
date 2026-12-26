@@ -6,7 +6,8 @@ import '../../core/errors/app_exception.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/delivery.dart';
-import '../widgets/courier_picker.dart';
+import '../widgets/row_actions.dart';
+import '../widgets/mark_delivered.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/filter_bar.dart';
 import '../widgets/segmented.dart';
@@ -72,7 +73,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _deliveries = items;
+        _deliveries = _onePerClient(items);
         _loading = false;
       });
     } catch (error) {
@@ -84,7 +85,36 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     }
   }
 
-  /// Atribui ou troca o entregador. Devolve a entrega atualizada.
+  /// Cada cliente aparece uma só vez: a próxima entrega por fazer ou, se já
+  /// não houver nenhuma, a mais recente. (As subscrições planeiam todas as
+  /// entregas do ciclo de uma vez.)
+  static List<Delivery> _onePerClient(List<Delivery> items) {
+    bool open(Delivery d) =>
+        d.status == DeliveryStatus.agendada ||
+        d.status == DeliveryStatus.emRota ||
+        d.status == DeliveryStatus.remarcada ||
+        d.status == DeliveryStatus.falhada;
+    final chosen = <String, Delivery>{};
+    for (final d in items) {
+      final current = chosen[d.clientId];
+      if (current == null) {
+        chosen[d.clientId] = d;
+        continue;
+      }
+      final better = open(d) != open(current)
+          ? open(d)
+          : open(d)
+          ? d.scheduledAt.isBefore(current.scheduledAt)
+          : d.scheduledAt.isAfter(current.scheduledAt);
+      if (better) chosen[d.clientId] = d;
+    }
+    final ids = {for (final d in chosen.values) d.id};
+    return [
+      for (final d in items)
+        if (ids.contains(d.id)) d,
+    ];
+  }
+
   /// A entrega faz parte da encomenda: edita-se e apaga-se com ela.
   Future<void> _edit(Delivery delivery) async {
     if (!await showEditOrderDialog(context, delivery.orderId) || !mounted) {
@@ -114,42 +144,6 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     );
   }
 
-  Future<Delivery?> _assignCourier(Delivery delivery) async {
-    final courier = await showCourierPicker(
-      context,
-      currentId: delivery.courierId,
-      title: 'Entregador para ${delivery.code}',
-    );
-    if (courier == null || !mounted) return null;
-    try {
-      final deps = context.read<AppDependencies>();
-      final updated = await deps.deliveries.assignCourier(
-        delivery,
-        courierId: courier.id,
-        courierName: courier.fullName,
-      );
-      widget.onDataChanged();
-      await deps.sync.refreshCounts();
-      await _load();
-      if (!mounted) return updated;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${delivery.code} atribuída a ${courier.fullName}. '
-            'Chega ao Entregador depois de sincronizar.',
-          ),
-        ),
-      );
-      return updated;
-    } on AppException catch (exception) {
-      if (!mounted) return null;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(exception.message)));
-      return null;
-    }
-  }
-
-  /// Remarca para uma nova data, com motivo (fica no histórico da entrega).
   Future<void> _rescheduleDelivery(Delivery delivery) async {
     final now = DateTime.now();
     final date = await showDatePicker(
@@ -204,150 +198,6 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
         local.minute,
       ),
     );
-  }
-
-  /// Coloca em rota; sem entregador atribuído, pede-o primeiro.
-  Future<void> _startDelivery(Delivery delivery) async {
-    var current = delivery;
-    if (current.courierId == null) {
-      final assigned = await _assignCourier(current);
-      if (assigned == null || !mounted) return;
-      current = assigned;
-    }
-    await _applyStatus(current, DeliveryStatus.emRota);
-  }
-
-  Future<void> _completeDelivery(Delivery delivery) async {
-    final price = await context.read<AppDependencies>().settings.bottlePrice();
-    if (!mounted) return;
-    final deliveredCtrl = TextEditingController(
-      text: delivery.bottlesDelivered > 0
-          ? '${delivery.bottlesDelivered}'
-          : '1',
-    );
-    final collectedCtrl = TextEditingController(
-      text: '${delivery.bottlesCollected}',
-    );
-    final amountCtrl = TextEditingController(
-      text: delivery.amountCollected > 0
-          ? delivery.amountCollected.toStringAsFixed(0)
-          : (price *
-                    (delivery.bottlesDelivered > 0
-                        ? delivery.bottlesDelivered
-                        : 1))
-                .toStringAsFixed(0),
-    );
-    final notesCtrl = TextEditingController(text: delivery.notes ?? '');
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        // Em janelas baixas o formulário faz scroll em vez de transbordar.
-        scrollable: true,
-        title: Text('Concluir entrega ${delivery.code}'),
-        content: SizedBox(
-          width: JolajuSizes.dialogSm,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: deliveredCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Garrafões entregues',
-                ),
-              ),
-              const SizedBox(height: JolajuSpacing.x3),
-              TextField(
-                controller: collectedCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Vazios recolhidos',
-                ),
-              ),
-              const SizedBox(height: JolajuSpacing.x3),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Valor recebido (AOA)',
-                ),
-              ),
-              const SizedBox(height: JolajuSpacing.x3),
-              TextField(
-                controller: notesCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Observações'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Confirmar entrega'),
-          ),
-        ],
-      ),
-    );
-
-    final delivered = int.tryParse(deliveredCtrl.text.trim()) ?? 0;
-    final collected = int.tryParse(collectedCtrl.text.trim()) ?? 0;
-    final amount =
-        double.tryParse(amountCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    final notes = notesCtrl.text.trim();
-    deliveredCtrl.dispose();
-    collectedCtrl.dispose();
-    amountCtrl.dispose();
-    notesCtrl.dispose();
-
-    if (confirmed != true || !mounted) return;
-    await _applyStatus(
-      delivery,
-      DeliveryStatus.concluida,
-      bottlesDelivered: delivered,
-      bottlesCollected: collected,
-      amountCollected: amount,
-      notes: notes.isEmpty ? null : notes,
-    );
-  }
-
-  Future<void> _failDelivery(Delivery delivery) async {
-    final reasonCtrl = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        // Em janelas baixas o formulário faz scroll em vez de transbordar.
-        scrollable: true,
-        title: Text('Registar falha — ${delivery.code}'),
-        content: TextField(
-          controller: reasonCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Motivo *',
-            hintText: 'Ex.: Cliente ausente no momento da entrega',
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(reasonCtrl.text.trim()),
-            child: const Text('Registar falha'),
-          ),
-        ],
-      ),
-    );
-    reasonCtrl.dispose();
-    if (reason == null || reason.isEmpty || !mounted) return;
-    await _applyStatus(delivery, DeliveryStatus.falhada, notes: reason);
   }
 
   Future<void> _applyStatus(
@@ -541,7 +391,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                                   DataCell(
                                     Text(
                                       delivery.courierName.isEmpty
-                                          ? 'Por atribuir'
+                                          ? '—'
                                           : delivery.courierName,
                                     ),
                                   ),
@@ -592,11 +442,15 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                                   DataCell(
                                     _DeliveryActionButtons(
                                       delivery: delivery,
-                                      onAssign: () => _assignCourier(delivery),
-                                      onStart: () => _startDelivery(delivery),
-                                      onComplete: () =>
-                                          _completeDelivery(delivery),
-                                      onFail: () => _failDelivery(delivery),
+                                      onComplete: () async {
+                                        if (await confirmMarkDelivered(
+                                          context,
+                                          delivery,
+                                        )) {
+                                          widget.onDataChanged();
+                                          await _load();
+                                        }
+                                      },
                                       onReschedule: () =>
                                           _rescheduleDelivery(delivery),
                                       onEdit: () => _edit(delivery),
@@ -662,62 +516,33 @@ class _DeliveryStatusChip extends StatelessWidget {
 class _DeliveryActionButtons extends StatelessWidget {
   const _DeliveryActionButtons({
     required this.delivery,
-    required this.onAssign,
-    required this.onStart,
     required this.onComplete,
-    required this.onFail,
     required this.onReschedule,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Delivery delivery;
-  final VoidCallback onAssign;
-  final VoidCallback onStart;
   final VoidCallback onComplete;
-  final VoidCallback onFail;
   final VoidCallback onReschedule;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final assign = TextButton(
-      onPressed: onAssign,
-      child: Text(delivery.courierId == null ? 'Atribuir' : 'Trocar'),
-    );
-    final actions = switch (delivery.status) {
-      DeliveryStatus.agendada => [
-        assign,
-        TextButton(onPressed: onStart, child: const Text('Iniciar rota')),
-      ],
-      DeliveryStatus.emRota => [
-        assign,
-        TextButton(onPressed: onComplete, child: const Text('Concluir')),
-        TextButton(onPressed: onFail, child: const Text('Falhar')),
-      ],
-      DeliveryStatus.falhada => [
-        TextButton(onPressed: onReschedule, child: const Text('Remarcar')),
-      ],
-      DeliveryStatus.remarcada => [
-        assign,
-        TextButton(onPressed: onStart, child: const Text('Reiniciar')),
-      ],
-      DeliveryStatus.concluida ||
-      DeliveryStatus.parcial ||
-      DeliveryStatus.cancelada => const <Widget>[],
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ...actions,
-        TextButton(onPressed: onEdit, child: const Text('Editar')),
-        TextButton(
-          onPressed: onDelete,
-          style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
-          child: const Text('Apagar'),
-        ),
-      ],
-    );
+    final actions = isOpenDelivery(delivery)
+        ? [
+            FilledButton.tonal(
+              onPressed: onComplete,
+              child: const Text('Fazer entrega'),
+            ),
+            RowIconAction(
+              tooltip: 'Remarcar',
+              icon: Icons.event_repeat_rounded,
+              onPressed: onReschedule,
+            ),
+          ]
+        : const <Widget>[];
+    return RowActions(leading: actions, onEdit: onEdit, onDelete: onDelete);
   }
 }

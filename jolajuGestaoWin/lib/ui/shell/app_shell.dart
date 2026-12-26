@@ -135,6 +135,8 @@ class _AppShellState extends State<AppShell> {
   bool get _hasSearch => _current != GestaoSection.dashboard;
 
   void _navigate(GestaoSection next) {
+    // Entregas vivem dentro das Encomendas.
+    if (next == GestaoSection.deliveries) next = GestaoSection.orders;
     setState(() {
       _current = next;
       _refreshRevision++;
@@ -303,7 +305,10 @@ class _AppShellState extends State<AppShell> {
                               vertical: JolajuSpacing.x3,
                             ),
                             children: [
-                              for (final section in GestaoSection.values) ...[
+                              // As entregas fazem parte das encomendas.
+                              for (final section in GestaoSection.values.where(
+                                (s) => s != GestaoSection.deliveries,
+                              )) ...[
                                 if (section == GestaoSection.sync)
                                   _SidebarGroup(
                                     label: 'Administração',
@@ -320,7 +325,7 @@ class _AppShellState extends State<AppShell> {
                                       badgeCount: switch (section) {
                                         GestaoSection.sync => badgeCount,
                                         GestaoSection.orders =>
-                                          c?.ordersToConfirm ?? 0,
+                                          c?.deliveriesOpen ?? 0,
                                         GestaoSection.deliveries =>
                                           c?.deliveriesOpen ?? 0,
                                         _ => 0,

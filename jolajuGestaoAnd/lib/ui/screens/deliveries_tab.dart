@@ -9,7 +9,7 @@ import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
 
-/// Entregas por dia: atribuir ou trocar entregador, remarcar e cancelar.
+/// Entregas por dia: remarcar, cancelar, editar e apagar.
 /// O que os entregadores fazem na app deles aparece aqui na sincronização.
 class DeliveriesTab extends StatefulWidget {
   const DeliveriesTab({super.key});
@@ -148,12 +148,8 @@ class _DeliveryCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${delivery.str('code')} · ${courier.isEmpty ? 'Entregador por atribuir' : courier}',
-            style: TextStyle(
-              color: courier.isEmpty
-                  ? AppTheme.warning
-                  : AppTheme.textSecondary,
-            ),
+            [delivery.str('code'), if (courier.isNotEmpty) courier].join(' · '),
+            style: const TextStyle(color: AppTheme.textSecondary),
           ),
           if (delivery.str('failureReason').isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -167,15 +163,6 @@ class _DeliveryCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
-                if (status != 'FALHADA')
-                  OutlinedButton.icon(
-                    onPressed: () => assignCourier(context, delivery),
-                    icon: const Icon(
-                      Icons.person_pin_circle_outlined,
-                      size: 18,
-                    ),
-                    label: Text(courier.isEmpty ? 'Atribuir' : 'Trocar'),
-                  ),
                 OutlinedButton.icon(
                   onPressed: () => rescheduleDelivery(context, delivery),
                   icon: const Icon(Icons.event_repeat, size: 18),

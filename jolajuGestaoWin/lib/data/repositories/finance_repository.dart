@@ -277,6 +277,7 @@ class FinanceRepository {
         aggregateId: payableId,
         payload: {
           'payable_id': payableId,
+          if (payable.templateId != null) 'occurrence_id': payable.id,
           'name': name.trim(),
           'payee': payee.trim(),
           'estimated_amount': estimatedAmount,

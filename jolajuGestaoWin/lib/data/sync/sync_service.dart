@@ -7,6 +7,7 @@ import '../../core/api/api_error.dart';
 import '../../data/outbox/outbox_service.dart';
 import '../repositories/bottle_repository.dart';
 import '../repositories/user_repository.dart';
+import '../local/app_database.dart';
 import 'remote_change_applier.dart';
 
 class SyncOutcome {
@@ -81,79 +82,92 @@ class SyncService {
 
     // Um envio interrompido não pode ficar preso para sempre: volta à fila.
     await outbox.requeueStaleSent();
-    final pending = await outbox.pending();
-    if (pending.isNotEmpty) {
-      await outbox.markSent(pending);
-      try {
-        final response = await api.syncPush(
-          pending.map((entry) => entry.payload).toList(),
-        );
-        pushed = pending.length;
-        final byId = {
-          for (final result in response.results) result.eventId: result,
-        };
-        for (final entry in pending) {
-          final result = byId[entry.eventId];
-          if (result == null) {
-            await outbox.recordFailure(
-              entry,
-              'O servidor não devolveu resultado para este evento.',
-            );
-            continue;
-          }
-          switch (result.result.toUpperCase()) {
-            case 'ACCEPTED':
-              accepted++;
-              await outbox.applyResult(entry, 'ACCEPTED');
-              break;
-            case 'DUPLICATE':
-              duplicate++;
-              await outbox.applyResult(entry, 'DUPLICATE');
-              break;
-            case 'REJECTED':
-              rejected++;
-              await outbox.applyResult(
-                entry,
-                'REJECTED',
-                message: result.message ?? 'Evento rejeitado pelo servidor.',
-              );
-              break;
-            case 'CONFLICT':
-              conflict++;
-              await outbox.applyResult(
-                entry,
-                'CONFLICT',
-                message: result.message ?? 'Conflito detetado no servidor.',
-              );
-              break;
-            default:
+    // Envia lote a lote até a fila esvaziar (antes só ia um lote de 50 por
+    // sincronização e o resto ficava pendente até ao clique seguinte).
+    final tried = <String>{};
+    for (var round = 0; round < 100 && !unavailable; round++) {
+      final pending = [
+        for (final e in await outbox.pending())
+          if (tried.add(e.eventId)) e,
+      ];
+      if (pending.isEmpty) break;
+      var failed = false;
+      {
+        await outbox.markSent(pending);
+        try {
+          final response = await api.syncPush(
+            pending.map((entry) => entry.payload).toList(),
+          );
+          pushed += pending.length;
+          final byId = {
+            for (final result in response.results) result.eventId: result,
+          };
+          for (final entry in pending) {
+            final result = byId[entry.eventId];
+            if (result == null) {
               await outbox.recordFailure(
                 entry,
-                'Resultado desconhecido: ${result.result}',
+                'O servidor não devolveu resultado para este evento.',
               );
+              continue;
+            }
+            switch (result.result.toUpperCase()) {
+              case 'ACCEPTED':
+                accepted++;
+                await outbox.applyResult(entry, 'ACCEPTED');
+                break;
+              case 'DUPLICATE':
+                duplicate++;
+                await outbox.applyResult(entry, 'DUPLICATE');
+                break;
+              case 'REJECTED':
+                rejected++;
+                await outbox.applyResult(
+                  entry,
+                  'REJECTED',
+                  message: result.message ?? 'Evento rejeitado pelo servidor.',
+                );
+                break;
+              case 'CONFLICT':
+                conflict++;
+                await outbox.applyResult(
+                  entry,
+                  'CONFLICT',
+                  message: result.message ?? 'Conflito detetado no servidor.',
+                );
+                break;
+              default:
+                await outbox.recordFailure(
+                  entry,
+                  'Resultado desconhecido: ${result.result}',
+                );
+            }
           }
+        } on ApiException catch (exception) {
+          failed = true;
+          for (final entry in pending) {
+            await outbox.recordFailure(entry, exception.message);
+          }
+          if (exception.status == 404) {
+            unavailable = true;
+            notes.add(
+              'O endpoint de sincronização ainda não existe no backend. '
+              'As operações permanecem guardadas localmente.',
+            );
+          } else {
+            notes.add(exception.message);
+          }
+        } catch (exception) {
+          // Qualquer falha inesperada repõe o lote: nunca se perde uma alteração
+          // local por causa de uma exceção de rede/serialização.
+          failed = true;
+          for (final entry in pending) {
+            await outbox.recordFailure(entry, 'Falha ao enviar: $exception');
+          }
+          notes.add('Não foi possível enviar as alterações: $exception');
         }
-      } on ApiException catch (exception) {
-        for (final entry in pending) {
-          await outbox.recordFailure(entry, exception.message);
-        }
-        if (exception.status == 404) {
-          unavailable = true;
-          notes.add(
-            'O endpoint de sincronização ainda não existe no backend. '
-            'As operações permanecem guardadas localmente.',
-          );
-        } else {
-          notes.add(exception.message);
-        }
-      } catch (exception) {
-        // Qualquer falha inesperada repõe o lote: nunca se perde uma alteração
-        // local por causa de uma exceção de rede/serialização.
-        for (final entry in pending) {
-          await outbox.recordFailure(entry, 'Falha ao enviar: $exception');
-        }
-        notes.add('Não foi possível enviar as alterações: $exception');
       }
+      if (failed) break;
     }
 
     if (!unavailable) {
@@ -172,6 +186,8 @@ class SyncService {
           cursor = next;
         }
         await _refreshReferenceData(notes);
+        // Trabalho de clientes apagados (chegado de outro aparelho) sai.
+        await AppDatabase.purgeWorkOfDeletedClients(changes.database.db);
         await outbox.setState(
           lastSyncKey,
           DateTime.now().toUtc().toIso8601String(),

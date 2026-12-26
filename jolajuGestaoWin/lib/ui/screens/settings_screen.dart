@@ -15,6 +15,7 @@ import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/repositories/quick_sale.dart';
 import '../../data/sync/sync_service.dart';
+import '../widgets/item_details.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
@@ -296,6 +297,7 @@ class _ProductsCard extends StatefulWidget {
 }
 
 class _ProductsCardState extends State<_ProductsCard> {
+  static String? _openedProduct;
   List<Map<String, dynamic>> _products = const [];
   bool _online = false;
   bool _loading = true;
@@ -436,6 +438,58 @@ class _ProductsCardState extends State<_ProductsCard> {
     final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
 
+    final opened = _products
+        .where((p) => '${p['id']}' == _openedProduct)
+        .firstOrNull;
+    if (opened != null) {
+      void back() => setState(() => _openedProduct = null);
+      // Os produtos da venda rápida são fixos: só se alteram.
+      final fixed = QuickProduct.all.any(
+        (q) => q.id == opened['id']?.toString(),
+      );
+      return ItemDetails(
+        inline: true,
+        backLabel: 'Produtos e preços',
+        onBack: back,
+        title: opened['name']?.toString() ?? '',
+        subtitle: opened['sizeLabel']?.toString() ?? '',
+        status: StatusChip(
+          label: opened['active'] != false ? 'Ativo' : 'Inativo',
+          tone: opened['active'] != false
+              ? SemanticTone.success
+              : SemanticTone.neutral,
+        ),
+        actions: [
+          ItemAction(
+            label: 'Editar',
+            icon: Icons.edit_outlined,
+            onPressed: _online ? () => _edit(opened) : null,
+          ),
+          ItemAction(
+            label: 'Apagar',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onPressed: fixed
+                ? null
+                : () async {
+                    await _delete(opened);
+                    if (mounted &&
+                        !_products.any((p) => p['id'] == opened['id'])) {
+                      back();
+                    }
+                  },
+          ),
+        ],
+        fields: [
+          (
+            'Preço',
+            Formats.money((opened['unitPrice'] as num?)?.toDouble() ?? 0),
+          ),
+          ('Tamanho', opened['sizeLabel']?.toString() ?? ''),
+          if (fixed) ('Venda rápida', 'Sim (não se pode apagar)'),
+        ],
+      );
+    }
     return SectionCard(
       title: 'Produtos e preços',
       subtitle:
@@ -471,14 +525,9 @@ class _ProductsCardState extends State<_ProductsCard> {
                   if (i > 0) Divider(height: 1, color: tokens.borderSubtle),
                   _ProductRow(
                     product: _products[i],
-                    onEdit: _online ? () => _edit(_products[i]) : null,
-                    // Os produtos da venda rápida são fixos: só se alteram.
-                    onDelete:
-                        QuickProduct.all.any(
-                          (q) => q.id == _products[i]['id']?.toString(),
-                        )
-                        ? null
-                        : () => _delete(_products[i]),
+                    onOpen: () => setState(
+                      () => _openedProduct = '${_products[i]['id']}',
+                    ),
                   ),
                 ],
               ],
@@ -488,15 +537,10 @@ class _ProductsCardState extends State<_ProductsCard> {
 }
 
 class _ProductRow extends StatelessWidget {
-  const _ProductRow({
-    required this.product,
-    required this.onEdit,
-    required this.onDelete,
-  });
+  const _ProductRow({required this.product, required this.onOpen});
 
   final Map<String, dynamic> product;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -505,55 +549,50 @@ class _ProductRow extends StatelessWidget {
     final active = product['active'] != false;
     final size = product['sizeLabel']?.toString();
     final price = (product['unitPrice'] as num?)?.toDouble() ?? 0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  product['name']?.toString() ?? '',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: tokens.textStrong,
-                  ),
-                ),
-                if (size != null && size.isNotEmpty)
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    size,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
+                    product['name']?.toString() ?? '',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: tokens.textStrong,
                     ),
                   ),
-              ],
-            ),
-          ),
-          StatusChip(
-            label: active ? 'Ativo' : 'Inativo',
-            tone: active ? SemanticTone.success : SemanticTone.neutral,
-          ),
-          const SizedBox(width: JolajuSpacing.x4),
-          SizedBox(
-            width: 140,
-            child: Text(
-              Formats.money(price),
-              textAlign: TextAlign.right,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: tokens.textStrong,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                  if (size != null && size.isNotEmpty)
+                    Text(
+                      size,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(width: JolajuSpacing.x2),
-          TextButton(onPressed: onEdit, child: const Text('Editar')),
-          if (onDelete != null)
-            TextButton(
-              onPressed: onDelete,
-              style: TextButton.styleFrom(foregroundColor: JolajuColors.danger),
-              child: const Text('Apagar'),
+            StatusChip(
+              label: active ? 'Ativo' : 'Inativo',
+              tone: active ? SemanticTone.success : SemanticTone.neutral,
             ),
-        ],
+            const SizedBox(width: JolajuSpacing.x4),
+            SizedBox(
+              width: 140,
+              child: Text(
+                Formats.money(price),
+                textAlign: TextAlign.right,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: tokens.textStrong,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -683,6 +722,7 @@ class _CategoriesCard extends StatefulWidget {
 }
 
 class _CategoriesCardState extends State<_CategoriesCard> {
+  static String? _openedCategory;
   List<Map<String, Object?>> _categories = const [];
   bool _online = false;
 
@@ -818,11 +858,43 @@ class _CategoriesCardState extends State<_CategoriesCard> {
         title: title,
         items: items,
         onAdd: _online ? () => _edit(type: type) : null,
-        onEdit: _online ? (c) => _edit(category: c) : null,
-        onDelete: _delete,
+        onOpen: (c) => setState(() => _openedCategory = '${c['id']}'),
       );
     }
 
+    final opened = _categories
+        .where((c) => '${c['id']}' == _openedCategory)
+        .firstOrNull;
+    if (opened != null) {
+      void back() => setState(() => _openedCategory = null);
+      final entrada = opened['movement_type'] == 'ENTRADA';
+      return ItemDetails(
+        inline: true,
+        backLabel: 'Categorias financeiras',
+        onBack: back,
+        title: opened['name'] as String? ?? '',
+        subtitle: entrada ? 'Categoria de entradas' : 'Categoria de saídas',
+        actions: [
+          ItemAction(
+            label: 'Editar',
+            icon: Icons.edit_outlined,
+            onPressed: _online ? () => _edit(category: opened) : null,
+          ),
+          ItemAction(
+            label: 'Apagar',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onPressed: () async {
+              await _delete(opened);
+              if (mounted && !_categories.any((c) => c['id'] == opened['id'])) {
+                back();
+              }
+            },
+          ),
+        ],
+        fields: [('Tipo', entrada ? 'Entrada' : 'Saída')],
+      );
+    }
     return SectionCard(
       title: 'Categorias financeiras',
       subtitle: 'Usadas para classificar as entradas e as saídas',
@@ -858,15 +930,13 @@ class _CategoryColumn extends StatelessWidget {
     required this.title,
     required this.items,
     required this.onAdd,
-    required this.onEdit,
-    required this.onDelete,
+    required this.onOpen,
   });
 
   final String title;
   final List<Map<String, Object?>> items;
   final VoidCallback? onAdd;
-  final ValueChanged<Map<String, Object?>>? onEdit;
-  final ValueChanged<Map<String, Object?>> onDelete;
+  final ValueChanged<Map<String, Object?>> onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -906,7 +976,7 @@ class _CategoryColumn extends StatelessWidget {
         else
           for (final c in items)
             InkWell(
-              onTap: onEdit == null ? null : () => onEdit!(c),
+              onTap: () => onOpen(c),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
                 child: Row(
@@ -918,18 +988,6 @@ class _CategoryColumn extends StatelessWidget {
                           color: tokens.textBody,
                         ),
                       ),
-                    ),
-                    if (onEdit != null)
-                      Icon(
-                        Icons.edit_outlined,
-                        size: 16,
-                        color: tokens.textMuted,
-                      ),
-                    IconButton(
-                      tooltip: 'Apagar categoria',
-                      onPressed: () => onDelete(c),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      color: JolajuColors.danger,
                     ),
                   ],
                 ),
@@ -1062,6 +1120,7 @@ class _DataCard extends StatefulWidget {
 }
 
 class _DataCardState extends State<_DataCard> {
+  static String? _openedBackup;
   List<File> _backups = const [];
   DateTime? _lastSync;
   bool _busy = false;
@@ -1158,6 +1217,31 @@ class _DataCardState extends State<_DataCard> {
     final tokens = JolajuTokens.of(context);
     final sync = context.watch<SyncController>();
     final muted = theme.textTheme.bodyMedium?.copyWith(color: tokens.textMuted);
+    final opened = _backups.where((b) => b.path == _openedBackup).firstOrNull;
+    if (opened != null) {
+      return ItemDetails(
+        inline: true,
+        backLabel: 'Dados e cópias de segurança',
+        onBack: () => setState(() => _openedBackup = null),
+        title: 'Cópia de segurança',
+        subtitle: _label(opened),
+        actions: [
+          ItemAction(
+            label: 'Restaurar esta cópia',
+            icon: Icons.settings_backup_restore_rounded,
+            primary: true,
+            onPressed: _busy ? null : () => _restore(opened),
+          ),
+        ],
+        fields: [
+          ('Criada', _label(opened)),
+          (
+            'Tamanho',
+            '${(opened.lengthSync() / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB',
+          ),
+        ],
+      );
+    }
 
     return SectionCard(
       title: 'Dados e cópia de segurança',
@@ -1213,35 +1297,35 @@ class _DataCardState extends State<_DataCard> {
             )
           else
             for (final b in _backups.take(10)) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x2),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.inventory_2_outlined,
-                      size: 18,
-                      color: tokens.textMuted,
-                    ),
-                    const SizedBox(width: JolajuSpacing.x3),
-                    Expanded(
-                      child: Text(
-                        _label(b),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: tokens.textBody,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+              InkWell(
+                onTap: () => setState(() => _openedBackup = b.path),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: JolajuSpacing.x2,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.inventory_2_outlined,
+                        size: 18,
+                        color: tokens.textMuted,
+                      ),
+                      const SizedBox(width: JolajuSpacing.x3),
+                      Expanded(
+                        child: Text(
+                          _label(b),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.textBody,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      '${(b.lengthSync() / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB',
-                      style: muted,
-                    ),
-                    const SizedBox(width: JolajuSpacing.x3),
-                    TextButton(
-                      onPressed: () => _restore(b),
-                      child: const Text('Restaurar'),
-                    ),
-                  ],
+                      Text(
+                        '${(b.lengthSync() / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB',
+                        style: muted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Divider(height: 1, color: tokens.borderSubtle),

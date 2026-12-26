@@ -56,14 +56,27 @@ class DeliveryController extends ChangeNotifier {
     // Só as entregas de hoje (e as expiradas por resolver); as futuras
     // ficam escondidas até ao dia.
     final endOfToday = DateTime(now.year, now.month, now.day + 1);
-    final list = _deliveries
+    final due = _deliveries
         .where(
           (d) =>
               d.status == DeliveryStatus.pendente &&
               (d.dataAgendada == null ||
                   d.dataAgendada!.toLocal().isBefore(endOfToday)),
         )
-        .toList();
+        .toList()
+      ..sort(
+        (a, b) => (a.dataAgendada ?? DateTime(9999)).compareTo(
+          b.dataAgendada ?? DateTime(9999),
+        ),
+      );
+    // Uma por cliente: só a mais antiga por fazer. A seguinte aparece quando
+    // esta for entregue (o plano é de 3 em 3 ou 5 em 5 dias, nunca duas
+    // de uma vez).
+    final seen = <String>{};
+    final list = [
+      for (final d in due)
+        if (seen.add(d.telefone.isEmpty ? d.id : d.telefone)) d,
+    ];
     list.sort((a, b) {
       final r = rank(a).compareTo(rank(b));
       if (r != 0) return r;
@@ -75,10 +88,10 @@ class DeliveryController extends ChangeNotifier {
   }
 
   int get expiringCount =>
-      _deliveries.where((d) => d.prazo == Prazo.aExpirar).length;
+      pendingDeliveries.where((d) => d.prazo == Prazo.aExpirar).length;
 
   int get expiredCount =>
-      _deliveries.where((d) => d.prazo == Prazo.expirada).length;
+      pendingDeliveries.where((d) => d.prazo == Prazo.expirada).length;
 
   List<Delivery> get historyDeliveries {
     final completed = _deliveries

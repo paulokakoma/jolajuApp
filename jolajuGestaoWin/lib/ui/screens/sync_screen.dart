@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/pager.dart';
 import '../widgets/sync_actions.dart';
 import '../../app/app_dependencies.dart';
 import '../../core/theme/jolaju_theme.dart';
@@ -24,6 +25,7 @@ class SyncScreen extends StatefulWidget {
 }
 
 class _SyncScreenState extends State<SyncScreen> {
+  int _page = 0;
   List<OutboxEntry> _entries = const [];
   bool _loading = true;
 
@@ -82,7 +84,6 @@ class _SyncScreenState extends State<SyncScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = JolajuTokens.of(context);
     final sync = context.watch<SyncController>();
     final deps = context.read<AppDependencies>();
@@ -188,48 +189,42 @@ class _SyncScreenState extends State<SyncScreen> {
                       title: 'Fila vazia',
                       message: 'As operações offline aparecem aqui com o estado de sincronização.',
                     )
-                  : TableScroll(
-                      child: DataTable(
-                        columns: const [
-                          DataColumn(numeric: true, label: Text('#')),
-                          DataColumn(label: Text('EVENTO')),
-                          DataColumn(label: Text('AGREGADO')),
-                          DataColumn(label: Text('ESTADO')),
-                          DataColumn(numeric: true, label: Text('TENTATIVAS')),
-                          DataColumn(label: Text('CRIADO EM')),
-                          DataColumn(label: Text('DETALHE / ERRO')),
-                        ],
-                        rows: [
-                          for (final e in _entries)
-                            DataRow(
-                              cells: [
-                                DataCell(Text('${e.localSequence}')),
-                                DataCell(
-                                  Text(
-                                    e.eventType,
-                                    style: theme.textTheme.labelMedium,
+                  : PagedTable(
+                      total: _entries.length,
+                      page: _page,
+                      onPage: (p) => setState(() => _page = p),
+                      table: TableScroll(
+                        child: DataTable(
+                          columns: const [
+                            DataColumn(label: Text('O QUE FOI FEITO')),
+                            DataColumn(label: Text('QUANDO')),
+                            DataColumn(label: Text('ESTADO')),
+                            DataColumn(label: Text('MOTIVO')),
+                          ],
+                          rows: [
+                            for (final e in pageOf(_entries, _page))
+                              DataRow(
+                                cells: [
+                                  DataCell(Text(syncEventLabel(e.eventType))),
+                                  DataCell(Text(Formats.dateTime(e.createdAt))),
+                                  DataCell(
+                                    SyncStatusChip(syncStatus: e.status.code),
                                   ),
-                                ),
-                                DataCell(Text(e.aggregateType)),
-                                DataCell(
-                                  SyncStatusChip(syncStatus: e.status.code),
-                                ),
-                                DataCell(Text('${e.attempts}')),
-                                DataCell(Text(Formats.dateTime(e.createdAt))),
-                                DataCell(
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 280,
-                                    ),
-                                    child: Text(
-                                      e.lastError ?? '—',
-                                      overflow: TextOverflow.ellipsis,
+                                  DataCell(
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 280,
+                                      ),
+                                      child: Text(
+                                        e.lastError ?? '—',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                        ],
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
                     ),
             ),
@@ -238,4 +233,53 @@ class _SyncScreenState extends State<SyncScreen> {
       ),
     );
   }
+}
+
+/// Nome do registo da fila em português simples (em vez do código interno).
+String syncEventLabel(String code) {
+  const known = {
+    'CLIENT_CREATED': 'Novo cliente',
+    'CLIENT_UPDATED': 'Cliente alterado',
+    'CLIENT_DELETED': 'Cliente apagado',
+    'CLIENT_STATUS_CHANGED': 'Estado do cliente mudado',
+    'ORDER_CREATED': 'Nova encomenda',
+    'ORDER_UPDATED': 'Encomenda alterada',
+    'ORDER_DELETED': 'Encomenda apagada',
+    'ORDER_CANCELLED': 'Encomenda cancelada',
+    'ORDER_STATUS_CHANGED': 'Estado da encomenda mudado',
+    'DELIVERY_CREATED': 'Nova entrega',
+    'DELIVERY_ASSIGNED': 'Entrega dada ao entregador',
+    'DELIVERY_STARTED': 'Entrega a caminho',
+    'DELIVERY_COMPLETED': 'Entrega feita',
+    'DELIVERY_FAILED': 'Entrega falhada',
+    'DELIVERY_RESCHEDULED': 'Entrega remarcada',
+    'DELIVERY_CANCELLED': 'Entrega cancelada',
+    'FINANCE_MOVEMENT_RECORDED': 'Novo movimento',
+    'FINANCE_MOVEMENT_UPDATED': 'Movimento alterado',
+    'FINANCE_MOVEMENT_DELETED': 'Movimento apagado',
+    'FINANCE_CATEGORY_SAVED': 'Categoria guardada',
+    'FINANCE_CATEGORY_DELETED': 'Categoria apagada',
+    'PAYABLE_CREATED': 'Nova conta a pagar',
+    'PAYABLE_UPDATED': 'Conta a pagar alterada',
+    'PAYABLE_DELETED': 'Conta a pagar apagada',
+    'PAYABLE_PAID': 'Conta paga',
+    'PRODUCT_SAVED': 'Produto guardado',
+    'PRODUCT_DELETED': 'Produto apagado',
+    'BOTTLE_MOVEMENT_RECORDED': 'Movimento de garrafões',
+    'BOTTLE_UPDATED': 'Garrafão alterado',
+    'BOTTLE_DELETED': 'Garrafão apagado',
+    'COURIER_CREATED': 'Nova conta da equipa',
+    'COURIER_UPDATED': 'Conta da equipa alterada',
+    'COURIER_PASSWORD_RESET': 'Palavra-passe mudada',
+    'COURIER_DELETED': 'Conta da equipa apagada',
+    'PLAN_SAVED': 'Plano guardado',
+    'PLAN_DELETED': 'Plano apagado',
+    'PROMOTION_SAVED': 'Promoção guardada',
+    'PROMOTION_DELETED': 'Promoção apagada',
+    'SUBSCRIPTION_CREATED': 'Nova subscrição',
+    'SUBSCRIPTION_ENDED': 'Subscrição terminada',
+    'SUBSCRIPTION_EXTRA': 'Entrega extra da subscrição',
+    'SMS_QUEUED': 'SMS para enviar',
+  };
+  return known[code] ?? 'Outro registo';
 }

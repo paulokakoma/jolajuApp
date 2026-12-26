@@ -14,6 +14,7 @@ import '../../data/models/client.dart';
 import '../../data/models/delivery.dart';
 import '../../data/models/finance.dart';
 import '../../data/repositories/quick_sale.dart';
+import '../widgets/mark_delivered.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/jolaju_snackbar.dart';
@@ -679,7 +680,7 @@ class _TodayDeliveriesView extends StatefulWidget {
 }
 
 class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
   List<Delivery>? _items;
   int _page = 0;
 
@@ -710,6 +711,10 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
             if (ea != eb) return ea - eb;
             return a.scheduledAt.compareTo(b.scheduledAt);
           });
+    // Uma por cliente: só a próxima por fazer (a mais antiga). A seguinte
+    // aparece quando esta for entregue.
+    final seen = <String>{};
+    items.retainWhere((d) => !_open(d) || seen.add(d.clientId));
     if (mounted) {
       setState(() {
         _items = items;
@@ -833,32 +838,52 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
               child: ListTile(
                 tileColor: theme.colorScheme.surface,
                 shape: RoundedRectangleBorder(borderRadius: JolajuRadius.allMd),
-                leading: Text(
-                  Formats.time(d.scheduledAt),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
                 title: Text(d.clientName),
-                subtitle: Text(
-                  [
-                    d.code,
-                    if (d.clientPhone.isNotEmpty) d.clientPhone,
-                    d.courierName.isEmpty ? 'Sem entregador' : d.courierName,
-                  ].join(' · '),
+                subtitle: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: _when(d),
+                        style: _late(d) > 0
+                            ? const TextStyle(
+                                color: JolajuColors.danger,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : null,
+                      ),
+                      TextSpan(
+                        text: [
+                          '',
+                          if (d.clientPhone.isNotEmpty) d.clientPhone,
+                          if (d.courierName.isNotEmpty) d.courierName,
+                        ].join(' · '),
+                      ),
+                    ],
+                  ),
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _statusChip(d),
-                    if (_open(d)) ...[
-                      const SizedBox(width: JolajuSpacing.x3),
-                      OutlinedButton.icon(
-                        onPressed: () => _reschedule(d),
-                        icon: const Icon(Icons.event_repeat, size: 18),
-                        label: const Text('Remarcar'),
-                      ),
-                    ],
+                    // Sempre no mesmo sítio: inativos numa entrega já feita.
+                    const SizedBox(width: JolajuSpacing.x3),
+                    FilledButton.icon(
+                      onPressed: _open(d)
+                          ? () async {
+                              if (await confirmMarkDelivered(context, d)) {
+                                await _load();
+                              }
+                            }
+                          : null,
+                      icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                      label: const Text('Fazer entrega'),
+                    ),
+                    const SizedBox(width: JolajuSpacing.x2),
+                    OutlinedButton.icon(
+                      onPressed: _open(d) ? () => _reschedule(d) : null,
+                      icon: const Icon(Icons.event_repeat, size: 18),
+                      label: const Text('Remarcar'),
+                    ),
                   ],
                 ),
               ),
@@ -896,10 +921,29 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
     );
   }
 
+  /// Dias de atraso de uma entrega por fazer (0 = hoje ou futura).
+  static int _late(Delivery d) {
+    if (!_open(d)) return 0;
+    final at = d.scheduledAt.toLocal();
+    final now = DateTime.now();
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime(at.year, at.month, at.day)).inDays;
+  }
+
+  static String _when(Delivery d) {
+    final late = _late(d);
+    if (late <= 0) return _open(d) ? 'Hoje' : Formats.date(d.scheduledAt);
+    return '${Formats.date(d.scheduledAt)} · atrasada '
+        '${late == 1 ? '1 dia' : '$late dias'}';
+  }
+
   static Widget _statusChip(Delivery d) {
     if (d.deadline == DeliveryDeadline.expired) {
       return const StatusChip(
-        label: 'Expirada',
+        label: 'Atrasada',
         tone: SemanticTone.danger,
         icon: Icons.event_busy_outlined,
       );
@@ -917,7 +961,14 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
       DeliveryStatus.cancelada => (SemanticTone.neutral, Icons.cancel_outlined),
       _ => (SemanticTone.warning, Icons.schedule),
     };
-    return StatusChip(label: d.status.label, tone: tone, icon: icon);
+    final label = switch (d.status) {
+      DeliveryStatus.concluida => 'Entregue',
+      DeliveryStatus.emRota => 'A caminho',
+      DeliveryStatus.falhada => 'Falhou',
+      DeliveryStatus.cancelada => 'Cancelada',
+      _ => 'Por entregar',
+    };
+    return StatusChip(label: label, tone: tone, icon: icon);
   }
 }
 
@@ -1567,7 +1618,7 @@ class _ClientRow {
 }
 
 class _ClientsViewState extends State<_ClientsView> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
   final _search = TextEditingController();
   Timer? _debounce;
   String? _type; // null = todos; 'SUBSCRITO' / 'ANONIMO'
@@ -1927,7 +1978,7 @@ class _TodaySalesView extends StatefulWidget {
 }
 
 class _TodaySalesViewState extends State<_TodaySalesView> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
   List<_Sale>? _sales;
   _SaleKind? _filter;
   int _page = 0;

@@ -1,4 +1,3 @@
-
 import '../../core/errors/app_exception.dart';
 import '../local/app_database.dart';
 import '../models/delivery.dart';
@@ -120,6 +119,44 @@ class DeliveryRepository {
       limit: 1,
     );
     return Delivery.fromDbMap(rows.single);
+  }
+
+  /// Gestor ou operador marca a entrega como feita: os garrafões da
+  /// encomenda contam como entregues e a encomenda fica concluída.
+  Future<Delivery> markDelivered(Delivery delivery) async {
+    final rows = await database.db.query(
+      'orders',
+      columns: ['bottles_full'],
+      where: 'id = ?',
+      whereArgs: [delivery.orderId],
+      limit: 1,
+    );
+    final ordered = rows.isEmpty ? null : rows.first['bottles_full'] as int?;
+    return changeStatus(
+      delivery,
+      DeliveryStatus.concluida,
+      bottlesDelivered: delivery.bottlesDelivered > 0
+          ? delivery.bottlesDelivered
+          : (ordered ?? 1),
+    );
+  }
+
+  /// Entrega de cada encomenda (a encomenda tem uma só entrega).
+  Future<Map<String, Delivery>> byOrder() async {
+    final rows = await database.db.query('deliveries');
+    return {
+      for (final r in rows) (r['order_id'] as String): Delivery.fromDbMap(r),
+    };
+  }
+
+  Future<Delivery?> forOrder(String orderId) async {
+    final rows = await database.db.query(
+      'deliveries',
+      where: 'order_id = ?',
+      whereArgs: [orderId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Delivery.fromDbMap(rows.first);
   }
 
   /// Avança o estado da entrega e mantém a encomenda coerente.
@@ -259,6 +296,10 @@ class DeliveryRepository {
         'Este estado só pode ser definido no servidor.',
         code: 'INVALID_TRANSITION',
       );
+    }
+    // Concluir é possível a partir de qualquer estado em aberto.
+    if (to == DeliveryStatus.concluida || to == DeliveryStatus.remarcada) {
+      return;
     }
     if (from == DeliveryStatus.agendada && to != DeliveryStatus.emRota) {
       throw const AppException(

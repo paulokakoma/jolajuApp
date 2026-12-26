@@ -6,15 +6,12 @@ import '../../core/errors/app_exception.dart';
 import '../../core/theme/jolaju_theme.dart';
 import '../../core/utils/formats.dart';
 import '../../data/models/client.dart';
-import '../../data/models/finance.dart';
-import '../../data/models/order.dart';
 import '../../data/repositories/details_repository.dart';
 import '../../data/repositories/sms_repository.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/jolaju_snackbar.dart';
 import '../widgets/section_card.dart';
-import 'client_bottle.dart';
-import 'client_subscription.dart';
+import 'orders_screen.dart' show showCreateOrderDialog;
 import 'clients_screen.dart' show ClientStatusChip, showEditClientDialog;
 import 'detail_parts.dart';
 
@@ -40,6 +37,9 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
   ClientDetails? _details;
   bool _busy = false;
 
+  /// Plano da subscrição ativa (só informação).
+  String? _plan;
+
   @override
   void initState() {
     super.initState();
@@ -48,11 +48,28 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
 
   Future<void> _load() async {
     if (!mounted) return;
-    final details = await context.read<AppDependencies>().details.client(
-      widget.clientId,
-    );
+    final deps = context.read<AppDependencies>();
+    final details = await deps.details.client(widget.clientId);
+    String? plan;
+    try {
+      final subs = await deps.catalog.subscriptionsOf(widget.clientId);
+      for (final sub in subs) {
+        if (sub['status'] == 'ATIVA') plan = sub['planName']?.toString();
+      }
+    } catch (_) {}
     if (!mounted) return;
-    setState(() => _details = details);
+    setState(() {
+      _details = details;
+      _plan = plan;
+    });
+  }
+
+  Future<void> _schedule(Client client) async {
+    final created = await showCreateOrderDialog(context, client: client);
+    if (created == null || !mounted) return;
+    showJolajuSnack(context, 'Entrega ${created.code} agendada.');
+    widget.onDataChanged();
+    await _load();
   }
 
   Future<void> _changeStatus(ClientStatus next) async {
@@ -146,9 +163,19 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             backLabel: 'Clientes',
             onBack: widget.onBack,
             title: c.name,
-            subtitle: '${c.code} · ${c.phone} · ${c.addressLine}',
+            subtitle: [
+              c.code,
+              c.phone,
+              c.addressLine,
+              if (c.notes?.trim().isNotEmpty ?? false) c.notes!.trim(),
+            ].join(' · '),
             status: ClientStatusChip(status: c.status),
             actions: [
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _schedule(c),
+                icon: const Icon(Icons.event_available_rounded, size: 18),
+                label: const Text('Agendar entrega'),
+              ),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _edit,
                 icon: const Icon(Icons.edit_outlined, size: 18),
@@ -191,16 +218,17 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
           DetailStats(
             children: [
               DetailStat(
-                label: 'Encomendas',
-                value: '${d.ordersTotal}',
-                detail: d.ordersOpen == 0
-                    ? 'Nenhuma em aberto'
-                    : '${d.ordersOpen} em aberto',
+                label: 'Plano',
+                value: _plan ?? 'Sem plano',
+                detail: _plan == null
+                    ? 'Cliente independente'
+                    : 'Subscrição ativa',
               ),
               DetailStat(
                 label: 'Total pago',
-                value: Formats.compactMoney(d.spent),
-                detail: 'Em entregas concluídas',
+                value: Formats.money(d.spent, withSymbol: false),
+                unit: 'AOA',
+                detail: 'Pagamentos registados',
               ),
               DetailStat(
                 label: 'Garrafões entregues',
@@ -219,96 +247,17 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             ],
           ),
           const SizedBox(height: JolajuSpacing.x5),
-          LayoutBuilder(
-            builder: (context, box) {
-              final orders = SectionCard(
-                title: 'Encomendas',
-                subtitle: 'As 10 mais recentes',
-                padding: const EdgeInsets.symmetric(
-                  horizontal: JolajuSpacing.x5,
-                ),
-                child: DetailList(
-                  empty: 'Ainda não há encomendas.',
-                  children: [for (final o in d.orders) _OrderLine(order: o)],
-                ),
-              );
-              final deliveries = SectionCard(
-                title: 'Entregas',
-                subtitle: 'As 10 mais recentes',
-                padding: const EdgeInsets.symmetric(
-                  horizontal: JolajuSpacing.x5,
-                ),
-                child: DetailList(
-                  empty: 'Ainda não há entregas.',
-                  children: [
-                    for (final e in d.deliveries)
-                      DeliveryLine(
-                        delivery: e,
-                        primary: e.courierName.isEmpty
-                            ? 'Sem entregador'
-                            : e.courierName,
-                      ),
-                  ],
-                ),
-              );
-              if (box.maxWidth < 1040) {
-                return Column(
-                  children: [
-                    orders,
-                    const SizedBox(height: JolajuSpacing.x5),
-                    deliveries,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: orders),
-                  const SizedBox(width: JolajuSpacing.x5),
-                  Expanded(child: deliveries),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: JolajuSpacing.x5),
           SectionCard(
-            title: 'Movimentos financeiros',
-            subtitle: 'Os 10 mais recentes deste cliente',
+            title: 'Últimas entregas',
             padding: const EdgeInsets.symmetric(horizontal: JolajuSpacing.x5),
             child: DetailList(
-              empty: 'Ainda não há movimentos.',
+              empty: 'Ainda não há entregas.',
               children: [
-                for (final m in d.movements) _MovementLine(movement: m),
-              ],
-            ),
-          ),
-          const SizedBox(height: JolajuSpacing.x5),
-          ClientSubscriptionCard(
-            client: c,
-            onChanged: () {
-              widget.onDataChanged();
-              _load();
-            },
-          ),
-          const SizedBox(height: JolajuSpacing.x5),
-          ClientBottleCard(
-            client: c,
-            onChanged: () {
-              widget.onDataChanged();
-              _load();
-            },
-          ),
-          const SizedBox(height: JolajuSpacing.x5),
-          SectionCard(
-            title: 'Dados do cliente',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _Info('Referência', c.locationReference),
-                _Info('Origem', c.source.label),
-                _Info('Registado em', Formats.dateTime(c.createdAt)),
-                if (c.notes != null && c.notes!.isNotEmpty)
-                  _Info('Observações', c.notes!),
+                for (final e in d.deliveries.take(5))
+                  DeliveryLine(
+                    delivery: e,
+                    primary: e.courierName.isEmpty ? '—' : e.courierName,
+                  ),
               ],
             ),
           ),
@@ -316,147 +265,6 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> {
             const SizedBox(height: JolajuSpacing.x3),
             LinearProgressIndicator(color: theme.colorScheme.primary),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _OrderLine extends StatelessWidget {
-  const _OrderLine({required this.order});
-
-  final Order order;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = JolajuTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 96,
-            child: Text(
-              Formats.date(order.createdAt),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          const SizedBox(width: JolajuSpacing.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  order.code,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: tokens.textStrong,
-                  ),
-                ),
-                Text(
-                  '${order.bottlesFull} garrafão(ões) · ${order.status.label}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            Formats.money(order.totalAmount),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: tokens.textStrong,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MovementLine extends StatelessWidget {
-  const _MovementLine({required this.movement});
-
-  final FinanceMovement movement;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = JolajuTokens.of(context);
-    final isIn = movement.type == MovementType.entrada;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: JolajuSpacing.x3),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 96,
-            child: Text(
-              Formats.date(movement.occurredAt),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          const SizedBox(width: JolajuSpacing.x3),
-          Expanded(
-            child: Text(
-              '${movement.description} · ${movement.category}',
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: tokens.textBody,
-              ),
-            ),
-          ),
-          Text(
-            '${isIn ? '+' : '−'}${Formats.money(movement.amount)}',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: isIn ? tokens.success : tokens.danger,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Info extends StatelessWidget {
-  const _Info(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = JolajuTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: JolajuSpacing.x2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: tokens.textStrong,
-              ),
-            ),
-          ),
         ],
       ),
     );

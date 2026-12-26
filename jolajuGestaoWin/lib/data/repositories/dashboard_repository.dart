@@ -150,6 +150,11 @@ class DashboardRepository {
   final BottleRepository bottles;
 
   static const _openDelivery = "('AGENDADA', 'EM_ROTA', 'REMARCADA')";
+
+  static bool _isOpen(Delivery d) =>
+      d.status == DeliveryStatus.agendada ||
+      d.status == DeliveryStatus.emRota ||
+      d.status == DeliveryStatus.remarcada;
   static const _luandaOffset = Duration(hours: 1);
 
   Future<DashboardData> load({DateTime? now}) async {
@@ -171,7 +176,10 @@ class DashboardRepository {
     );
     final ordersFuture = db.rawQuery(
       'SELECT '
-      "SUM(CASE WHEN status NOT IN ('CONCLUIDA', 'CANCELADA') THEN 1 ELSE 0 END) AS open, "
+      // Em aberto conta uma por cliente: só a próxima; as seguintes só
+      // aparecem quando esta for entregue ou cancelada.
+      "COUNT(DISTINCT CASE WHEN status NOT IN ('CONCLUIDA', 'CANCELADA') "
+      'THEN client_id END) AS open, '
       'SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END) AS today '
       'FROM orders',
       [dayStart.toIso8601String(), dayEnd.toIso8601String()],
@@ -203,9 +211,12 @@ class DashboardRepository {
       [monthStart.toIso8601String(), monthEnd.toIso8601String()],
     );
 
-    final deliveries = (await deliveriesFuture)
-        .map(Delivery.fromDbMap)
-        .toList();
+    // Por fazer: só a mais próxima de cada cliente (a lista vem por data).
+    final seen = <String>{};
+    final deliveries = [
+      for (final d in (await deliveriesFuture).map(Delivery.fromDbMap))
+        if (!_isOpen(d) || seen.add(d.clientId)) d,
+    ];
     final today = deliveries.where((d) {
       final at = d.scheduledAt.toUtc();
       return !at.isBefore(dayStart) && at.isBefore(dayEnd);
@@ -439,7 +450,7 @@ extension DashboardNavCounts on DashboardRepository {
       "SELECT COUNT(*) AS total FROM orders WHERE status = 'NOVA'",
     );
     final deliveries = await db.rawQuery(
-      'SELECT COUNT(*) AS total FROM deliveries '
+      'SELECT COUNT(DISTINCT client_id) AS total FROM deliveries '
       "WHERE status IN ('AGENDADA', 'EM_ROTA', 'REMARCADA') "
       'AND scheduled_at < ?',
       [dayEnd.toIso8601String()],
