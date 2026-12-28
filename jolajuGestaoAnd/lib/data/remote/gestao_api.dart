@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/api/api_client.dart';
@@ -98,7 +101,14 @@ class GestaoApi {
             .where((o) => status == null || o.str('status') == status)
             .toList()
           ..sort((a, b) => b.str('createdAt').compareTo(a.str('createdAt')));
-    return list.take(100).toList();
+    // Com o nome do cliente (as encomendas do servidor só trazem o id).
+    final names = {
+      for (final c in await local.all(client_)) c.str('id'): c.str('name'),
+    };
+    return [
+      for (final o in list)
+        {...o, 'clientName': names[o.str('clientId')] ?? ''},
+    ];
   }
 
   // ----------------------------------------------------------------- Entregas
@@ -145,6 +155,75 @@ class GestaoApi {
     await _event('DELIVERY_CANCELLED', 'DELIVERY', id, {
       'delivery_id': id,
       'reason': reason,
+    });
+  }
+
+  /// Entrega ainda por fazer.
+  static bool isOpen(Json d) =>
+      !const {'CONCLUIDA', 'PARCIAL', 'CANCELADA'}.contains(d.str('status'));
+
+  /// Dia da entrega (o remarcado, se houver).
+  static DateTime? dayOf(Json d) =>
+      d.date('rescheduledFor') ?? d.date('scheduledFor');
+
+  /// Próximas entregas: só a mais antiga por fazer de cada cliente (a
+  /// seguinte aparece quando esta for feita ou cancelada), de clientes que
+  /// existem, da mais antiga para a mais recente.
+  Future<List<Json>> nextDeliveries() async {
+    final alive = {
+      for (final c in await local.all(client_))
+        if (c['deletedAt'] == null) c.str('id'),
+    };
+    final open =
+        (await local.all(delivery_))
+            .where((d) => isOpen(d) && alive.contains(d.str('clientId')))
+            .toList()
+          ..sort(
+            (a, b) => (dayOf(a) ?? DateTime(9999)).compareTo(
+              dayOf(b) ?? DateTime(9999),
+            ),
+          );
+    final seen = <String>{};
+    return [
+      for (final d in open)
+        if (seen.add(d.str('clientId'))) d,
+    ];
+  }
+
+  /// Entregas feitas (ou canceladas) nos últimos [days] dias, da mais
+  /// recente para a mais antiga.
+  Future<List<Json>> doneDeliveries({int days = 30}) async {
+    final from = DateTime.now().subtract(Duration(days: days));
+    final list =
+        (await local.all(delivery_)).where((d) {
+          if (isOpen(d)) return false;
+          final at = d.date('completedAt') ?? dayOf(d);
+          return at != null && at.isAfter(from);
+        }).toList()..sort(
+          (a, b) => (b.date('completedAt') ?? dayOf(b) ?? DateTime(0))
+              .compareTo(a.date('completedAt') ?? dayOf(a) ?? DateTime(0)),
+        );
+    return list;
+  }
+
+  /// O gestor ou o operador marca a entrega como feita (a encomenda fica
+  /// concluída e o servidor marca a seguinte do plano).
+  Future<void> completeDelivery(Json d) async {
+    final id = d.str('id');
+    await local.merge(delivery_, id, {
+      'status': 'CONCLUIDA',
+      'completedAt': DateTime.now().toUtc().toIso8601String(),
+    });
+    final orderId = d.str('orderId');
+    if (orderId.isNotEmpty) {
+      await local.merge(order_, orderId, {'status': 'CONCLUIDA'});
+    }
+    await _event('DELIVERY_COMPLETED', 'DELIVERY', id, {
+      'delivery_id': id,
+      'order_id': orderId,
+      'client_id': d.str('clientId'),
+      'from': d.str('status'),
+      'to': 'CONCLUIDA',
     });
   }
 
@@ -242,6 +321,7 @@ class GestaoApi {
       if (creating) 'password': password,
       if (creating) 'role': role,
     });
+    if (creating && password != null) await _keepPassword(id, password);
     return id;
   }
 
@@ -264,12 +344,68 @@ class GestaoApi {
     });
   }
 
-  Future<void> resetCourierPassword(String id, String password) => _event(
-    'COURIER_PASSWORD_RESET',
-    'USER',
-    id,
-    {'user_id': id, 'password': password},
-  );
+  Future<void> resetCourierPassword(String id, String password) async {
+    await _event('COURIER_PASSWORD_RESET', 'USER', id, {
+      'user_id': id,
+      'password': password,
+    });
+    await _keepPassword(id, password);
+  }
+
+  // Palavras-passe das contas de entregador e operador, para o gestor as ver.
+  // No telemóvel ficam no armazenamento seguro; noutro aparelho vêm do
+  // servidor (cópia cifrada, só para o gestor).
+  static const _vault = FlutterSecureStorage();
+  static const _vaultKey = 'jolaju.account_passwords';
+
+  Future<Map<String, dynamic>> _passwords() async {
+    try {
+      final raw = await _vault.read(key: _vaultKey);
+      return raw == null ? {} : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _keepPassword(String id, String password) async {
+    try {
+      final all = await _passwords();
+      all[id] = password;
+      await _vault.write(key: _vaultKey, value: jsonEncode(all));
+    } catch (_) {
+      // Sem armazenamento seguro: o servidor continua a ter a cópia.
+    }
+  }
+
+  /// A palavra-passe da conta: do telemóvel ou, com internet, do servidor.
+  Future<String> revealPassword(String id) async {
+    final local = (await _passwords())[id];
+    if (local is String && local.isNotEmpty) return local;
+    try {
+      final body = await _api.get('/users/$id/password');
+      final password = body is Map ? body['password'] as String? : null;
+      if (password == null || password.isEmpty) {
+        throw const ApiException(message: 'Palavra-passe indisponível.');
+      }
+      await _keepPassword(id, password);
+      return password;
+    } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        throw const ApiException(
+          message: 'Sem ligação. Para ver esta palavra-passe é preciso internet.',
+          isNetworkError: true,
+        );
+      }
+      if (e.code == 'PASSWORD_UNKNOWN' || e.statusCode == 404) {
+        throw const ApiException(
+          message:
+              'Esta palavra-passe foi definida antes de se poder ver. '
+              'Use "Mudar palavra-passe" para definir uma nova.',
+        );
+      }
+      rethrow;
+    }
+  }
 
   Future<void> _saveCourierLocally(Json courier) async {
     final list = [
@@ -747,6 +883,18 @@ class GestaoApi {
   /// Apaga o cliente. As encomendas, entregas e pagamentos dele ficam (e
   /// podem ser apagados um a um).
   Future<void> deleteClient(String id) async {
+    // O que estava por fazer deixa de existir (o servidor faz o mesmo); o
+    // que já foi feito fica no histórico.
+    for (final d in await local.all(delivery_)) {
+      if (d.str('clientId') == id && isOpen(d)) {
+        await local.remove(delivery_, d.str('id'));
+      }
+    }
+    for (final o in await local.all(order_)) {
+      if (o.str('clientId') == id && o.str('status') != 'CONCLUIDA') {
+        await local.remove(order_, o.str('id'));
+      }
+    }
     await local.remove(client_, id);
     await _event('CLIENT_DELETED', 'CLIENT', id, {'client_id': id});
   }
@@ -862,7 +1010,9 @@ class GestaoApi {
         '${due.year.toString().padLeft(4, '0')}-${due.month.toString().padLeft(2, '0')}-${due.day.toString().padLeft(2, '0')}';
     final list = <Json>[];
     for (final o in await openOccurrences()) {
-      final occ = Map<String, dynamic>.from(o['occurrence'] as Map? ?? const {});
+      final occ = Map<String, dynamic>.from(
+        o['occurrence'] as Map? ?? const {},
+      );
       if (occ.str('payableId') != payableId) {
         list.add(o);
         continue;

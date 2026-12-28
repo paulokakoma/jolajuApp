@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/delivery_notifier.dart';
 import '../state/auth_controller.dart';
 import '../state/delivery_controller.dart';
 import '../widgets/sync_action_button.dart';
@@ -17,7 +18,8 @@ class MainShellScreen extends StatefulWidget {
   State<MainShellScreen> createState() => _MainShellScreenState();
 }
 
-class _MainShellScreenState extends State<MainShellScreen> {
+class _MainShellScreenState extends State<MainShellScreen>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
   Timer? _syncTimer;
 
@@ -26,6 +28,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(DeliveryNotifier.instance.init());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final driverId = context.read<AuthController>().currentDriver?.id ?? '';
@@ -40,8 +44,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
     });
   }
 
+  /// Ao voltar à app, traz logo as entregas novas (sem esperar pelo minuto).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(syncSilently(context));
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _syncTimer?.cancel();
     super.dispose();
   }

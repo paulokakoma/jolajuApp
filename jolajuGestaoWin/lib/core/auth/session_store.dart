@@ -32,7 +32,34 @@ class SessionStore {
   static const String _sessionKey = 'jolaju.session';
   static const String _deviceKey = 'jolaju.device_id';
   static const String _credentialsKey = 'jolaju.credentials';
+  static const String _accountPasswordsKey = 'jolaju.account_passwords';
   static const Uuid _uuid = Uuid();
+
+  /// Palavras-passe das contas de entregador e operador (id → senha), para
+  /// o gestor as ver neste computador.
+  Future<String?> accountPassword(String userId) async {
+    try {
+      final raw = await _backend.read(_accountPasswordsKey);
+      if (raw == null) return null;
+      final value = (jsonDecode(raw) as Map)[userId];
+      return value is String && value.isNotEmpty ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> keepAccountPassword(String userId, String password) async {
+    try {
+      final raw = await _backend.read(_accountPasswordsKey);
+      final all = raw == null
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      all[userId] = password;
+      await _backend.write(_accountPasswordsKey, jsonEncode(all));
+    } catch (_) {
+      // Sem armazenamento: o servidor continua a ter a cópia.
+    }
+  }
 
   Future<AuthSession?> read() async {
     try {

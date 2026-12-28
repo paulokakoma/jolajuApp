@@ -201,8 +201,16 @@ class OutboxSync extends ChangeNotifier {
     notifyListeners();
     try {
       final repo = await _repo;
-      final entries = await repo.pending();
-      if (entries.isNotEmpty) {
+      // A fila inteira, em lotes de 50 (antes ia só o primeiro lote e o
+      // resto ficava à espera do minuto seguinte). Cada evento vai uma vez
+      // por sincronização.
+      final tried = <String>{};
+      for (var round = 0; round < 100; round++) {
+        final entries = [
+          for (final e in await repo.pending())
+            if (tried.add(e.eventId)) e,
+        ];
+        if (entries.isEmpty) break;
         await repo.markSent(entries);
         try {
           final results = await api.push(session.deviceId ?? 'android-gestao', [
@@ -218,6 +226,7 @@ class OutboxSync extends ChangeNotifier {
           lastError = error.isNetworkError
               ? 'Sem ligação à internet'
               : error.message;
+          break;
         }
       }
       // Recebe o que mudou no servidor (inclui o que outros fizeram).

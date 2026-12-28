@@ -105,6 +105,40 @@ class _CouriersPageState extends State<CouriersPage> {
     }, 'Palavra-passe de ${courier.str('fullName')} alterada.');
   }
 
+  Future<void> _showPassword(Json courier) async {
+    final api = context.read<AppServices>().api;
+    try {
+      final password = await api.revealPassword(courier.str('id'));
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(courier.str('fullName', courier.str('username'))),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Utilizador: ${courier.str('username')}'),
+              const SizedBox(height: 8),
+              SelectableText(
+                'Palavra-passe: $password',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) notify(context, errorText(error), error: true);
+    }
+  }
+
   Future<void> _toggle(Json courier) async {
     final active = courier.str('status', 'ACTIVE') == 'ACTIVE';
     final api = context.read<AppServices>().api;
@@ -139,6 +173,7 @@ class _CouriersPageState extends State<CouriersPage> {
       courier.str('fullName', courier.str('username')),
       [
         ('edit', 'Editar', Icons.edit_outlined, false),
+        ('show', 'Ver palavra-passe', Icons.visibility_outlined, false),
         ('password', 'Mudar palavra-passe', Icons.password_outlined, false),
         (
           'toggle',
@@ -153,6 +188,8 @@ class _CouriersPageState extends State<CouriersPage> {
     switch (choice) {
       case 'edit':
         await _edit(role, courier);
+      case 'show':
+        await _showPassword(courier);
       case 'password':
         await _password(courier);
       case 'toggle':

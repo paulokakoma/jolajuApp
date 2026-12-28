@@ -11,6 +11,9 @@ import '../../data/remote/gestao_api.dart';
 import '../../data/sync/outbox_sync.dart';
 import '../forms.dart';
 import '../labels.dart';
+import '../delivery_details.dart';
+import '../widgets/details_page.dart';
+import '../widgets/paged.dart';
 import '../widgets/common.dart';
 import 'couriers_page.dart';
 import 'plans_page.dart';
@@ -199,6 +202,33 @@ class MoreTab extends StatelessWidget {
 class _OrdersView extends StatelessWidget {
   const _OrdersView();
 
+  /// Encomendas feitas e, de cada cliente, só a próxima por entregar (a
+  /// seguinte aparece quando esta for entregue ou cancelada). Por fazer
+  /// primeiro, da mais antiga para a mais recente.
+  static Future<(List<Json>, Map<String, Json>)> _load(GestaoApi api) async {
+    final byOrder = {
+      for (final d in await api.deliveries()) d.str('orderId'): d,
+    };
+    final next = {for (final d in await api.nextDeliveries()) d.str('id')};
+    final orders = await api.orders();
+    bool openOrder(Json o) =>
+        !const {'CONCLUIDA', 'CANCELADA'}.contains(o.str('status'));
+    final shown = [
+      for (final o in orders)
+        if (!openOrder(o) || next.contains(byOrder[o.str('id')]?.str('id'))) o,
+    ];
+    DateTime day(Json o) =>
+        GestaoApi.dayOf(byOrder[o.str('id')] ?? const {}) ??
+        o.date('createdAt') ??
+        DateTime(0);
+    shown.sort((a, b) {
+      final oa = openOrder(a) ? 0 : 1, ob = openOrder(b) ? 0 : 1;
+      if (oa != ob) return oa - ob;
+      return oa == 0 ? day(a).compareTo(day(b)) : day(b).compareTo(day(a));
+    });
+    return (shown, byOrder);
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = context.read<AppServices>().api;
@@ -208,9 +238,10 @@ class _OrdersView extends StatelessWidget {
         icon: const Icon(Icons.add),
         label: const Text('Encomenda'),
       ),
-      body: AsyncView<List<Json>>(
-        load: api.orders,
-        builder: (context, list, reload) {
+      body: AsyncView<(List<Json>, Map<String, Json>)>(
+        load: () => _load(api),
+        builder: (context, data, reload) {
+          final (list, byOrder) = data;
           if (list.isEmpty) {
             return ListView(
               children: const [
@@ -221,28 +252,40 @@ class _OrdersView extends StatelessWidget {
               ],
             );
           }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-            itemCount: list.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, i) {
-              final o = list[i];
-              final (label, tone) = Labels.order(o.str('status'));
-              final items = [
-                for (final it in (o['items'] as List? ?? const []))
-                  if (it is Map) '${it['quantity']}× ${it['description']}',
-              ].join(', ');
+          return PagedList<Json>(
+            items: list,
+            divided: true,
+            itemBuilder: (context, o) {
+              final d = byOrder[o.str('id')];
+              final (label, tone, icon) = d == null
+                  ? (
+                      Labels.order(o.str('status')).$1,
+                      Labels.order(o.str('status')).$2,
+                      Icons.receipt_long,
+                    )
+                  : Labels.deliveryState(d);
+              final late = d != null && Labels.lateDays(d) > 0;
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  '${o.str('code')} · ${Formatters.money(o.amount('totalAmount'))}',
+                  o.str('clientName').isEmpty
+                      ? o.str('code')
+                      : o.str('clientName'),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  '$items\n${Formatters.dateTime(o.date('createdAt'))}',
+                  d == null
+                      ? Formatters.money(o.amount('totalAmount'))
+                      : '${Labels.when(d)} · ${Formatters.money(o.amount('totalAmount'))}',
+                  style: late
+                      ? const TextStyle(
+                          color: AppTheme.danger,
+                          fontWeight: FontWeight.w700,
+                        )
+                      : null,
                 ),
-                isThreeLine: true,
-                trailing: StatusPill(label, tone: tone),
-                onTap: () => _orderActions(context, o, reload),
+                trailing: StatusPill(label, tone: tone, icon: icon),
+                onTap: () => _orderDetails(context, o, d),
               );
             },
           );
@@ -252,294 +295,417 @@ class _OrdersView extends StatelessWidget {
   }
 }
 
-/// Editar ou apagar uma encomenda.
-Future<void> _orderActions(
-  BuildContext context,
-  Json order,
-  VoidCallback reload,
-) async {
-  final choice = await showModalBottomSheet<String>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            title: Text(order.str('code')),
-            subtitle: Text(Formatters.money(order.amount('totalAmount'))),
-          ),
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Editar'),
-            onTap: () => Navigator.pop(context, 'edit'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline, color: AppTheme.danger),
-            title: const Text(
-              'Apagar',
-              style: TextStyle(color: AppTheme.danger),
-            ),
-            onTap: () => Navigator.pop(context, 'delete'),
-          ),
-        ],
+/// Detalhes da encomenda com todas as ações (inativas quando não se
+/// aplicam).
+Future<void> _orderDetails(BuildContext context, Json order, Json? d) {
+  final items = [
+    for (final it in (order['items'] as List? ?? const []))
+      if (it is Map) '${it['quantity']}× ${it['description']}',
+  ].join(', ');
+  final open = d != null && GestaoApi.isOpen(d);
+  return openDetails(
+    context,
+    title: order.str('clientName').isEmpty
+        ? order.str('code')
+        : order.str('clientName'),
+    subtitle: order.str('code'),
+    status: d == null ? null : Labels.deliveryState(d),
+    actions: [
+      DetailAction(
+        'Fazer entrega',
+        Icons.local_shipping_outlined,
+        primary: true,
+        onPressed: open ? () => markDelivered(context, d) : null,
       ),
-    ),
+      DetailAction(
+        'Remarcar',
+        Icons.event_repeat,
+        onPressed: open
+            ? () async {
+                await rescheduleDelivery(context, d);
+                return true;
+              }
+            : null,
+      ),
+      DetailAction(
+        'Editar',
+        Icons.edit_outlined,
+        onPressed: () async {
+          await editOrder(context, order.str('id'));
+          return true;
+        },
+      ),
+      DetailAction(
+        'Apagar',
+        Icons.delete_outline,
+        destructive: true,
+        onPressed: () => deleteOrder(
+          context,
+          orderId: order.str('id'),
+          code: order.str('code'),
+        ),
+      ),
+    ],
+    fields: [
+      ('Encomenda', items),
+      ('Total', Formatters.money(order.amount('totalAmount'))),
+      if (d != null) ('Entrega', Labels.when(d)),
+      if (d != null)
+        (
+          'Entregador',
+          d.str('courierName').isEmpty
+              ? 'Sem entregador'
+              : d.str('courierName'),
+        ),
+      ('Criada em', Formatters.dateTime(order.date('createdAt'))),
+    ],
   );
-  if (!context.mounted) return;
-  if (choice == 'edit') await editOrder(context, order.str('id'));
-  if (choice == 'delete' && context.mounted) {
-    await deleteOrder(
-      context,
-      orderId: order.str('id'),
-      code: order.str('code'),
-    );
-  }
-  reload();
 }
 
-class _BottlesView extends StatelessWidget {
+class _BottlesView extends StatefulWidget {
   const _BottlesView();
 
   @override
-  Widget build(BuildContext context) {
-    final api = context.read<AppServices>().api;
-    return AsyncView<(List<Json>, List<Json>)>(
-      load: () async =>
-          (await api.bottleBalances(), await api.returnedBottles()),
-      builder: (context, data, reload) {
-        final (rows, returned) = data;
-        final totals = <String, Map<String, int>>{};
-        for (final r in rows) {
-          final holder = r.str('holderType');
-          final state = r.str('physicalState');
-          final map = totals.putIfAbsent(holder, () => {});
-          map[state] = (map[state] ?? 0) + (r['quantity'] as num? ?? 0).toInt();
-        }
-        const holders = {
-          'ARMAZEM': 'Armazém',
-          'ENTREGADOR': 'Com entregadores',
-          'CLIENTE': 'Em clientes',
-        };
-        final addButton = Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: FilledButton.icon(
-            onPressed: () => _stockEntry(context, reload),
-            icon: const Icon(Icons.add),
-            label: const Text('Dar entrada de garrafões'),
-          ),
-        );
-        if (totals.isEmpty) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              addButton,
-              const MessageView(
-                icon: Icons.water_drop_outlined,
-                title: 'Sem garrafões registados',
-              ),
-            ],
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            addButton,
-            for (final h in holders.entries)
-              if (totals[h.key] != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Panel(
-                    title: h.value,
-                    child: Wrap(
-                      spacing: 20,
-                      runSpacing: 8,
-                      children: [
-                        for (final s in const {
-                          'CHEIO': 'Cheios',
-                          'VAZIO': 'Vazios',
-                          'DANIFICADO': 'Danificados',
-                        }.entries)
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${totals[h.key]![s.key] ?? 0}',
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              Text(
-                                s.value,
-                                style: const TextStyle(
-                                  color: AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            // Recolhidos: de que cliente veio cada garrafão (controlo de danos).
-            Panel(
-              title: 'Recolhidos (${returned.length})',
-              padding: EdgeInsets.zero,
-              child: returned.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text(
-                        'Quando o entregador recolhe um garrafão, aparece aqui com o cliente de onde veio.',
-                        style: TextStyle(color: AppTheme.textSecondary),
-                      ),
-                    )
-                  : Column(
-                      children: [
-                        for (final b in returned.take(100))
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(
-                              Icons.assignment_return_outlined,
-                            ),
-                            title: Text(
-                              '${b.str('code')} · ${switch (b.str('physicalState')) {
-                                'VAZIO' => 'Vazio',
-                                'CHEIO' => 'Cheio',
-                                'DANIFICADO' => 'Danificado',
-                                final o => o,
-                              }}',
-                            ),
-                            subtitle: Text(
-                              'Último cliente: ${b.str('lastClientName')} · '
-                              '${Formatters.dateTime(b.date('lastReturnedAt'))}',
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-            const SizedBox(height: 12),
-            const _AllBottlesPanel(),
-          ],
-        );
-      },
-    );
-  }
+  State<_BottlesView> createState() => _BottlesViewState();
 }
 
-/// Todos os garrafões, com Editar (código e condição) e Apagar.
-class _AllBottlesPanel extends StatelessWidget {
-  const _AllBottlesPanel();
-
+/// Garrafões: só os totais que importam (total, no armazém, com clientes,
+/// vendidos, danificados) e a lista, 10 por página. Tocar abre os detalhes
+/// (Editar, Apagar); "Selecionar" apaga vários; "Apagar todos" limpa tudo.
+/// Depois de apagar, os que ficam voltam a ser numerados sem buracos.
+class _BottlesViewState extends State<_BottlesView> {
   static const _conditions = {
     'BOM': 'Bom',
     'DANIFICADO': 'Danificado',
     'INUTILIZAVEL': 'Inutilizável',
   };
 
-  Future<void> _actions(BuildContext context, Json b) async {
+  bool _selecting = false;
+  Set<String> _selected = {};
+  int _filter = 0; // 0 todos, 1 armazém, 2 clientes, 3 danificados
+  int _key = 0;
+
+  GestaoApi get _api => context.read<AppServices>().api;
+
+  static bool _damaged(Json b) =>
+      b.str('physicalState') == 'DANIFICADO' ||
+      const {'DANIFICADO', 'INUTILIZAVEL'}.contains(b.str('condition'));
+
+  Future<(List<Json>, Set<String>)> _load() async {
+    final bottles = await _api.allBottles();
+    // Vendidos: estão com um cliente sem plano (comprou o garrafão).
+    final sold = {
+      for (final c in await _api.local.all(GestaoApi.client_))
+        if (const {'ANONIMO', 'INDEPENDENTE'}.contains(c.str('customerType')))
+          c.str('id'),
+    };
+    return (bottles, sold);
+  }
+
+  void _reload() => setState(() {
+    _key++;
+    _selected = {};
+    _selecting = false;
+  });
+
+  Future<void> _removeAll(List<Json> gone) async {
+    for (final b in gone) {
+      await _api.deleteBottle(b.str('id'));
+    }
+    final ids = {for (final b in gone) b.str('id')};
+    final left = [
+      for (final b in await _api.allBottles())
+        if (!ids.contains(b.str('id'))) b,
+    ];
+    int? number(Json b) {
+      final code = b.str('code').toUpperCase();
+      return code.startsWith('GAR-') ? int.tryParse(code.substring(4)) : null;
+    }
+
+    // Por ordem crescente: o código de destino está sempre livre.
+    final numbered = [
+      for (final b in left)
+        if (number(b) != null) b,
+    ]..sort((a, b) => number(a)!.compareTo(number(b)!));
+    for (var i = 0; i < numbered.length; i++) {
+      final b = numbered[i];
+      if (number(b) == i + 1) continue;
+      await _api.updateBottle(
+        b.str('id'),
+        code: 'GAR-${'${i + 1}'.padLeft(6, '0')}',
+        condition: b.str('condition', 'BOM'),
+      );
+    }
+    if (mounted) _reload();
+  }
+
+  Future<void> _deleteSome(List<Json> gone, String title) async {
+    final ok = await confirmDelete(
+      context,
+      title,
+      'Saem do stock. Os que ficam voltam a ser numerados sem buracos '
+      '(GAR-000001, 2, 3…).',
+    );
+    if (!ok || !mounted) return;
+    await runAndNotify(
+      context,
+      () => _removeAll(gone),
+      gone.length == 1
+          ? '1 garrafão apagado.'
+          : '${gone.length} garrafões apagados.',
+    );
+  }
+
+  Future<bool> _edit(Json b) async {
+    final api = _api;
     final code = b.str('code');
-    final choice = await pickAction(context, code, const [
-      ('edit', 'Editar', Icons.edit_outlined, false),
-      ('delete', 'Apagar', Icons.delete_outline, true),
-    ]);
-    if (!context.mounted) return;
-    final api = context.read<AppServices>().api;
-    if (choice == 'delete') {
-      final ok = await confirmDelete(
-        context,
-        'Apagar o garrafão $code?',
-        'Sai do stock. Os movimentos antigos dele ficam.',
-      );
-      if (!ok || !context.mounted) return;
-      await runAndNotify(
-        context,
-        () => api.deleteBottle(b.str('id')),
-        'Garrafão $code apagado.',
-      );
-    } else if (choice == 'edit') {
-      final codeCtrl = TextEditingController(text: code);
-      var condition = _conditions.containsKey(b.str('condition'))
-          ? b.str('condition')
-          : 'BOM';
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: Text('Editar $code'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: codeCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Código'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: condition,
-                  decoration: const InputDecoration(labelText: 'Condição'),
-                  items: [
-                    for (final e in _conditions.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.value)),
-                  ],
-                  onChanged: (v) => setState(() => condition = v ?? condition),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancelar'),
+    final codeCtrl = TextEditingController(text: code);
+    var condition = _conditions.containsKey(b.str('condition'))
+        ? b.str('condition')
+        : 'BOM';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text('Editar $code'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'Código'),
               ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Guardar'),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: condition,
+                decoration: const InputDecoration(labelText: 'Condição'),
+                items: [
+                  for (final e in _conditions.entries)
+                    DropdownMenuItem(value: e.key, child: Text(e.value)),
+                ],
+                onChanged: (v) => setState(() => condition = v ?? condition),
               ),
             ],
           ),
-        ),
-      );
-      final newCode = codeCtrl.text.trim();
-      if (ok != true || newCode.isEmpty || !context.mounted) return;
-      await runAndNotify(
-        context,
-        () =>
-            api.updateBottle(b.str('id'), code: newCode, condition: condition),
-        'Garrafão ${newCode.toUpperCase()} guardado.',
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final api = context.read<AppServices>().api;
-    return AsyncView<List<Json>>(
-      load: api.allBottles,
-      builder: (context, bottles, reload) => Panel(
-        title: 'Garrafões (${bottles.length})',
-        padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            for (final b in bottles.take(300))
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.water_drop_outlined),
-                title: Text(b.str('code')),
-                subtitle: Text(
-                  '${_conditions[b.str('condition')] ?? b.str('condition')} · '
-                  '${switch (b.str('holderType')) {
-                    'ARMAZEM' => 'Armazém',
-                    'CLIENTE' => 'Cliente',
-                    'ENTREGADOR' => 'Entregador',
-                    final o => o,
-                  }}',
-                ),
-                trailing: const Icon(Icons.more_vert),
-                onTap: () => _actions(context, b),
-              ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Guardar'),
+            ),
           ],
         ),
       ),
+    );
+    final newCode = codeCtrl.text.trim();
+    if (ok != true || newCode.isEmpty || !mounted) return false;
+    return runAndNotify(
+      context,
+      () => api.updateBottle(b.str('id'), code: newCode, condition: condition),
+      'Garrafão ${newCode.toUpperCase()} guardado.',
+    );
+  }
+
+  void _details(Json b, Set<String> sold) {
+    openDetails(
+      context,
+      title: b.str('code'),
+      status: _damaged(b)
+          ? ('Danificado', Tone.danger, Icons.report_outlined)
+          : ('Bom', Tone.success, Icons.check_circle_outline),
+      actions: [
+        DetailAction('Editar', Icons.edit_outlined, onPressed: () => _edit(b)),
+        DetailAction(
+          'Apagar',
+          Icons.delete_outline,
+          destructive: true,
+          onPressed: () async {
+            await _deleteSome([b], 'Apagar o garrafão ${b.str('code')}?');
+            return true;
+          },
+        ),
+      ],
+      fields: [
+        ('Onde está', _where(b, sold)),
+        ('Condição', _conditions[b.str('condition')] ?? b.str('condition')),
+        if (b.str('lastClientName').isNotEmpty)
+          ('Último cliente', b.str('lastClientName')),
+      ],
+    );
+  }
+
+  static String _where(Json b, Set<String> sold) => switch (b.str(
+    'holderType',
+  )) {
+    'ARMAZEM' => 'Armazém',
+    'CLIENTE' => sold.contains(b.str('holderId')) ? 'Vendido' : 'Com cliente',
+    'ENTREGADOR' => 'Com o entregador',
+    final o => o,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return AsyncView<(List<Json>, Set<String>)>(
+      key: ValueKey(_key),
+      load: _load,
+      builder: (context, data, reload) {
+        final (bottles, sold) = data;
+        bool atClient(Json b) =>
+            b.str('holderType') == 'CLIENTE' &&
+            !sold.contains(b.str('holderId'));
+        bool isSold(Json b) =>
+            b.str('holderType') == 'CLIENTE' &&
+            sold.contains(b.str('holderId'));
+        bool inStore(Json b) =>
+            b.str('holderType') == 'ARMAZEM' && !_damaged(b);
+        final shown = switch (_filter) {
+          1 => bottles.where(inStore).toList(),
+          2 => bottles.where(atClient).toList(),
+          3 => bottles.where(_damaged).toList(),
+          _ => bottles,
+        };
+        Widget kpi(String label, int value, int filter) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: filter < 0 ? null : () => setState(() => _filter = filter),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                children: [
+                  Text(
+                    '$value',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: _filter == filter ? AppTheme.primaryBright : null,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        return PagedList<Json>(
+          items: shown,
+          divided: true,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          header: [
+            Panel(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      kpi('Total geral', bottles.length, 0),
+                      kpi('No armazém', bottles.where(inStore).length, 1),
+                      kpi('Com clientes', bottles.where(atClient).length, 2),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      kpi('Vendidos', bottles.where(isSold).length, -1),
+                      kpi('Danificados', bottles.where(_damaged).length, 3),
+                      const Expanded(child: SizedBox()),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _stockEntry(context, () async => _reload()),
+              icon: const Icon(Icons.add),
+              label: const Text('Dar entrada de garrafões'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: bottles.isEmpty
+                        ? null
+                        : () => setState(() {
+                            _selecting = !_selecting;
+                            _selected = {};
+                          }),
+                    child: Text(_selecting ? 'Concluído' : 'Selecionar'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.danger,
+                    ),
+                    onPressed: _selecting
+                        ? (_selected.isEmpty
+                              ? null
+                              : () => _deleteSome([
+                                  for (final b in bottles)
+                                    if (_selected.contains(b.str('id'))) b,
+                                ], 'Apagar ${_selected.length} garrafão(ões)?'))
+                        : (bottles.isEmpty
+                              ? null
+                              : () => _deleteSome(
+                                  bottles,
+                                  'Apagar todos os ${bottles.length} garrafões?',
+                                )),
+                    child: Text(
+                      _selecting
+                          ? 'Apagar ${_selected.length}'
+                          : 'Apagar todos',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (shown.isEmpty)
+              const MessageView(
+                icon: Icons.water_drop_outlined,
+                title: 'Sem garrafões aqui',
+              ),
+          ],
+          itemBuilder: (context, b) => ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: _selecting
+                ? Checkbox(
+                    value: _selected.contains(b.str('id')),
+                    onChanged: (v) => setState(() {
+                      v == true
+                          ? _selected.add(b.str('id'))
+                          : _selected.remove(b.str('id'));
+                    }),
+                  )
+                : const Icon(Icons.water_drop_outlined),
+            title: Text(b.str('code')),
+            subtitle: Text(_where(b, sold)),
+            trailing: _damaged(b)
+                ? const StatusPill('Danificado', tone: Tone.danger)
+                : null,
+            onTap: _selecting
+                ? () => setState(() {
+                    _selected.contains(b.str('id'))
+                        ? _selected.remove(b.str('id'))
+                        : _selected.add(b.str('id'));
+                  })
+                : () => _details(b, sold),
+          ),
+        );
+      },
     );
   }
 }

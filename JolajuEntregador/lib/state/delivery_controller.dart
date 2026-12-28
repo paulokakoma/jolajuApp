@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/models/delivery.dart';
 import '../data/repositories/delivery_repository.dart';
+import '../services/delivery_notifier.dart';
 
 typedef EmptyBottleCollection = ({
   String code,
@@ -213,8 +214,18 @@ class DeliveryController extends ChangeNotifier {
       final response = await _repository
           .syncWithServer(driverId: driverId)
           .timeout(syncTimeout);
+      final before = {for (final d in pendingDeliveries) d.id};
+      final firstSync = _lastSyncAt == null && _deliveries.isEmpty;
       _deliveries = response.deliveries;
       _lastSyncAt = response.result.syncedAt;
+      // Entregas por fazer que não estavam na lista: avisa no telemóvel.
+      if (!firstSync) {
+        final fresh = [
+          for (final d in pendingDeliveries)
+            if (!before.contains(d.id)) d,
+        ];
+        unawaited(DeliveryNotifier.instance.newDeliveries(fresh));
+      }
       return response.result;
     } on TimeoutException {
       _errorMessage = 'O servidor não respondeu';

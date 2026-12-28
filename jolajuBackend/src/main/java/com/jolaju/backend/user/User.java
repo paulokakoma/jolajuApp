@@ -34,6 +34,9 @@ public class User {
 	@Column(name = "password_hash", nullable = false, length = 100)
 	private String passwordHash;
 
+	@Column(name = "password_copy", length = 255)
+	private String passwordCopy;
+
 	@Column(name = "full_name", nullable = false, length = 160)
 	private String fullName;
 
@@ -145,6 +148,15 @@ public class User {
 	public void changePassword(String passwordHash) {
 		this.passwordHash = passwordHash;
 		touch();
+	}
+
+	/** Cópia cifrada da palavra-passe (ver {@link PasswordVault}). */
+	public String getPasswordCopy() {
+		return passwordCopy;
+	}
+
+	public void keepPasswordCopy(String sealed) {
+		this.passwordCopy = sealed;
 	}
 
 	public void changeStatus(UserStatus status) {

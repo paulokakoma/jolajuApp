@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/utils/formatters.dart';
 import '../data/remote/gestao_api.dart';
 import 'widgets/common.dart';
 
@@ -39,9 +40,51 @@ abstract final class Labels {
     return null;
   }
 
+  /// Dias de atraso de uma entrega por fazer (0 = hoje ou futura).
+  static int lateDays(Json d, [DateTime? now]) {
+    if (!GestaoApi.isOpen(d)) return 0;
+    final at = GestaoApi.dayOf(d);
+    if (at == null) return 0;
+    final clock = now ?? DateTime.now();
+    return DateTime(
+      clock.year,
+      clock.month,
+      clock.day,
+    ).difference(DateTime(at.year, at.month, at.day)).inDays;
+  }
+
+  /// "Hoje", "Amanhã", "28/12" ou "18/12 · atrasada 8 dias".
+  static String when(Json d) {
+    final at = GestaoApi.dayOf(d);
+    if (at == null) return '—';
+    final late = lateDays(d);
+    if (late > 0) {
+      return '${Formatters.date(at)} · atrasada '
+          '${late == 1 ? '1 dia' : '$late dias'}';
+    }
+    if (GestaoApi.isOpen(d) && late == 0) return 'Hoje';
+    if (GestaoApi.isOpen(d) && late == -1) return 'Amanhã';
+    return Formatters.date(at);
+  }
+
+  /// Estado de uma entrega em palavras simples.
+  static (String, Tone, IconData) deliveryState(Json d) {
+    if (lateDays(d) > 0) {
+      return ('Atrasada', Tone.danger, Icons.event_busy_outlined);
+    }
+    return switch (d.str('status')) {
+      'CONCLUIDA' ||
+      'PARCIAL' => ('Entregue', Tone.success, Icons.check_circle_outline),
+      'EM_ROTA' => ('A caminho', Tone.info, Icons.local_shipping_outlined),
+      'FALHADA' => ('Falhou', Tone.danger, Icons.error_outline),
+      'CANCELADA' => ('Cancelada', Tone.neutral, Icons.cancel_outlined),
+      _ => ('Por entregar', Tone.warning, Icons.schedule),
+    };
+  }
+
   static (String, Tone) order(String status) => switch (status) {
     'RASCUNHO' => ('Nova', Tone.neutral),
-    'CONFIRMADA' => ('Confirmada', Tone.info),
+    'CONFIRMADA' => ('Por entregar', Tone.info),
     'EM_PREPARACAO' => ('Em preparação', Tone.info),
     'EM_ROTA' => ('Em entrega', Tone.info),
     'CONCLUIDA' => ('Concluída', Tone.success),

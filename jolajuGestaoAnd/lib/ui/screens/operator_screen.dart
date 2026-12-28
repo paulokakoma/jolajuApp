@@ -11,7 +11,8 @@ import '../../core/utils/formatters.dart';
 import '../../core/utils/phone_normalizer.dart';
 import '../../data/models/finance.dart';
 import '../../data/remote/gestao_api.dart';
-import '../forms.dart';
+import '../delivery_details.dart';
+import '../widgets/paged.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
 
@@ -578,37 +579,24 @@ class _SaleConfirmDialogState extends State<_SaleConfirmDialog> {
   }
 }
 
-/// Entregas de hoje (e as expiradas ainda por resolver), do telemóvel.
-class _TodayDeliveriesView extends StatefulWidget {
+/// Entregas até hoje: de cada cliente só a próxima por fazer (as
+/// atrasadas primeiro, a vermelho) e as feitas hoje.
+class _TodayDeliveriesView extends StatelessWidget {
   const _TodayDeliveriesView();
-
-  @override
-  State<_TodayDeliveriesView> createState() => _TodayDeliveriesViewState();
-}
-
-class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
-  static const _pageSize = 7;
-  int _page = 0;
 
   static Future<List<Json>> _load(GestaoApi api) async {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
-    final all = await api.deliveries();
-    bool today(Json d) {
-      final at = d.date('rescheduledFor') ?? d.date('scheduledFor');
-      return at != null &&
-          !at.isBefore(start) &&
-          at.isBefore(start.add(const Duration(days: 1)));
-    }
-
-    bool expired(Json d) => Labels.deadline(d)?.$1 == 'Expirada';
-    return all.where((d) => today(d) || expired(d)).toList()..sort((a, b) {
-      final ea = expired(a) ? 0 : 1, eb = expired(b) ? 0 : 1;
-      if (ea != eb) return ea - eb;
-      final x = a.date('rescheduledFor') ?? a.date('scheduledFor');
-      final y = b.date('rescheduledFor') ?? b.date('scheduledFor');
-      return x == null || y == null ? 0 : x.compareTo(y);
-    });
+    final next = await api.nextDeliveries();
+    final done = await api.doneDeliveries(days: 1);
+    return [
+      for (final d in next)
+        if (Labels.lateDays(d) >= 0) d,
+      for (final d in done)
+        if ((d.date('completedAt') ?? GestaoApi.dayOf(d))?.isAfter(start) ??
+            false)
+          d,
+    ];
   }
 
   @override
@@ -618,104 +606,29 @@ class _TodayDeliveriesViewState extends State<_TodayDeliveriesView> {
       load: () => _load(api),
       builder: (context, items, reload) {
         if (items.isEmpty) {
-          return const MessageView(
-            icon: Icons.local_shipping_outlined,
-            title: 'Sem entregas hoje',
+          return ListView(
+            children: const [
+              MessageView(
+                icon: Icons.local_shipping_outlined,
+                title: 'Sem entregas hoje',
+              ),
+            ],
           );
         }
-        final done = items.where((d) => d.str('status') == 'CONCLUIDA').length;
-        return ListView(
+        final done = items.where((d) => !GestaoApi.isOpen(d)).length;
+        return PagedList<Json>(
+          items: items,
           padding: const EdgeInsets.all(16),
-          children: [
+          header: [
             Text(
-              '$done de ${items.length} concluídas',
+              '$done de ${items.length} feitas',
               style: const TextStyle(color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 10),
-            for (final d in items.skip(_page * _pageSize).take(_pageSize))
-              _card(context, d, reload),
-            if (items.length > _pageSize)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton.icon(
-                    onPressed: _page > 0 ? () => setState(() => _page--) : null,
-                    icon: const Icon(Icons.chevron_left_rounded),
-                    label: const Text('Anterior'),
-                  ),
-                  Text('${_page + 1} de ${(items.length / _pageSize).ceil()}'),
-                  TextButton.icon(
-                    onPressed: (_page + 1) * _pageSize < items.length
-                        ? () => setState(() => _page++)
-                        : null,
-                    icon: const Icon(Icons.chevron_right_rounded),
-                    label: const Text('Seguinte'),
-                  ),
-                ],
-              ),
           ],
+          itemBuilder: (context, d) => DeliveryRow(delivery: d),
         );
       },
-    );
-  }
-
-  static Widget _card(BuildContext context, Json d, VoidCallback reload) {
-    final open = const {
-      'PENDENTE',
-      'EM_ROTA',
-      'REMARCADA',
-    }.contains(d.str('status'));
-    final (label, tone, icon) =
-        Labels.deadline(d) ?? Labels.delivery(d.str('status'));
-    final courier = d.str('courierName');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Panel(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  Formatters.time(
-                    d.date('rescheduledFor') ?? d.date('scheduledFor'),
-                  ),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    d.str('clientName', 'Cliente'),
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                StatusPill(label, tone: tone, icon: icon),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${d.str('code')} · ${courier.isEmpty ? 'Sem entregador' : courier}',
-              style: const TextStyle(color: AppTheme.textSecondary),
-            ),
-            if (open) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await rescheduleDelivery(context, d);
-                  reload();
-                },
-                icon: const Icon(Icons.event_repeat, size: 18),
-                label: const Text('Remarcar'),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1343,7 +1256,7 @@ class _ClientsView extends StatefulWidget {
 }
 
 class _ClientsViewState extends State<_ClientsView> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
   final _search = TextEditingController();
   Timer? _debounce;
   String? _type; // null = todos; 'SUBSCRITO' / 'ANONIMO'
@@ -1406,8 +1319,16 @@ class _ClientsViewState extends State<_ClientsView> {
   Future<void> _open((Json, bool, Json?) row) async {
     final api = _api;
     final id = row.$1.str('id');
+    // As feitas e só a próxima por fazer (não as 10 futuras do plano).
+    final next = {for (final d in await api.nextDeliveries()) d.str('id')};
     final deliveries =
-        (await api.deliveries()).where((d) => d.str('clientId') == id).toList()
+        (await api.deliveries())
+            .where(
+              (d) =>
+                  d.str('clientId') == id &&
+                  (!GestaoApi.isOpen(d) || next.contains(d.str('id'))),
+            )
+            .toList()
           ..sort(
             (a, b) => b.str('scheduledFor').compareTo(a.str('scheduledFor')),
           );
@@ -1614,8 +1535,8 @@ class _ClientSheet extends StatelessWidget {
                 for (final d in deliveries)
                   line(
                     Icons.local_shipping_outlined,
-                    '${Formatters.date(d.date('rescheduledFor') ?? d.date('scheduledFor'))} · '
-                    '${Labels.delivery(d.str('status')).$1}'
+                    '${Labels.when(d)} · '
+                    '${Labels.deliveryState(d).$1}'
                     '${d.str('courierName').isEmpty ? '' : ' · ${d.str('courierName')}'}',
                   ),
             ],
@@ -1655,7 +1576,7 @@ class _TodaySalesView extends StatefulWidget {
 }
 
 class _TodaySalesViewState extends State<_TodaySalesView> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
   List<(_SaleKind, Json)>? _sales;
   _SaleKind? _filter;
   int _page = 0;
@@ -1836,4 +1757,3 @@ class _TodaySalesViewState extends State<_TodaySalesView> {
     );
   }
 }
-

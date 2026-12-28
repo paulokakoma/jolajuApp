@@ -75,6 +75,15 @@ public class UserAdminController {
 		return ResponseEntity.noContent().build();
 	}
 
+	@GetMapping("/{id}/password")
+	@PreAuthorize("hasRole('ADMIN')")
+	@Operation(summary = "Ver a palavra-passe de uma conta de entregador ou operador (só o gestor)")
+	public java.util.Map<String, String> revealPassword(@PathVariable UUID id,
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestHeader(value = "X-Device-Id", required = false) String deviceId) {
+		return java.util.Map.of("password", service.revealPassword(id, actor, deviceId));
+	}
+
 	@DeleteMapping("/{id}")
 	@PreAuthorize("hasRole('ADMIN')")
 	@Operation(summary = "Apagar de vez uma conta de entregador ou operador")

@@ -7,6 +7,7 @@ import '../../app/app_services.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/remote/gestao_api.dart';
 import '../widgets/common.dart';
+import '../widgets/details_page.dart';
 
 /// Um SMS tem até 160 caracteres (153 por parte quando é mais longo).
 int smsParts(String text) {
@@ -74,7 +75,19 @@ Future<void> sendSmsToClient(BuildContext context, Json client) async {
   if (context.mounted) notify(context, 'SMS na fila. Segue ao sincronizar.');
 }
 
-enum _Target { client, block, all }
+enum _Target { client, phone, block, all }
+
+/// Números escritos à mão (separados por vírgula, ponto e vírgula ou linha),
+/// sem o 244 e sem repetidos. Só números angolanos (9 e mais 8 dígitos).
+List<String> _numbers(String raw) {
+  final out = <String>{};
+  for (final part in raw.split(RegExp(r'[,;\n]+'))) {
+    var n = part.replaceAll(RegExp(r'[^0-9]'), '');
+    if (n.startsWith('244') && n.length == 12) n = n.substring(3);
+    if (RegExp(r'^9\d{8}$').hasMatch(n)) out.add(n);
+  }
+  return out.toList();
+}
 
 /// Mensagens SMS aos clientes (MIMO). Escreve-se aqui; fica na fila e o
 /// servidor envia quando se sincroniza. Os clientes não respondem.
@@ -86,10 +99,11 @@ class SmsPage extends StatefulWidget {
 }
 
 class _SmsPageState extends State<SmsPage> {
-  static const _pageSize = 7;
+  static const _pageSize = 10;
 
   final _text = TextEditingController();
   final _block = TextEditingController();
+  final _phones = TextEditingController();
   final _search = TextEditingController();
   _Target _target = _Target.client;
   Json? _client;
@@ -108,7 +122,7 @@ class _SmsPageState extends State<SmsPage> {
   @override
   void dispose() {
     _debounce?.cancel();
-    for (final c in [_text, _block, _search]) {
+    for (final c in [_text, _block, _search, _phones]) {
       c.dispose();
     }
     super.dispose();
@@ -143,18 +157,19 @@ class _SmsPageState extends State<SmsPage> {
     }
     final recipients = switch (_target) {
       _Target.client => _client == null ? const <Json>[] : [_client!],
+      _Target.phone => [
+        for (final n in _numbers(_phones.text)) <String, dynamic>{'phone': n},
+      ],
       _Target.block => await api.smsClients(block: _block.text.trim()),
       _Target.all => await api.smsClients(),
     };
     if (!mounted) return;
     if (recipients.isEmpty) {
-      notify(
-        context,
-        _target == _Target.client
-            ? 'Escolha o cliente.'
-            : 'Não há clientes com telefone para este envio.',
-        error: true,
-      );
+      notify(context, switch (_target) {
+        _Target.client => 'Escolha o cliente.',
+        _Target.phone => 'Escreva um número válido (ex.: 923 456 789).',
+        _ => 'Não há clientes com telefone para este envio.',
+      }, error: true);
       return;
     }
     final parts = smsParts(text);
@@ -162,7 +177,7 @@ class _SmsPageState extends State<SmsPage> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Enviar a ${recipients.length} clientes?'),
+          title: Text('Enviar a ${recipients.length} números?'),
           content: Text(
             'Cada cliente recebe um SMS ($parts '
             '${parts == 1 ? 'crédito' : 'créditos'} por cliente).',
@@ -183,10 +198,11 @@ class _SmsPageState extends State<SmsPage> {
     }
     setState(() => _sending = true);
     final count = await api.queueSms(recipients, text);
-      if (!mounted) return;
+    if (!mounted) return;
     setState(() {
       _sending = false;
       _text.clear();
+      _phones.clear();
       _page = 0;
     });
     await _load();
@@ -221,21 +237,10 @@ class _SmsPageState extends State<SmsPage> {
               SegmentedButton<_Target>(
                 showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(
-                    value: _Target.client,
-                    icon: Icon(Icons.person_outline),
-                    label: Text('Cliente'),
-                  ),
-                  ButtonSegment(
-                    value: _Target.block,
-                    icon: Icon(Icons.grid_view_rounded),
-                    label: Text('Quadra'),
-                  ),
-                  ButtonSegment(
-                    value: _Target.all,
-                    icon: Icon(Icons.groups_outlined),
-                    label: Text('Todos'),
-                  ),
+                  ButtonSegment(value: _Target.client, label: Text('Cliente')),
+                  ButtonSegment(value: _Target.phone, label: Text('Número')),
+                  ButtonSegment(value: _Target.block, label: Text('Quadra')),
+                  ButtonSegment(value: _Target.all, label: Text('Todos')),
                 ],
                 selected: {_target},
                 onSelectionChanged: (v) => setState(() => _target = v.first),
@@ -278,7 +283,19 @@ class _SmsPageState extends State<SmsPage> {
                       }),
                     ),
                 ],
-              ] else if (_target == _Target.block)
+              ] else if (_target == _Target.phone)
+                TextField(
+                  controller: _phones,
+                  keyboardType: TextInputType.phone,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Números',
+                    helperText: 'Para quem não está na lista. Vários: separe com vírgula.',
+                    prefixIcon: Icon(Icons.dialpad_rounded),
+                  ),
+                )
+              else if (_target == _Target.block)
                 TextField(
                   controller: _block,
                   keyboardType: TextInputType.number,
@@ -347,6 +364,7 @@ class _SmsPageState extends State<SmsPage> {
               else ...[
                 for (final m in history.skip(_page * _pageSize).take(_pageSize))
                   ListTile(
+                    onTap: () => _open(m),
                     title: Text((m['clientName'] as String?) ?? m.str('phone')),
                     subtitle: Text(
                       '${Formatters.dateTime(m.date('createdAt'))} · '
@@ -383,20 +401,52 @@ class _SmsPageState extends State<SmsPage> {
     );
   }
 
-  static Widget _status(Json m) => switch (m.str('status')) {
-    'ENVIADA' => const StatusPill(
-      'Enviada',
-      tone: Tone.success,
-      icon: Icons.check_circle_outline,
+  /// Detalhes de uma mensagem: texto, motivo da falha e reenviar.
+  void _open(Json m) {
+    final (label, tone, icon) = _state(m);
+    openDetails(
+      context,
+      title: (m['clientName'] as String?) ?? m.str('phone'),
+      subtitle: m['clientName'] == null
+          ? 'Número fora da lista de clientes'
+          : m.str('phone'),
+      status: (label, tone, icon),
+      actions: [
+        DetailAction(
+          'Enviar outra vez',
+          Icons.send_rounded,
+          primary: true,
+          onPressed: () async {
+            await context.read<AppServices>().api.queueSms([
+              {'id': m.str('clientId'), 'phone': m.str('phone')},
+            ], m.str('text'));
+            await _load();
+            if (mounted) notify(context, 'SMS na fila. Segue ao sincronizar.');
+            return true;
+          },
+        ),
+      ],
+      fields: [
+        ('Mensagem', m.str('text')),
+        ('Escrita em', Formatters.dateTime(m.date('createdAt'))),
+        if (m.str('error').isNotEmpty) ('Motivo', m.str('error')),
+      ],
+    );
+  }
+
+  static (String, Tone, IconData) _state(Json m) => switch (m.str('status')) {
+    'ENVIADA' => ('Enviada', Tone.success, Icons.check_circle_outline),
+    'FALHADA' => ('Não enviada', Tone.danger, Icons.error_outline),
+    _ when m.str('error').isNotEmpty => (
+      'Não enviada',
+      Tone.danger,
+      Icons.error_outline,
     ),
-    'FALHADA' => Tooltip(
-      message: m.str('error', 'Falhou'),
-      child: const StatusPill(
-        'Falhou',
-        tone: Tone.danger,
-        icon: Icons.error_outline,
-      ),
-    ),
-    _ => const StatusPill('Na fila', tone: Tone.warning, icon: Icons.schedule),
+    _ => ('Na fila', Tone.warning, Icons.schedule),
   };
+
+  static Widget _status(Json m) {
+    final (label, tone, icon) = _state(m);
+    return StatusPill(label, tone: tone, icon: icon);
+  }
 }

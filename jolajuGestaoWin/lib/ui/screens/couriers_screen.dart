@@ -142,6 +142,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
       email: result.email,
     );
     final users = context.read<AppDependencies>().users;
+    final store = context.read<AppDependencies>().sessionStore;
     await _run(
       () async {
         await _queue(courier, 'COURIER_CREATED', {
@@ -152,6 +153,7 @@ class _CouriersScreenState extends State<CouriersScreen> {
           if (result.email != null && result.email!.trim().isNotEmpty)
             'email': result.email!.trim(),
         });
+        await store.keepAccountPassword(courier.id, result.password!);
         // O operador entra neste computador mesmo sem ligação.
         if (result.role == UserRole.operator) {
           await users.rememberOfflinePassword(courier.id, result.password!);
@@ -295,12 +297,71 @@ class _CouriersScreenState extends State<CouriersScreen> {
     );
     if (password == null || !mounted) return;
     final users = context.read<AppDependencies>().users;
+    final store = context.read<AppDependencies>().sessionStore;
     await _run(() async {
       await _queue(courier, 'COURIER_PASSWORD_RESET', {'password': password});
+      await store.keepAccountPassword(courier.id, password);
       if (courier.isOperator) {
         await users.rememberOfflinePassword(courier.id, password);
       }
     }, 'Palavra-passe de ${courier.fullName} alterada.');
+  }
+
+  /// Mostra a palavra-passe: a guardada neste computador ou, com internet,
+  /// a do servidor.
+  Future<void> _showPassword(ManagedUser courier) async {
+    final deps = context.read<AppDependencies>();
+    final auth = context.read<AuthController>();
+    String? password = await deps.sessionStore.accountPassword(courier.id);
+    String? problem;
+    if (password == null) {
+      if (!await auth.tryGoOnline() || !deps.api.hasSession) {
+        problem = 'Sem ligação. Para ver esta palavra-passe é preciso internet.';
+      } else {
+        try {
+          password = await deps.api.revealUserPassword(courier.id);
+          await deps.sessionStore.keepAccountPassword(courier.id, password);
+        } on ApiException catch (e) {
+          problem = e.code == 'PASSWORD_UNKNOWN' || e.status == 404
+              ? 'Esta palavra-passe foi definida antes de se poder ver. '
+                    'Use "Mudar palavra-passe" para definir uma nova.'
+              : e.message;
+        }
+      }
+    }
+    if (!mounted) return;
+    if (password == null) {
+      showJolajuSnack(
+        context,
+        problem ?? 'Palavra-passe indisponível.',
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(courier.fullName),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Utilizador: ${courier.username}'),
+            const SizedBox(height: 8),
+            SelectableText(
+              'Palavra-passe: $password',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Conta aberta nos detalhes (sobrevive à recriação do ecrã).
@@ -312,6 +373,11 @@ class _CouriersScreenState extends State<CouriersScreen> {
       label: 'Editar',
       icon: Icons.edit_outlined,
       onPressed: () => _edit(c),
+    ),
+    ItemAction(
+      label: 'Ver palavra-passe',
+      icon: Icons.visibility_outlined,
+      onPressed: () => _showPassword(c),
     ),
     ItemAction(
       label: 'Mudar palavra-passe',

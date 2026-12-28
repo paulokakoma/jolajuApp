@@ -35,6 +35,7 @@ public class UserAdminService {
 	private final EventRecorder eventRecorder;
 	private final SyncChangeRecorder changeRecorder;
 	private final JdbcTemplate jdbc;
+	private final PasswordVault passwordVault;
 
 	/** Colunas que guardam quem fez o registo; ao apagar a conta ficam sem autor. */
 	private static final List<String> AUTHOR_COLUMNS = List.of(
@@ -45,13 +46,14 @@ public class UserAdminService {
 
 	public UserAdminService(UserRepository userRepository, RoleRepository roleRepository,
 			PasswordEncoder passwordEncoder, EventRecorder eventRecorder, SyncChangeRecorder changeRecorder,
-			JdbcTemplate jdbc) {
+			JdbcTemplate jdbc, PasswordVault passwordVault) {
 		this.userRepository = userRepository;
 		this.roleRepository = roleRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.eventRecorder = eventRecorder;
 		this.changeRecorder = changeRecorder;
 		this.jdbc = jdbc;
+		this.passwordVault = passwordVault;
 	}
 
 	@Transactional(readOnly = true)
@@ -93,6 +95,7 @@ public class UserAdminService {
 						passwordEncoder.encode(request.password()), request.fullName().trim(), roles)
 				: new User(id, username, blankToNull(request.email()), passwordEncoder.encode(request.password()),
 						request.fullName().trim(), roles, java.time.Instant.now());
+		user.keepPasswordCopy(passwordVault.seal(request.password()));
 		userRepository.save(user);
 		publish("USER_CREATED", "CREATED", user, actor, deviceId,
 				Map.of("username", username, "roles", user.roleCodes()));
@@ -143,8 +146,22 @@ public class UserAdminService {
 	public void resetPassword(UUID id, String password, AuthenticatedUser actor, String deviceId) {
 		User user = findCourier(id);
 		user.changePassword(passwordEncoder.encode(password));
+		user.keepPasswordCopy(passwordVault.seal(password));
 		userRepository.save(user);
 		eventRecorder.record("USER_PASSWORD_RESET", "USER", id, actor, deviceId, Map.of("userId", id));
+	}
+
+	/** A palavra-passe de uma conta de entregador ou operador, para o gestor. */
+	@Transactional
+	public String revealPassword(UUID id, AuthenticatedUser actor, String deviceId) {
+		User user = findCourier(id);
+		String password = passwordVault.open(user.getPasswordCopy());
+		if (password == null) {
+			throw ApiException.notFound("PASSWORD_UNKNOWN",
+					"Esta palavra-passe foi definida antes de se poder ver. Defina uma nova.");
+		}
+		eventRecorder.record("USER_PASSWORD_VIEWED", "USER", id, actor, deviceId, Map.of("userId", id));
+		return password;
 	}
 
 	/**

@@ -327,6 +327,19 @@ class ApiClient {
 
   // ------------------------------------------------------------ Utilizadores
 
+  /// Palavra-passe de uma conta de entregador ou operador (só o gestor).
+  Future<String> revealUserPassword(String id) async {
+    final response = await _request(
+      () => _dio.get('${AppConfig.apiPrefix}/users/$id/password'),
+    );
+    final data = response.data;
+    final password = data is Map ? data['password'] as String? : null;
+    if (password == null || password.isEmpty) {
+      throw const ApiException(message: 'Palavra-passe indisponível.');
+    }
+    return password;
+  }
+
   Future<List<ManagedUser>> listUsers({String? role}) async {
     final response = await _request(
       () => _dio.get(

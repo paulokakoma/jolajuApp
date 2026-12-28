@@ -1082,6 +1082,29 @@ class _ClientPickerState extends State<_ClientPicker> {
               }),
             ),
           ),
+          // Cliente que ainda não está registado: regista-o e escolhe-o logo.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  final created = await showFormSheet<bool>(
+                    context,
+                    const NewClientForm(),
+                  );
+                  if (created != true) return;
+                  final latest = await widget.api.clients(limit: 1);
+                  if (latest.isNotEmpty && navigator.mounted) {
+                    navigator.pop(latest.first);
+                  }
+                },
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Novo cliente'),
+              ),
+            ),
+          ),
           Expanded(
             child: FutureBuilder<List<Json>>(
               key: ValueKey(_query),

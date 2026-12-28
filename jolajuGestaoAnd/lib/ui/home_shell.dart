@@ -41,9 +41,7 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_index]),
-        actions: [
-          const SyncButton(includeProblems: true),
-        ],
+        actions: [const SyncButton(includeProblems: true)],
       ),
       body: AnimatedSwitcher(
         duration: Motion.of(context, Motion.quick),

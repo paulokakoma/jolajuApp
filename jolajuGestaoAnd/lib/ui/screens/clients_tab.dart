@@ -8,6 +8,7 @@ import '../forms.dart';
 import 'client_page.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
+import '../widgets/paged.dart';
 
 class ClientsTab extends StatefulWidget {
   const ClientsTab({super.key});
@@ -48,7 +49,7 @@ class _ClientsTabState extends State<ClientsTab> {
           Expanded(
             child: AsyncView<List<Json>>(
               key: ValueKey(_query),
-              load: () => api.clients(query: _query),
+              load: () => api.clients(query: _query, limit: 100000),
               builder: (context, list, reload) {
                 if (list.isEmpty) {
                   return ListView(
@@ -60,12 +61,10 @@ class _ClientsTabState extends State<ClientsTab> {
                     ],
                   );
                 }
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, i) {
-                    final c = list[i];
+                return PagedList<Json>(
+                  items: list,
+                  divided: true,
+                  itemBuilder: (context, c) {
                     final (label, tone) = Labels.client(c.str('status'));
                     return ListTile(
                       contentPadding: EdgeInsets.zero,

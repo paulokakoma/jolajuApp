@@ -7,6 +7,7 @@ import '../../app/app_services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/remote/gestao_api.dart';
+import '../delivery_details.dart';
 import '../forms.dart';
 import '../labels.dart';
 import '../widgets/common.dart';
@@ -21,7 +22,7 @@ class _DashboardData {
     required this.recent,
   });
 
-  /// Entregas dos últimos 30 dias até amanhã (para os prazos).
+  /// Próxima entrega por fazer de cada cliente (para os atrasos).
   final List<Json> recent;
 
   final List<Json> today;
@@ -45,14 +46,11 @@ class DashboardTab extends StatelessWidget {
     final monthStart = DateTime(now.year, now.month);
     final monthEnd = DateTime(now.year, now.month + 1);
     final results = await Future.wait([
-      api.deliveries(from: dayStart, to: dayStart.add(const Duration(days: 1))),
+      api.doneDeliveries(days: 1),
       api.financeSummary(monthStart, monthEnd),
       api.openOccurrences(),
       api.movements(size: 300),
-      api.deliveries(
-        from: dayStart.subtract(const Duration(days: 30)),
-        to: dayStart.add(const Duration(days: 2)),
-      ),
+      api.nextDeliveries(),
     ]);
     final days = DateTime(now.year, now.month + 1, 0).day;
     final dailyIn = List<double>.filled(days, 0);
@@ -68,8 +66,21 @@ class DashboardTab extends StatelessWidget {
         dailyOut[at.day - 1] += amount;
       }
     }
+    // Hoje: as feitas hoje e, de cada cliente, a próxima até hoje (as
+    // atrasadas incluídas). Um cliente com 10 por fazer conta 1.
+    final next = results[4] as List<Json>;
+    final doneToday = [
+      for (final d in results[0] as List<Json>)
+        if ((d.date('completedAt') ?? GestaoApi.dayOf(d))?.isAfter(dayStart) ??
+            false)
+          d,
+    ];
     return _DashboardData(
-      today: results[0] as List<Json>,
+      today: [
+        for (final d in next)
+          if (Labels.lateDays(d) >= 0) d,
+        ...doneToday,
+      ],
       month: results[1] as Json,
       occurrences: results[2] as List<Json>,
       dailyIn: dailyIn,
@@ -118,12 +129,14 @@ class DashboardTab extends StatelessWidget {
             })
             .fold<double>(0, (s, o) => s + outstanding(o));
 
-        final expired = data.recent
-            .where((d) => Labels.deadline(d)?.$1 == 'Expirada')
-            .length;
-        final expiring = data.recent
-            .where((d) => Labels.deadline(d)?.$1 == 'A expirar')
-            .length;
+        final late = [
+          for (final d in data.recent)
+            if (Labels.lateDays(d) > 0) d,
+        ];
+        final dueToday = [
+          for (final d in data.recent)
+            if (Labels.lateDays(d) == 0) d,
+        ];
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -133,10 +146,10 @@ class DashboardTab extends StatelessWidget {
               style: const TextStyle(color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 12),
-            if (expired > 0 || expiring > 0) ...[
+            if (late.isNotEmpty || dueToday.isNotEmpty) ...[
               _DeadlineAlert(
-                expired: expired,
-                expiring: expiring,
+                late: late,
+                dueToday: dueToday,
                 onTap: () => onNavigate(1),
               ),
               const SizedBox(height: 12),
@@ -206,6 +219,13 @@ class DashboardTab extends StatelessWidget {
                       children: [
                         for (final d in data.today.take(5))
                           _DeliveryLine(delivery: d),
+                        if (data.today.length > 5)
+                          Text(
+                            'E mais ${data.today.length - 5}',
+                            style: const TextStyle(
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
                       ],
                     ),
             ),
@@ -440,17 +460,25 @@ class _DeliveryLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, tone, icon) = Labels.delivery(delivery.str('status'));
-    final when =
-        delivery.date('rescheduledFor') ?? delivery.date('scheduledFor');
+    final (label, tone, icon) = Labels.deliveryState(delivery);
+    final late = Labels.lateDays(delivery) > 0;
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Text(
-        Formatters.time(when),
-        style: const TextStyle(fontWeight: FontWeight.w700),
+      title: Text(
+        delivery.str('clientName', 'Cliente'),
+        overflow: TextOverflow.ellipsis,
       ),
-      title: Text(delivery.str('code')),
+      subtitle: Text(
+        Labels.when(delivery),
+        style: late
+            ? const TextStyle(
+                color: AppTheme.danger,
+                fontWeight: FontWeight.w700,
+              )
+            : null,
+      ),
       trailing: StatusPill(label, tone: tone, icon: icon),
+      onTap: () => openDeliveryDetails(context, delivery),
     );
   }
 }
@@ -458,18 +486,19 @@ class _DeliveryLine extends StatelessWidget {
 /// Alerta em destaque: entregas expiradas ou a expirar (até às 23:59).
 class _DeadlineAlert extends StatelessWidget {
   const _DeadlineAlert({
-    required this.expired,
-    required this.expiring,
+    required this.late,
+    required this.dueToday,
     required this.onTap,
   });
 
-  final int expired;
-  final int expiring;
+  /// Próxima entrega de cada cliente, já com o dia passado.
+  final List<Json> late;
+  final List<Json> dueToday;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final danger = expired > 0;
+    final danger = late.isNotEmpty;
     final fg = danger ? AppTheme.danger : const Color(0xFFC2410C);
     final bg = danger ? const Color(0xFFFEE2E2) : const Color(0xFFFFEDD5);
     return Material(
@@ -481,6 +510,7 @@ class _DeadlineAlert extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 danger ? Icons.event_busy_outlined : Icons.alarm_rounded,
@@ -491,33 +521,37 @@ class _DeadlineAlert extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (expired > 0)
+                    if (late.isNotEmpty) ...[
                       Text(
-                        expired == 1
-                            ? '1 entrega expirada'
-                            : '$expired entregas expiradas',
+                        late.length == 1
+                            ? '1 entrega atrasada'
+                            : '${late.length} entregas atrasadas',
                         style: TextStyle(
                           color: fg,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                    if (expiring > 0)
+                      for (final d in late.take(4))
+                        Text(
+                          '${d.str('clientName', 'Cliente')} · ${Labels.when(d)}',
+                          style: TextStyle(color: fg),
+                        ),
+                      if (late.length > 4)
+                        Text(
+                          'E mais ${late.length - 4}',
+                          style: TextStyle(color: fg),
+                        ),
+                    ],
+                    if (dueToday.isNotEmpty)
                       Text(
-                        expiring == 1
-                            ? '1 entrega expira hoje'
-                            : '$expiring entregas expiram hoje',
+                        dueToday.length == 1
+                            ? 'Para hoje: ${dueToday.first.str('clientName', 'Cliente')}'
+                            : '${dueToday.length} entregas para hoje',
                         style: TextStyle(
                           color: fg,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                    Text(
-                      'Prazo até às 23:59 do dia agendado',
-                      style: TextStyle(
-                        color: fg.withValues(alpha: 0.8),
-                        fontSize: 12,
-                      ),
-                    ),
                   ],
                 ),
               ),
